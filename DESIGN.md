@@ -32,18 +32,20 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 - **Missed cue:** the scene pushes on. The prompter hisses the line and your puppet mouths along limply. Nobody steals lines.
 
 ## 4. Controls and tasks
-- **Phone in landscape, two thumbs**, like a gamepad. Left thumb: the speak button. Right thumb: the puppet.
+- **Phone in portrait, two thumbs**, held two-handed with the thumbs at the bottom, like typing. Bottom-left: the speak button. Bottom-right: the puppet touch zone. The word prompt sits in the middle and the stage fills the top.
+- **Safe areas:** the layout must cope with notches, browser bars showing and hiding, and the Android gesture bar, so keep the thumb zones clear of them. No orientation lock is needed.
 - The task types map to rhythm-game note types:
 
 | Task | Note type | Input | Scored on |
 |---|---|---|---|
-| Enter / Exit | slide | drag the puppet to a mark or into the wings | reaching the target within the window |
+| Enter / Exit | slide | drag the puppet to a mark, into the wings, or vertically (see below) | reaching the target within the window |
 | Pose | flick | swipe a direction (kneel, point, clutch heart, swoon, stab…) | correct direction, timing |
 | Speak | hold | hold to take the stage, release at the end of the line | press and release timing, plus mic syllables |
 
+- **Vertical entrances:** the portrait stage is a tall proscenium, so the wings are short. Entrances and exits can also come from above (lowered from the flies; drag down from the top) or below (rising through a trapdoor; drag up from the bottom).
 - **Chords:** holding speak while posing is the harder pattern. Easy charts keep tasks apart; harder ones overlap them.
 - **Handover beat:** every handover between actors has a gap: camera snap, then a pose window, then the line. It absorbs network delay, so players never talk over each other. The gap length is set per handover in the scene data, and fast exchanges can shrink it.
-- **Camera:** it follows the active actor for everyone. Who has focus comes from the chart and the shared clock, not the network. Whip pans with a slight zoom overshoot, like a stagehand yanking the spotlight. A brief warning before each cut keeps it fair.
+- **Camera:** it follows the active actor for everyone. Who has focus comes from the chart and the shared clock, not the network. Whip pans with a slight zoom overshoot, like a stagehand yanking the spotlight. A brief warning before each cut keeps it fair. Following the focused actor suits the narrow portrait frame, which usually holds one puppet.
 - **Hold-button details for mobile web:**
   - Pointer events with `setPointerCapture`; treat `pointercancel` as a release.
   - CSS: `user-select: none`, `-webkit-touch-callout: none`, `touch-action: none`.
@@ -125,7 +127,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 - **Invites:** a link with the room in the URL hash, sent by text message.
 - **Clock sync:** an NTP-style ping exchange with the host, keeping the lowest-round-trip sample. Scene start is scheduled about 2 s into the future.
 - **Delayed partner audio:** incoming voice lags about 150–300 ms. The handover beat absorbs it. The game clock stays the authority, and any clipped tail of audio is accepted.
-- **Hosting:** a static frontend on GitHub Pages (HTTPS, so the mic works). Set `base: '/<repo>/'` in the Vite config.
+- **Hosting:** a static frontend on GitHub Pages (HTTPS, so the mic works). Set `base: '/two-beat/'` in the Vite config (see §16).
 
 ## 11. Replays
 - **Game state must be a pure function of chart + input log + clock.** That makes a replay a re-simulation, not a video.
@@ -134,7 +136,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
   - After the curtain, the clips are swapped over the data channel (Opus, under 1 MB per player per scene).
 - **Audience view:** a fixed wide camera without the focus snaps.
 - **Privacy:** audio lives in memory and is **deleted unless everyone agrees** to keep it.
-- **Export:** a video clip made by recording the stage canvas plus mixed audio with `MediaRecorder`. No server, and shareable.
+- **Export:** a video clip made by recording the stage canvas plus mixed audio with `MediaRecorder`. No server, and shareable. Because the game is played in portrait, exports are already in Reels/TikTok shape.
 - **A backend is needed only for sharing replays with outsiders** (links, storage, spectators). Later.
 
 ## 12. Social layer
@@ -246,10 +248,12 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - Customisation means swapping cut-out pieces.
 - **Sets:** a predefined catalogue of "low-quality" cardboard Shakespearean scenes made of layered flats (backdrop, middle props, wings). The layers move at different speeds when the camera snaps.
 - Each scene names a default set and default figures; the lobby can override them later.
-- **Phone layout:** the stage takes up most of the landscape screen. The word pops up big, the buttons sit under the thumbs, and a small projection meter shows loudness.
+- **Phone layout (portrait):** the stage, a tall proscenium, takes the top of the screen. The word pops up big in the middle, the speak button (bottom-left) and puppet touch zone (bottom-right) sit under the thumbs, and a small projection meter shows loudness. Portrait matches the TikTok-subtitle look and vertical video. Handle safe areas (notches, browser bars, Android gesture bar).
 
 ## 16. Tech stack and architecture rules
 - **TypeScript, React, Vite**; deployed to **GitHub Pages**.
+- **Hosting:** a GitHub Pages project site served at `/two-beat/` (Vite `base: '/two-beat/'`), deployed by GitHub Actions on push to main.
+- **Tooling:** ESLint, Prettier, husky + lint-staged pre-commit hooks, Vitest.
 - **React runs menus and layout only.** The stage, prompts and meters draw on a canvas from a `requestAnimationFrame` loop reading refs or a store (zustand or `useSyncExternalStore`). Never send loudness frames through `setState`.
 - **One master clock:** `AudioContext.currentTime`, plus the offset from clock sync.
 - **AudioWorklet:**
@@ -264,8 +268,10 @@ PYRAMUS: Thus die I, thus, thus, thus.
 ## 17. Roadmap
 | Milestone | Contents | Answers |
 |---|---|---|
+| **Step 0a: Platform diagnostics** | A guided diagnostics page deployed to GitHub Pages, checking: mic constraints honoured (`getSettings`); speaker/earpiece routing; automatic speaker→mic loopback latency; clap calibration; raw WAV recording for offline detector tuning; wired vs. Bluetooth headset comparison; touch-event→audio-clock mapping; two-thumb multitouch; visual tap latency; portrait layout and safe areas; background/return lifecycle (AudioContext, mic track, Wake Lock); frame rate; `MediaRecorder` formats; `speechSynthesis` voices. Ends with a Copy/Share report. Device reports are kept in `notes/device-reports/`; the recordings become a detector regression test set | What do real phones actually do? Android first; iOS via a volunteer |
+| **Step 0b: Two-phone connectivity** | PeerJS with STUN only, tried across the same Wi-Fi, different networks and mobile data; round trip and clock sync with a side-by-side beat flash; a push-to-talk audio channel, muted while talking | Does the connection hold without TURN? Is clock sync good enough? |
 | **M0: Syllable prototype** | Solo, one scene: word-by-word prompts on a beat, live mic meter, detected vs. expected syllables, calibration, tuning sliders, log export | Does mic syllable timing feel good? |
-| **M1: Solo game loop** | Landscape stage, puppet slide and pose, hold-to-speak, camera, failure gags, scoring and review; the 3 starter scenes via the compiler | Is juggling enter, pose and speak fun and readable? |
+| **M1: Solo game loop** | Portrait stage, puppet slide and pose, hold-to-speak, camera, failure gags, scoring and review; the 3 starter scenes via the compiler | Is juggling enter, pose and speak fun and readable? |
 | **M2: Robot understudy and bot** | Pre-rendered robot voice with effects, robot puppet, bot player from input logs | Solo with a partner; multiplayer testing without a network |
 | **M3: Two phones** | PeerJS, host authority, clock sync, lobby with text chat, push-to-talk with mute-while-talking, Together and Apart modes | Does remote play hold up? iOS audio quirks |
 | **M4: Curtain call** | Awards vote, replay with the audience camera, audio swap, video export | |
@@ -275,6 +281,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
 ## 18. Risks and open questions
 - **Syllable detection quality** on real speech, at real speed, on phone mics. M0 tests this.
 - **iOS Safari:** whether it honours the mic settings, the earpiece routing problem, recovering after switching apps.
+- **Testing platforms:** the developer is on Android, so Android comes first. Chrome on Android tends to honour the audio constraints, but round-trip audio latency varies widely across models (tens of ms to 200+). iOS testing relies on a volunteer running the self-guided diagnostics page (Step 0a) and sharing its copyable report. All iOS browsers use WebKit outside the EU, so Safari covers almost all iPhone users. A cloud device farm can check layout but not mic behaviour.
 - **Is one-word prompting readable** at verse speed, or just frustrating?
 - **Does a metronomic beat make verse sound like a nursery rhyme?** Reference-reading timing is the mitigation.
 - **Connection failure rate without TURN** on mobile data.
