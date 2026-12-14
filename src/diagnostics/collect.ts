@@ -45,6 +45,7 @@ export function collectDeviceInfo(): Loose {
       mediaRecorder: typeof MediaRecorder !== 'undefined',
       wakeLock: 'wakeLock' in navigator,
       speechSynthesis: 'speechSynthesis' in window,
+      vibrate: 'vibrate' in navigator,
       webShare: typeof navigator.share === 'function',
       webShareFiles: typeof navigator.canShare === 'function',
       getOutputTimestamp:

@@ -3,14 +3,8 @@ import { reportStore } from '../report/store.ts';
 import { getEngine } from './engine.ts';
 import { iqr, matchTapsToBeats, matchWindowMs, median, round } from './stats.ts';
 import { BeatCircle, Card, Question } from './ui.tsx';
-import {
-  emptyTwoThumbCounts,
-  newVibrationStats,
-  tallyVibration,
-  twoThumbVerdict,
-  type TwoThumbCounts,
-} from './verdicts.ts';
-import { canVibrate, fmt, vibrate } from './util.ts';
+import { emptyTwoThumbCounts, twoThumbVerdict, type TwoThumbCounts } from './verdicts.ts';
+import { fmt } from './util.ts';
 
 function capture(e: RPointerEvent<HTMLElement>) {
   try {
@@ -99,7 +93,6 @@ export function VisualTapCard() {
   const taps = useRef<number[]>([]);
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState('');
-  const [vib, setVib] = useState(false);
   const raf = useRef(0);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
@@ -111,7 +104,6 @@ export function VisualTapCard() {
     const t0 = performance.now() + 1500;
     const sched = Array.from({ length: total }, (_, i) => t0 + i * TAP_INTERVAL_MS);
     const shown: number[] = [];
-    const vibStats = newVibrationStats(vib && canVibrate(), canVibrate());
     setRunning(true);
     setStatus('Get ready… 4');
     reportStore.update('visual-tap', { status: 'running', summary: '' });
@@ -126,7 +118,6 @@ export function VisualTapCard() {
         beat.current?.classList.add('on');
         offAt = now + FLASH_MS;
         shown.push(now);
-        if (vib) tallyVibration(vibStats, vibrate());
         setStatus(
           next < TAP_COUNT_IN
             ? `Get ready… ${TAP_COUNT_IN - next}`
@@ -160,7 +151,6 @@ export function VisualTapCard() {
           flashShownMs: scoredShown.map((t) => round(t, 1)),
           flashLatenessMs: lateness.map((l) => round(l, 1)),
           flashTimeSource: 'rAF timestamp of first frame with flash class',
-          vibration: vibStats,
         },
       });
     };
@@ -176,17 +166,6 @@ export function VisualTapCard() {
     >
       <BeatCircle ref={beat} label="Tap!" />
       {status && <p className="countdown">{status}</p>}
-      {canVibrate() && (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={vib}
-            disabled={running}
-            onChange={(e) => setVib(e.target.checked)}
-          />
-          Buzz the phone on each flash
-        </label>
-      )}
       <button
         type="button"
         className="pad"

@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  emptyTwoThumbCounts,
-  micPermissionAdvice,
-  newVibrationStats,
-  tallyVibration,
-  twoThumbVerdict,
-  vibrationVerdict,
-} from './verdicts.ts';
+import { emptyTwoThumbCounts, micPermissionAdvice, twoThumbVerdict } from './verdicts.ts';
 
 describe('twoThumbVerdict', () => {
   it('passes when menus were all blocked and nothing else happened', () => {
@@ -27,27 +20,6 @@ describe('twoThumbVerdict', () => {
   });
   it('fails without simultaneous touches', () => {
     expect(twoThumbVerdict(false, emptyTwoThumbCounts(), false).status).toBe('fail');
-  });
-});
-
-describe('vibrationVerdict', () => {
-  it('maps outcomes', () => {
-    expect(vibrationVerdict(false, null, null).status).toBe('fail');
-    expect(vibrationVerdict(true, false, null).status).toBe('fail');
-    expect(vibrationVerdict(true, true, true).status).toBe('pass');
-    const w = vibrationVerdict(true, true, false);
-    expect(w.status).toBe('warn');
-    expect(w.summary).toContain('Vibration & haptics');
-  });
-});
-
-describe('tallyVibration', () => {
-  it('counts accepted and rejected', () => {
-    const s = newVibrationStats(true, true);
-    tallyVibration(s, true);
-    tallyVibration(s, false);
-    tallyVibration(s, true);
-    expect(s).toEqual({ enabled: true, supported: true, accepted: 2, rejected: 1 });
   });
 });
 

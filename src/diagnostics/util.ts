@@ -49,21 +49,18 @@ export function useCountdown(): { value: number | null; run: (from: number) => P
   return { value, run };
 }
 
-export const canVibrate = (): boolean => typeof navigator !== 'undefined' && 'vibrate' in navigator;
-
-/** Returns true if the browser accepted the request; false if unsupported or it threw. */
-export function vibrate(ms = 100): boolean {
-  try {
-    return canVibrate() ? navigator.vibrate(ms) : false;
-  } catch {
-    return false;
-  }
-}
-
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function fmt(v: number | null | undefined, digits = 1, unit = ''): string {
   return v === null || v === undefined || !Number.isFinite(v)
     ? 'n/a'
     : `${v.toFixed(digits)}${unit}`;
+}
+
+/** Coarse browser family from a user-agent string. */
+export function browserName(ua: string): 'chrome' | 'firefox' | 'safari' | 'other' {
+  if (/Firefox|FxiOS/.test(ua)) return 'firefox';
+  if (/Chrome|Chromium|CriOS|Edg/.test(ua)) return 'chrome';
+  if (/Safari/.test(ua)) return 'safari';
+  return 'other';
 }

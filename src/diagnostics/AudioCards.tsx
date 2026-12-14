@@ -1,17 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClapResult, LoopbackResult, MicErrorInfo, MicSettingsReport } from '../audio/api.ts';
 import { downloadBlob } from '../report/actions.ts';
-import { reportStore, useTestResult } from '../report/store.ts';
+import { reportStore } from '../report/store.ts';
 import { getEngine, requireMic, setMicStarted } from './engine.ts';
 import { wavInfo } from './wavInfo.ts';
 import { BeatCircle, Card, Question, RunButton } from './ui.tsx';
-import {
-  newVibrationStats,
-  tallyVibration,
-  vibrationVerdict,
-  micPermissionAdvice,
-} from './verdicts.ts';
-import { canVibrate, fmt, flashElement, sleep, useCountdown, vibrate } from './util.ts';
+import { micPermissionAdvice } from './verdicts.ts';
+import { onsetsInWindow } from './onsets.ts';
+import { browserName, fmt, flashElement, sleep, useCountdown } from './util.ts';
 
 // 60 BPM, slow on purpose. 4 unscored count-in beats, then 8 scored beats.
 const BEAT_INTERVAL_S = 1.0;
@@ -224,16 +220,7 @@ function loopbackResult(res: LoopbackResult) {
 
 export function ClapCard() {
   const beat = useRef<HTMLDivElement>(null);
-  const [vib, setVib] = useState(canVibrate());
   const [status, setStatus] = useState('');
-  const vibResult = useTestResult('vibration');
-  const accepted = useRef<boolean | null>(null);
-  const supported = canVibrate();
-  const judgeVib = (answers: Record<string, string>) => {
-    const felt = answers['felt'] === undefined ? null : answers['felt'] === 'Yes';
-    const v = vibrationVerdict(supported, accepted.current, felt);
-    return v.status === 'idle' ? null : v;
-  };
   return (
     <Card
       id="clap-calibration"
@@ -243,41 +230,10 @@ export function ClapCard() {
     >
       <BeatCircle ref={beat} label="Clap!" />
       {status && <p className="countdown">{status}</p>}
-      <div className="vib-test">
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            accepted.current = vibrate(200);
-            reportStore.update('vibration', {
-              ...vibrationVerdict(supported, accepted.current, null),
-              data: { supported, accepted: accepted.current },
-            });
-            reportStore.logEvent('vibration', 'test', { accepted: accepted.current });
-          }}
-        >
-          Test vibration
-        </button>
-        <Question
-          id="vibration"
-          qkey="felt"
-          text="Did you feel it?"
-          options={['Yes', 'No']}
-          judge={judgeVib}
-        />
-        {vibResult.summary && <p className="summary">{vibResult.summary}</p>}
-      </div>
-      {supported && (
-        <label className="check">
-          <input type="checkbox" checked={vib} onChange={(e) => setVib(e.target.checked)} />
-          Buzz on each beat (no sound — the mic would hear it)
-        </label>
-      )}
       <RunButton
         id="clap-calibration"
         onRun={async () => {
           const engine = requireMic();
-          const vibStats = newVibrationStats(vib && supported, supported);
           setStatus('Get ready… 4 3 2 1');
           try {
             const res: ClapResult = await engine.runClapCalibration({
@@ -288,7 +244,6 @@ export function ClapCard() {
               audibleClick: false,
               onBeat: (i) => {
                 flashElement(beat.current);
-                if (vib) tallyVibration(vibStats, vibrate());
                 setStatus(
                   i < COUNT_IN
                     ? `Get ready… ${COUNT_IN - i}`
@@ -303,7 +258,6 @@ export function ClapCard() {
                 ...res,
                 countIn: COUNT_IN,
                 bpm: 60,
-                vibration: vibStats,
                 audibleClick: false,
               },
             });
@@ -318,9 +272,13 @@ export function ClapCard() {
 
 export const SYLLABLE_LINE = 'To be, or not to be, that is the question:';
 const SYLLABLE_EXPECTED = 11;
+const SYLLABLE_WINDOW_S = 6;
+// Keep listening briefly after the window: onsets reach us a little after they happen.
+const SYLLABLE_GRACE_MS = 150;
 
 export function SyllableCard() {
   const cd = useCountdown();
+  const [wav, setWav] = useState<{ blob: Blob; name: string } | null>(null);
   return (
     <Card
       id="syllable-read"
@@ -334,19 +292,33 @@ export function SyllableCard() {
         onRun={async () => {
           const engine = requireMic();
           await cd.run(3);
-          const times: number[] = [];
+          const raw: number[] = [];
           const t0 = engine.context.currentTime;
-          const off = engine.onOnset((o) => times.push(o.t - t0));
-          await sleep(6000);
+          const off = engine.onOnset((o) => raw.push(o.t));
+          const rec = engine.recordWav(SYLLABLE_WINDOW_S + 0.5);
+          await sleep(SYLLABLE_WINDOW_S * 1000 + SYLLABLE_GRACE_MS);
           off();
+          const blob = await rec;
+          const info = wavInfo(await blob.arrayBuffer());
+          setWav({
+            blob,
+            name: `syllables-11-${browserName(navigator.userAgent)}-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
+          });
+          const times = onsetsInWindow(raw, t0, t0 + SYLLABLE_WINDOW_S);
           reportStore.update('syllable-read', {
             status: 'pass',
             summary: `Detected ${times.length} beats (expected about ${SYLLABLE_EXPECTED}). Just for information.`,
-            data: { detected: times.length, expected: SYLLABLE_EXPECTED, onsetTimesS: times },
+            data: {
+              detected: times.length,
+              expected: SYLLABLE_EXPECTED,
+              onsetTimesS: times,
+              recording: info ? { durationS: info.durationS, peakDb: info.peakDb } : null,
+            },
           });
         }}
       />
       {cd.value !== null && <p className="countdown">{cd.value}</p>}
+      {wav && <WavActions blob={wav.blob} filename={wav.name} />}
     </Card>
   );
 }
@@ -358,27 +330,43 @@ const SOLILOQUY = [
   'Or to take arms against a sea of troubles',
 ];
 
-export function RecordCard() {
-  const [blob, setBlob] = useState<Blob | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
-  const cd = useCountdown();
-  useEffect(() => {
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [url]);
-
+function WavActions({ blob, filename }: { blob: Blob; filename: string }) {
+  const url = useMemo(() => URL.createObjectURL(blob), [blob]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const canShareFile = (() => {
-    if (!blob || typeof navigator.canShare !== 'function') return false;
+    if (typeof navigator.canShare !== 'function') return false;
     try {
-      return navigator.canShare({
-        files: [new File([blob], 'two-beat.wav', { type: 'audio/wav' })],
-      });
+      return navigator.canShare({ files: [new File([blob], filename, { type: 'audio/wav' })] });
     } catch {
       return false;
     }
   })();
+  return (
+    <div className="wav-actions">
+      <audio controls src={url} />
+      <button type="button" className="btn" onClick={() => downloadBlob(blob, filename)}>
+        Save WAV
+      </button>
+      {canShareFile && (
+        <button
+          type="button"
+          className="btn"
+          onClick={() =>
+            void navigator
+              .share({ files: [new File([blob], filename, { type: 'audio/wav' })] })
+              .catch(() => undefined)
+          }
+        >
+          Share WAV
+        </button>
+      )}
+    </div>
+  );
+}
 
+export function RecordCard() {
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const cd = useCountdown();
   return (
     <Card
       id="record-wav"
@@ -403,7 +391,6 @@ export function RecordCard() {
           const b = await p;
           const info = wavInfo(await b.arrayBuffer());
           setBlob(b);
-          setUrl(URL.createObjectURL(b));
           reportStore.update('record-wav', {
             status: info && info.peakDb !== null && info.peakDb > -60 ? 'pass' : 'warn',
             summary: info
@@ -414,27 +401,7 @@ export function RecordCard() {
         }}
       />
       {cd.value !== null && <p className="countdown">Reading… {cd.value}</p>}
-      {blob && url && (
-        <div className="wav-actions">
-          <audio controls src={url} />
-          <button type="button" className="btn" onClick={() => downloadBlob(blob, 'two-beat.wav')}>
-            Save WAV
-          </button>
-          {canShareFile && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                void navigator
-                  .share({ files: [new File([blob], 'two-beat.wav', { type: 'audio/wav' })] })
-                  .catch(() => undefined)
-              }
-            >
-              Share WAV
-            </button>
-          )}
-        </div>
-      )}
+      {blob && <WavActions blob={blob} filename="two-beat.wav" />}
     </Card>
   );
 }
