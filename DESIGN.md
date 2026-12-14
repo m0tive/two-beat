@@ -1,0 +1,292 @@
+# Two Beat: Design Doc
+
+*Living document. It replaces the original planning notes (see `notes/original-notes.md`).*
+
+## 1. Pitch
+Two Beat is a silly party rhythm game for theatre. Two (to four) friends perform short scenes from public-domain plays on their phones, in the same room or apart. Each player does three things at once:
+- slides their paper puppet on stage,
+- strikes poses,
+- holds a button to speak their lines as the words flash up one at a time.
+
+The mood is a manic, doomed attempt to get the play right. Failure is funny and never stops the show.
+
+It's a niche, weird indie game, not a mass-market one. A secondary audience is theatre students learning lines. The core has to be genuine enough to help with that.
+
+## 2. Core loop
+1. **The camera snaps to you.** Your cue light flickers a beat before the cut.
+2. **Pose window.** There's a short gap after your partner's line. Strike a pose for bonus points.
+3. **Enter / pose / speak.** Slide your puppet to its mark (right thumb). Swipe poses (right thumb). **Hold the speak button** (left thumb) and say the line as the words pop up.
+4. **Release.** The camera whips to the next actor. Watch and listen.
+5. **Misses become gags.** The scene keeps going.
+6. **Curtain call.** The review (the machine score), the applause (player awards), and an optional replay.
+
+## 3. Players and modes
+- **1–4 players**; 2 is the sweet spot. Scenes declare a supported range (`@players 1-4`).
+- **Together:** players are in the same room. No voice is relayed between phones.
+- **Apart:** players are remote. Push-to-talk voice between phones.
+- **Solo modes:**
+  - **Monologue:** one character.
+  - **One-person show:** you play every part, with quick changes between characters.
+  - **With the robot understudy:** you play your part and the robot plays the rest.
+- **Robot understudy:** any unfilled role is played by a harsh, deliberately terrible robot voice and a cardboard-box puppet. It hits every mark with mechanical precision; the humans flail. (See §9.)
+- **Missed cue:** the scene pushes on. The prompter hisses the line and your puppet mouths along limply. Nobody steals lines.
+
+## 4. Controls and tasks
+- **Phone in landscape, two thumbs**, like a gamepad. Left thumb: the speak button. Right thumb: the puppet.
+- The task types map to rhythm-game note types:
+
+| Task | Note type | Input | Scored on |
+|---|---|---|---|
+| Enter / Exit | slide | drag the puppet to a mark or into the wings | reaching the target within the window |
+| Pose | flick | swipe a direction (kneel, point, clutch heart, swoon, stab…) | correct direction, timing |
+| Speak | hold | hold to take the stage, release at the end of the line | press and release timing, plus mic syllables |
+
+- **Chords:** holding speak while posing is the harder pattern. Easy charts keep tasks apart; harder ones overlap them.
+- **Handover beat:** every handover between actors has a gap: camera snap, then a pose window, then the line. It absorbs network delay, so players never talk over each other. The gap length is set per handover in the scene data, and fast exchanges can shrink it.
+- **Camera:** it follows the active actor for everyone. Who has focus comes from the chart and the shared clock, not the network. Whip pans with a slight zoom overshoot, like a stagehand yanking the spotlight. A brief warning before each cut keeps it fair.
+- **Hold-button details for mobile web:**
+  - Pointer events with `setPointerCapture`; treat `pointercancel` as a release.
+  - CSS: `user-select: none`, `-webkit-touch-callout: none`, `touch-action: none`.
+  - Spacebar for desktop.
+- **Playful interference while waiting (parked):** cosmetic, rate-limited tomato and rose throws, with no effect on scoring.
+
+## 5. Line prompting
+- **TikTok-style subtitles:** one big word at a time, popping up on its beat. Each word stays up for its syllables: "O" flashes, "Wherefore" lingers.
+- **Stress shown by size:** stressed syllables appear bigger or bolder, which quietly teaches the iambic DUM.
+- **Difficulty dials** (independent of each other):
+  - **Prompt size:** one word (hard) → phrase chunks, split at punctuation and mid-line pauses → full line with a karaoke highlight (easy).
+  - **Text fade:** full text → first letter of each word → cue only.
+  - **Task overlap:** separate → chords.
+  - **Optional:** a tiny ghost of the next word for a sliver of lookahead.
+- **Two audiences:** party players will default to one word. Line-learners will use phrase or full-line mode, since one-word mode is bad for memorising. Both must be easy to reach.
+
+## 6. Scoring
+- **Generous by default, like a dance game.** Invested players can push for precision.
+- **Speak score:**
+  - Press and release timing.
+  - Plus mic syllable timing while held: the right rough number of syllables inside each word's window.
+  - Timing targets **vowel onsets** (the p-centre, the moment a syllable feels like it lands), not where the sound starts.
+- **Mic-optional mode:** hold timing alone is scored, for trains and quiet nights. The mic is a bonus layer.
+- **Detection:**
+  - Band-pass the mic to roughly 300–3000 Hz, then take the loudness curve.
+  - Peak-picking with a noise gate, a minimum prominence and a minimum gap between syllables.
+  - Runs in an AudioWorklet.
+- **Calibration at the start:**
+  - Room noise floor.
+  - A clap-on-the-beat latency test that covers the phone's own screen-to-mic loop.
+- **Projection meter:** driven by loudness.
+- **"La la la" cheating is accepted;** social pressure handles it. Stress detection (loudness, pitch, duration), to reward iambic delivery and help line-learners, comes later.
+- **The review vs. the applause:** the machine score is kept separate from the players' vote.
+- **Grades:** Perfect / Good / Miss per word, a summary per line, and an overall review at the end.
+
+## 7. Failure gags
+| Failure | Gag |
+|---|---|
+| Missed entrance | A stagehand's hand shoves your puppet on |
+| Wrong or missing pose | The puppet strikes it anyway, late, and wobbles |
+| Missed line | The prompter hisses the line; your puppet mouths along limply |
+| Early release | The line cuts off; the audience coughs |
+| General disaster | Puppets topple; the audience throws fruit |
+
+## 8. Audio and voice
+- **Push-to-talk, and you can't hear others while you talk.** The speak button *is* push-to-talk, in scenes and in the lobby.
+  - While you hold: your mic is sent and scored, and all incoming audio (partners and robot) is muted locally.
+  - While you're not holding: your mic isn't sent, and you hear others.
+  - Multiple people can talk at once, but they don't hear each other. A "🎙 name" indicator shows who's talking.
+- **Echo is solved by design**, so echo cancellation, noise suppression and auto gain can stay **off**. You get raw mic audio for scoring, with no switching settings mid-session.
+- **Together mode:** voice is never relayed; you hear each other in the room. Each mic only scores inside its owner's windows, behind the noise gate.
+- **Game sound effects** (hiss, splats) are kept short and out of the player's own scoring windows, or ducked during holds.
+- **Musical scenes (later):** a backing track leaks into the mic. Require headphones for these scenes; maybe subtract the known track later.
+- **Known risks to test early on real iPhones:**
+  - iOS may ignore the requested mic settings.
+  - iOS may route playback to the earpiece while the mic is open.
+  - The audio context must be resumed from a tap.
+  - Recovering after switching apps.
+  - Keeping the screen awake with the Wake Lock API.
+  - Bluetooth headsets drop to a low-quality call mode, so recommend wired earbuds or the phone's own mic.
+
+## 9. Robot understudy
+- **Voice:**
+  - Built-in scenes use text-to-speech clips pre-rendered at build time.
+  - User scenes need runtime generation. That's an open question: weigh the browser's built-in speech API against an open-source synth compiled for the browser, and check its licence (espeak-ng is GPL).
+  - Robotised by our own Web Audio chain: ring modulation at about 30–50 Hz, bitcrushing, a tinny band-pass. Don't imitate any specific famous robot voice.
+- **Timing:** words are stretched or sliced exactly onto the chart.
+- **Deterministic and local:** each phone plays the robot from the chart and the shared clock. Nothing is sent over the network, and replays come free.
+- **Puppet:** a cardboard box with dryer-hose arms, jerky snapping motion and exact landings.
+- **Optional scripted glitches:** a stuck word, reading stage directions aloud ("EXIT. PURSUED. BY. A. BEAR."), mispronunciations.
+- **Doubles as the dev bot player** for testing multiplayer logic without a network.
+
+## 10. Networking
+- **No game server.** Phones connect directly with WebRTC through PeerJS.
+- **Data:** a star shape. Everyone connects to the host phone, and the host is the authority for game state, chat and the chart.
+- **Push-to-talk audio:** everyone connects to everyone (up to 6 connections for 4 players). Only people currently talking send audio.
+- **Signalling:** the public PeerJS broker for the prototype; a tiny Cloudflare Worker later if needed.
+- **Network traversal:** free public STUN servers at first. **TURN relay deferred**: accept some failed connections on mobile data, then add Cloudflare or Metered TURN as a config change.
+- **Invites:** a link with the room in the URL hash, sent by text message.
+- **Clock sync:** an NTP-style ping exchange with the host, keeping the lowest-round-trip sample. Scene start is scheduled about 2 s into the future.
+- **Delayed partner audio:** incoming voice lags about 150–300 ms. The handover beat absorbs it. The game clock stays the authority, and any clipped tail of audio is accepted.
+- **Hosting:** a static frontend on GitHub Pages (HTTPS, so the mic works). Set `base: '/<repo>/'` in the Vite config.
+
+## 11. Replays
+- **Game state must be a pure function of chart + input log + clock.** That makes a replay a re-simulation, not a video.
+- **Audio:**
+  - Each phone records its own raw mic during its own turns, timestamped on the shared clock.
+  - After the curtain, the clips are swapped over the data channel (Opus, under 1 MB per player per scene).
+- **Audience view:** a fixed wide camera without the focus snaps.
+- **Privacy:** audio lives in memory and is **deleted unless everyone agrees** to keep it.
+- **Export:** a video clip made by recording the stage canvas plus mixed audio with `MediaRecorder`. No server, and shareable.
+- **A backend is needed only for sharing replays with outsiders** (links, storage, spectators). Later.
+
+## 12. Social layer
+- **Text chat** in the lobby, before and after scenes. It runs over the data channel and is themed as notes passed behind the curtain. Push-to-talk voice also works in the lobby.
+- **End-of-show awards:** several categories rather than a single "best actor". For example: most dramatic death, best recovery, most convincing la-la, most wooden performance (the robot can win).
+- **Later:**
+  - Spectator mode with live roses and tomatoes and an audience vote (needs a backend).
+  - Lobby customisation of puppets.
+  - A public scene gallery (needs a backend and moderation).
+
+## 13. Content
+### Sources and copyright
+- Public-domain texts only. Rule of thumb: the author died more than 70 years ago, and any translation is old too, since public-domain status varies by country.
+- Modern translations, modern editions and recordings carry their own copyright.
+- User-made scenes shared by link are the user's responsibility.
+
+### Metre: rhythm mode per passage
+| Mode | Timing from | Examples |
+|---|---|---|
+| Free (prose) | reference reading or punctuation | Wilde; Shakespeare's prose scenes |
+| Metrical | stress template (e.g. `x/x/x/x/x/`) plus reference reading | blank verse; trochaic witches and fairies; nonsense verse |
+| Musical (later) | backing track tempo and time signature | Gilbert & Sullivan patter songs (own backing tracks; a kazoo-and-piano pit band) |
+
+**Other candidate sources:**
+- Marlowe (*Doctor Faustus*)
+- Webster (*The Duchess of Malfi*: excessive deaths)
+- Wilde (*Earnest*: rapid prose exchanges)
+- Sheridan (*The Rivals*)
+- Rostand's *Cyrano*, Hooker translation (the duel ballade; check its copyright per country)
+- Lear and Carroll (warm-ups)
+- Victorian melodrama
+
+### Starter scenes
+| Scene | Teaches | Players |
+|---|---|---|
+| *The Winter's Tale* 3.3: Antigonus and "Exit, pursued by a bear" | slide, speak (tutorial) | 1 |
+| *Hamlet*: "To be or not to be", first ~12 lines | speak, poses, scansion (11-syllable line with an extra unstressed ending); Yorick's skull as a deliberate wrong-scene joke | 1 |
+| *A Midsummer Night's Dream* 5.1: Pyramus and Thisbe's deaths | everything: entrances, stab poses on the beat, Moonshine's exit, role switch | 1–2 (later 3) |
+
+### Reference readings
+- **LibriVox** (recordings released into the public domain) as the primary free source.
+- **Forced alignment** turns text + audio into timings automatically:
+  - Montreal Forced Aligner gives timings for individual speech sounds, including vowel onsets.
+  - WhisperX gives word-level timings.
+- **Text-to-speech with timestamps** as a fallback; also the robot's voice.
+- **Later:** drama students or hobbyist voice actors under a simple written release with a flat fee. Never commercial recordings.
+
+## 14. Scene format and pipeline
+### Source format (plain text, readable and easy to diff)
+```
+@title   Pyramus and Thisbe
+@set     moonlit-garden
+@players 1-3
+@cast 1: A=PYRAMUS,THISBE,MOONSHINE
+@cast 2: A=PYRAMUS,MOONSHINE  B=THISBE
+@cast 3: A=PYRAMUS  B=THISBE  C=MOONSHINE
+
+[Enter PYRAMUS]
+PYRAMUS: Sweet Moon, I thank thee for thy sunny beams;
+...
+[Stabs himself]
+PYRAMUS: Thus die I, thus, thus, thus.
+```
+- Any cast slot may be marked `robot`.
+- "All" lines are spoken by everyone at once.
+
+### Compiler
+- **One pure TypeScript module.** A Node build script uses it for the built-in scenes, and the editor runs the same module in the browser later.
+- **Output:** a versioned chart JSON containing:
+  - words with syllables, stress and timings,
+  - phrase chunks,
+  - task events per slot,
+  - handover gaps,
+  - camera focus,
+  - set and puppet IDs.
+
+### Automatic processing steps
+1. **Parse** speakers, lines and stage directions. A lenient importer for Gutenberg text.
+2. **Syllables and stress:**
+   - CMU dictionary, loaded only in the editor or build step, never in the game.
+   - Plus an archaic override list: thou, 'tis, o'er, th', -est, -eth, -èd.
+   - Plus a rule-based fallback for unknown words.
+3. **Scansion:** fit each verse line to its stress template by choosing among pronunciation variants and elisions. **Flag lines that don't fit** rather than guessing.
+4. **Verse or prose detection**, which the author can override.
+5. **Phrase chunks** from punctuation and mid-line pauses.
+6. **Timing:**
+   - Ideally from a reference reading via forced alignment, or tap-to-time.
+   - Otherwise a beat grid with rests for punctuation (about half a beat per comma, a full beat per full stop).
+7. **Tasks from stage directions:** Enter / Exit / Exeunt become slides; "dies", "kneels", "stabs" and similar become poses via a keyword table. Anything unrecognised becomes a note for the author.
+8. **Casting suggestions per player count:**
+   - Hard rule: no player gets two characters who are on stage together.
+   - Soft goals: balance syllables, give quick changes enough time, give everyone at least one good moment.
+   - Up to ~10 characters and 4 players is small enough to try every combination. The author then adjusts by hand.
+   - The lobby shows each slot's share of lines.
+   - Doubling triggers a quick-change gag.
+
+### Editor (in phases)
+1. Text format + compiler as a build script; hand-tuned starter scenes.
+2. A dev-only timing-capture page: alignment import, or tap or read-aloud onsets.
+3. Script view (syllable dots, click to fix stress, flagged lines) plus **playtest from any line**.
+4. Timeline view (lanes per slot, drag timings), Gutenberg import, and validation warnings (overlaps, short changes, unscanned lines, a character speaking while off stage).
+5. Sharing user scenes as a compressed link in the URL hash or as a file. The host sends the chart to the other phones when a scene starts.
+
+## 15. Look and art
+- Paper puppet actors on a makeshift cardboard stage.
+- **Puppets:**
+  - All catalogue figures share **one jointed skeleton** (head, torso, arms, maybe legs), each part a paper cut-out on a pivot.
+  - A pose is a set of joint angles, so every pose works on every puppet.
+  - Customisation means swapping cut-out pieces.
+- **Sets:** a predefined catalogue of "low-quality" cardboard Shakespearean scenes made of layered flats (backdrop, middle props, wings). The layers move at different speeds when the camera snaps.
+- Each scene names a default set and default figures; the lobby can override them later.
+- **Phone layout:** the stage takes up most of the landscape screen. The word pops up big, the buttons sit under the thumbs, and a small projection meter shows loudness.
+
+## 16. Tech stack and architecture rules
+- **TypeScript, React, Vite**; deployed to **GitHub Pages**.
+- **React runs menus and layout only.** The stage, prompts and meters draw on a canvas from a `requestAnimationFrame` loop reading refs or a store (zustand or `useSyncExternalStore`). Never send loudness frames through `setState`.
+- **One master clock:** `AudioContext.currentTime`, plus the offset from clock sync.
+- **AudioWorklet:**
+  - Loaded via Vite: `import url from './x.worklet.ts?worker&url'`, then `audioWorklet.addModule(url)`.
+  - Needs its own tsconfig or reference types for the worklet's global scope.
+- **Determinism:** game state is a function of chart + input log + clock (for replays, the robot and the bot).
+- **Never hard-code 2 players:**
+  - `players[]` with slot IDs; every chart event names its slot.
+  - The camera follows the active slot.
+  - The `@cast` table exists from day one.
+
+## 17. Roadmap
+| Milestone | Contents | Answers |
+|---|---|---|
+| **M0: Syllable prototype** | Solo, one scene: word-by-word prompts on a beat, live mic meter, detected vs. expected syllables, calibration, tuning sliders, log export | Does mic syllable timing feel good? |
+| **M1: Solo game loop** | Landscape stage, puppet slide and pose, hold-to-speak, camera, failure gags, scoring and review; the 3 starter scenes via the compiler | Is juggling enter, pose and speak fun and readable? |
+| **M2: Robot understudy and bot** | Pre-rendered robot voice with effects, robot puppet, bot player from input logs | Solo with a partner; multiplayer testing without a network |
+| **M3: Two phones** | PeerJS, host authority, clock sync, lobby with text chat, push-to-talk with mute-while-talking, Together and Apart modes | Does remote play hold up? iOS audio quirks |
+| **M4: Curtain call** | Awards vote, replay with the audience camera, audio swap, video export | |
+| **M5: 3–4 players** | Casting tables, audio between every pair, quick-change gags | |
+| **Later** | Editor phases 3–5, musical mode, stress scoring, TURN, customisation, spectators, gallery | |
+
+## 18. Risks and open questions
+- **Syllable detection quality** on real speech, at real speed, on phone mics. M0 tests this.
+- **iOS Safari:** whether it honours the mic settings, the earpiece routing problem, recovering after switching apps.
+- **Is one-word prompting readable** at verse speed, or just frustrating?
+- **Does a metronomic beat make verse sound like a nursery rhyme?** Reference-reading timing is the mitigation.
+- **Connection failure rate without TURN** on mobile data.
+- **Licence choice for runtime robot speech.**
+- **Scoring weights** between hold timing, syllables and tasks. Tune by feel.
+- **Pose input:** swipe directions vs. a pose wheel. Start with swipes.
+
+## 19. Parked ideas
+- Interference throws while waiting.
+- Phone-tilt posing.
+- Limb-dragging puppetry.
+- In-game group voice through a media server (LiveKit or similar).
+- Shared TV screen (couch co-op is not core).
+- Leaderboards.
+- Speech recognition.
