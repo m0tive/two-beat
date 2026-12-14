@@ -17,7 +17,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepare": "husky"
+    "prepare": "husky",
+    "analyse": "node --experimental-strip-types --no-warnings scripts/analyse-wav.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -10,3 +10,9 @@ coverage
 npm-debug.log*
 .env
 .env.*
+
+# Audio recordings (test takes stay out of the repo)
+*.wav
+*.webm
+*.m4a
+*.ogg
