@@ -60,31 +60,35 @@ export function frameStats(timestamps: readonly number[], thresholdMs = 25): Fra
   };
 }
 
+/** Half-window for matching taps/claps to beats: never wider than 45% of the interval. */
+export function matchWindowMs(intervalMs: number): number {
+  return Math.min(400, 0.45 * intervalMs);
+}
+
 /**
- * Match each tap to the nearest beat within windowMs; returns tap - beat offsets (ms).
- * Each beat is used at most once.
+ * Assign each tap to its nearest beat (if within windowMs); each beat is matched at most once, and
+ * when two taps compete for a beat the closer one wins. Returns tap - beat offsets (ms) in beat order.
  */
 export function matchTapsToBeats(
   taps: readonly number[],
   beats: readonly number[],
   windowMs = 400,
 ): number[] {
-  const used = new Set<number>();
-  const out: number[] = [];
+  const best = new Map<number, number>(); // beat index -> offset
   for (const tap of taps) {
-    let best = -1;
-    let bestAbs = Infinity;
+    let bi = -1;
+    let bd = Infinity;
     beats.forEach((b, i) => {
       const d = Math.abs(tap - b);
-      if (!used.has(i) && d < bestAbs) {
-        best = i;
-        bestAbs = d;
+      if (d < bd) {
+        bd = d;
+        bi = i;
       }
     });
-    if (best >= 0 && bestAbs <= windowMs) {
-      used.add(best);
-      out.push(tap - (beats[best] as number));
-    }
+    if (bi < 0 || bd > windowMs) continue;
+    const off = tap - (beats[bi] as number);
+    const cur = best.get(bi);
+    if (cur === undefined || Math.abs(off) < Math.abs(cur)) best.set(bi, off);
   }
-  return out;
+  return [...best.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 }

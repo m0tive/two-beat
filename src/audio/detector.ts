@@ -2,9 +2,10 @@ import type { DetectorParams, LevelFrame, Onset } from './api.ts';
 
 export const DEFAULT_DETECTOR_PARAMS: DetectorParams = {
   gateDb: -50,
-  prominenceDb: 6,
-  refractoryMs: 120,
-  smoothingMs: 30,
+  prominenceDb: 3,
+  refractoryMs: 100,
+  smoothingMs: 20,
+  warmupMs: 300,
 };
 
 const FLOOR_DB = -120;
@@ -22,6 +23,7 @@ const HISTORY = 256;
  * The reported onset time is the first frame of the rise (first smoothed frame
  * more than min(3 dB, prominence/2) above the dip), which approximates the
  * vowel/clap onset better than the later threshold crossing.
+ * Crossings during the first warmupMs after reset() are consumed silently.
  * Onsets are returned from push() when the crossing happens, i.e. a few frames
  * after the onset time they carry.
  */
@@ -34,6 +36,7 @@ export class OnsetDetector {
   private dip = Infinity;
   private peak = -Infinity;
   private lastOnsetT = -Infinity;
+  private startT: number | null = null;
 
   constructor(params: Partial<DetectorParams> = {}) {
     this.params = { ...DEFAULT_DETECTOR_PARAMS, ...params };
@@ -55,11 +58,13 @@ export class OnsetDetector {
     this.dip = Infinity;
     this.peak = -Infinity;
     this.lastOnsetT = -Infinity;
+    this.startT = null;
   }
 
   push(frame: LevelFrame): Onset | null {
     const db = Number.isFinite(frame.db) ? Math.max(FLOOR_DB, frame.db) : FLOOR_DB;
-    const { gateDb, prominenceDb, refractoryMs, smoothingMs } = this.params;
+    const { gateDb, prominenceDb, refractoryMs, smoothingMs, warmupMs } = this.params;
+    this.startT ??= frame.t;
 
     this.win.push({ t: frame.t, db });
     this.winSum += db;
@@ -87,6 +92,8 @@ export class OnsetDetector {
     this.high = true;
     this.peak = s;
     const startT = this.riseStart(this.dip + Math.min(3, prominenceDb / 2));
+    // Swallow startup transients (warm-up counts from the first frame after reset).
+    if ((frame.t - this.startT) * 1000 < warmupMs) return null;
     if ((frame.t - this.lastOnsetT) * 1000 < refractoryMs) return null;
     this.lastOnsetT = frame.t;
     return { t: startT, peakDb: s };

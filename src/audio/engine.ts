@@ -5,12 +5,14 @@ import type {
   DetectorParams,
   LevelFrame,
   LoopbackResult,
+  MicErrorInfo,
   MicSettingsReport,
+  MicStage,
   Onset,
 } from './api.ts';
 import { ClockMapper } from './clockMap.ts';
 import { DEFAULT_DETECTOR_PARAMS, OnsetDetector } from './detector.ts';
-import { CLAP_WINDOW, LOOPBACK_WINDOW, matchOnsets } from './latency.ts';
+import { clapWindow, LOOPBACK_WINDOW, matchOnsets } from './latency.ts';
 import { median } from './stats.ts';
 import { encodeWav } from './wav.ts';
 // `?worker&url` makes Vite compile the TS worklet to a standalone JS asset and
@@ -24,6 +26,15 @@ interface AudioSessionLike {
 const audioSession = (): AudioSessionLike | undefined =>
   (navigator as unknown as { audioSession?: AudioSessionLike }).audioSession;
 
+async function permissionState(): Promise<string> {
+  try {
+    const s = await navigator.permissions.query({ name: 'microphone' });
+    return s.state;
+  } catch {
+    return 'unsupported';
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function createAudioEngine(): AudioEngine {
@@ -35,6 +46,9 @@ export function createAudioEngine(): AudioEngine {
   let recorderNode: AudioWorkletNode | null = null;
   let clockTimer: ReturnType<typeof setInterval> | null = null;
   let lastRequested: MediaTrackConstraints = {};
+  let stage: MicStage = 'audio-context';
+  let permissionBefore = 'unsupported';
+  let permissionAfter = 'unsupported';
 
   const detector = new OnsetDetector(DEFAULT_DETECTOR_PARAMS);
   const levelListeners = new Set<(f: LevelFrame) => void>();
@@ -93,10 +107,12 @@ export function createAudioEngine(): AudioEngine {
   async function buildGraph(s: MediaStream) {
     const c = getCtx();
     if (!workletsLoaded) {
+      stage = 'worklet-load';
       await c.audioWorklet.addModule(levelMeterUrl);
       await c.audioWorklet.addModule(recorderUrl);
       workletsLoaded = true;
     }
+    stage = 'graph';
     stream = s;
     trackRef = s.getAudioTracks()[0] ?? null;
     const src = c.createMediaStreamSource(s);
@@ -136,6 +152,8 @@ export function createAudioEngine(): AudioEngine {
       outputLatency: c.outputLatency,
       workletLoaded: workletsLoaded,
       audioSessionType: audioSession()?.type,
+      permissionBefore,
+      permissionAfter,
     };
   }
 
@@ -194,24 +212,50 @@ export function createAudioEngine(): AudioEngine {
     },
 
     async start() {
-      const c = getCtx();
-      const session = audioSession();
-      if (session) {
-        try {
-          session.type = 'play-and-record';
-        } catch {
-          /* unsupported value */
+      stage = 'audio-context';
+      // Nothing is awaited before getUserMedia: Firefox needs the user gesture to show the prompt.
+      const before = permissionState();
+      try {
+        const c = getCtx();
+        const session = audioSession();
+        if (session) {
+          try {
+            session.type = 'play-and-record';
+          } catch {
+            /* unsupported value */
+          }
         }
+        const resumed = c.resume(); // must begin inside the user gesture
+        if (!trackRef || trackRef.readyState === 'ended') {
+          teardownGraph();
+          stage = 'permission/getUserMedia';
+          const mic = acquireMic();
+          void before.then((s) => (permissionBefore = s));
+          const s = await mic;
+          stage = 'audio-context';
+          await buildGraph(s);
+        }
+        permissionBefore = await before;
+        await resumed.catch(() => undefined);
+        await c.resume().catch(() => undefined);
+        startClockSampling();
+        permissionAfter = await permissionState();
+        return buildReport();
+      } catch (e) {
+        const err = e instanceof Error ? e : new Error(String(e));
+        permissionBefore = await before;
+        permissionAfter = await permissionState();
+        const info: MicErrorInfo = {
+          stage,
+          name: err.name,
+          message: err.message,
+          permissionBefore,
+          permissionAfter,
+        };
+        const constraint = (e as { constraint?: unknown }).constraint;
+        if (typeof constraint === 'string' && constraint) info.constraint = constraint;
+        throw Object.assign(new Error(`${stage}: ${err.name}: ${err.message}`), { info });
       }
-      const resumed = c.resume(); // must begin inside the user gesture
-      if (!trackRef || trackRef.readyState === 'ended') {
-        teardownGraph();
-        await buildGraph(await acquireMic());
-      }
-      await resumed.catch(() => undefined);
-      await c.resume().catch(() => undefined);
-      startClockSampling();
-      return buildReport();
     },
 
     stop() {
@@ -320,22 +364,24 @@ export function createAudioEngine(): AudioEngine {
       return result;
     },
 
-    async runClapCalibration({ count, intervalS, audibleClick = false, onBeat }) {
+    async runClapCalibration({ count, countIn = 0, intervalS, audibleClick = false, onBeat }) {
       requireRunning();
       const c = getCtx();
       const t0 = c.currentTime + 1.0;
-      const beats: number[] = [];
-      for (let i = 0; i < count; i++) {
+      const all: number[] = [];
+      for (let i = 0; i < countIn + count; i++) {
         const t = t0 + i * intervalS;
-        beats.push(t);
+        all.push(t);
         if (audibleClick) scheduleClick(c, t, 0.5);
         if (onBeat) {
           setTimeout(() => onBeat(i, t), Math.max(0, (t - c.currentTime) * 1000));
         }
       }
-      const last = beats[beats.length - 1] ?? t0;
-      const onsets = await collectOnsets(last + CLAP_WINDOW.maxS + 0.1);
-      const m = matchOnsets(onsets, beats, CLAP_WINDOW);
+      const beats = all.slice(countIn); // count-in beats are not scored
+      const win = clapWindow(intervalS);
+      const last = all[all.length - 1] ?? t0;
+      const onsets = await collectOnsets(last + win.maxS + 0.1);
+      const m = matchOnsets(onsets, beats, win);
       const result: ClapResult = {
         offsetsMs: m.offsetsMs,
         medianMs: m.medianMs,

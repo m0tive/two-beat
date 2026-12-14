@@ -65,5 +65,13 @@ export function matchOnsets(
 
 /** Loopback: speaker click -> mic onset, 0..500 ms after the scheduled click. */
 export const LOOPBACK_WINDOW: MatchOptions = { minS: 0, maxS: 0.5 };
-/** Clap calibration: clap within +-400 ms of the beat. */
-export const CLAP_WINDOW: MatchOptions = { minS: -0.4, maxS: 0.4 };
+/** Match half-window (ms) for a beat interval: never wider than 45% of the interval. */
+export function matchWindowMs(intervalMs: number): number {
+  return Math.min(400, 0.45 * intervalMs);
+}
+
+/** Clap calibration: clap within +-min(400 ms, 0.45 * interval) of the beat. */
+export function clapWindow(intervalS: number): MatchOptions {
+  const w = matchWindowMs(intervalS * 1000) / 1000;
+  return { minS: -w, maxS: w };
+}

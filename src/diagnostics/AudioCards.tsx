@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ClapResult, LoopbackResult, MicSettingsReport } from '../audio/api.ts';
+import type { ClapResult, LoopbackResult, MicErrorInfo, MicSettingsReport } from '../audio/api.ts';
 import { downloadBlob } from '../report/actions.ts';
 import { reportStore } from '../report/store.ts';
 import { getEngine, requireMic, setMicStarted } from './engine.ts';
 import { wavInfo } from './wavInfo.ts';
 import { BeatCircle, Card, Question, RunButton } from './ui.tsx';
-import { fmt, flashElement, sleep, useCountdown } from './util.ts';
+import { canVibrate, fmt, flashElement, sleep, useCountdown, vibrate } from './util.ts';
 
-const BPM_INTERVAL_S = 60 / 90;
+// 60 BPM, slow on purpose. 4 unscored count-in beats, then 8 scored beats.
+const BEAT_INTERVAL_S = 1.0;
+const COUNT_IN = 4;
+const SCORED = 8;
 
 function micVerdict(rep: MicSettingsReport): { status: 'pass' | 'warn'; summary: string } {
   const s = rep.settings;
@@ -25,14 +28,53 @@ function micVerdict(rep: MicSettingsReport): { status: 'pass' | 'warn'; summary:
     : { status: 'warn', summary: `${base}. Processing still on or unknown: ${bad.join(', ')}.` };
 }
 
-async function startMic(): Promise<{
+function micErrorAdvice(info: MicErrorInfo): string {
+  switch (info.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+      return "Your browser or phone blocked the microphone. Check: (1) the site's permissions (tap the icon left of the address bar → Permissions → Microphone → Allow), (2) Android Settings → Apps → <your browser> → Permissions → Microphone → Allow. Then reload.";
+    case 'NotFoundError':
+      return 'No microphone was found on this device.';
+    case 'NotReadableError':
+      return 'The microphone is in use by another app. Close calls or voice recorders, then try again.';
+    case 'OverconstrainedError':
+      return `The microphone cannot satisfy the requested setting${info.constraint ? ` (${info.constraint})` : ''}.`;
+    case 'SecurityError':
+      return 'The microphone needs a secure page (https).';
+    default:
+      return '';
+  }
+}
+
+function micErrorInfo(e: unknown): MicErrorInfo | null {
+  const info = (e as { info?: MicErrorInfo } | null)?.info;
+  return info && typeof info.stage === 'string' ? info : null;
+}
+
+/** Starts the mic. On failure records a detailed failed result under `id` and returns null. */
+async function startMic(id: string): Promise<{
   rep: MicSettingsReport;
   verdict: ReturnType<typeof micVerdict>;
-}> {
+} | null> {
   const engine = await getEngine();
-  const rep = await engine.start();
-  setMicStarted(engine);
-  return { rep, verdict: micVerdict(rep) };
+  try {
+    const rep = await engine.start();
+    setMicStarted(engine);
+    return { rep, verdict: micVerdict(rep) };
+  } catch (e) {
+    const info = micErrorInfo(e);
+    if (!info) throw e;
+    const advice = micErrorAdvice(info);
+    reportStore.update(id, {
+      status: 'fail',
+      summary:
+        `Failed at ${info.stage}: ${info.name}${info.message ? ` (${info.message})` : ''}. ` +
+        `Mic permission was "${info.permissionBefore}" before, "${info.permissionAfter}" after.` +
+        (advice ? ` ${advice}` : ''),
+      data: { ...info },
+    });
+    return null;
+  }
 }
 
 export function MicCard() {
@@ -48,8 +90,8 @@ export function MicCard() {
         id="mic-start"
         label="Allow microphone"
         onRun={async () => {
-          const { rep, verdict } = await startMic();
-          reportStore.update('mic-start', { ...verdict, data: rep });
+          const r = await startMic('mic-start');
+          if (r) reportStore.update('mic-start', { ...r.verdict, data: r.rep });
         }}
       />
     </Card>
@@ -176,43 +218,59 @@ function loopbackResult(res: LoopbackResult) {
 
 export function ClapCard() {
   const beat = useRef<HTMLDivElement>(null);
-  const [click, setClick] = useState(true);
-  const timers = useRef<number[]>([]);
-  useEffect(() => {
-    const t = timers.current;
-    return () => t.forEach((x) => window.clearTimeout(x));
-  }, []);
+  const [vib, setVib] = useState(canVibrate());
+  const [status, setStatus] = useState('');
   return (
     <Card
       id="clap-calibration"
       n={6}
       title="Clap along"
-      instruction="Clap on each flash. 8 beats, fairly slow."
+      instruction="Watch the circle. It flashes once a second, steady on purpose. First 4 flashes are a count-in (don't clap). Then clap on each of 8 flashes, in time, like clapping along to music; it's fine to anticipate."
     >
       <BeatCircle ref={beat} label="Clap!" />
-      <label className="check">
-        <input type="checkbox" checked={click} onChange={(e) => setClick(e.target.checked)} />
-        Play a click on each beat
-      </label>
+      {status && <p className="countdown">{status}</p>}
+      {canVibrate() && (
+        <label className="check">
+          <input type="checkbox" checked={vib} onChange={(e) => setVib(e.target.checked)} />
+          Buzz the phone on each beat
+        </label>
+      )}
       <RunButton
         id="clap-calibration"
         onRun={async () => {
           const engine = requireMic();
-          const res: ClapResult = await engine.runClapCalibration({
-            count: 8,
-            intervalS: BPM_INTERVAL_S,
-            audibleClick: click,
-            onBeat: (_i, t) => {
-              // t may be "now" or a future scheduled time; handle both.
-              const delayMs = Math.max(0, (t - engine.context.currentTime) * 1000);
-              timers.current.push(window.setTimeout(() => flashElement(beat.current), delayMs));
-            },
-          });
-          reportStore.update('clap-calibration', {
-            status: res.detected >= 5 ? 'pass' : 'warn',
-            summary: `Heard ${res.detected} of ${res.expected} claps. You clapped ${fmt(res.medianMs, 0, ' ms')} after the beat (spread ${fmt(res.spreadMs, 0, ' ms')}).`,
-            data: { ...res, audibleClick: click },
-          });
+          setStatus('Get ready… 4 3 2 1');
+          try {
+            const res: ClapResult = await engine.runClapCalibration({
+              count: SCORED,
+              countIn: COUNT_IN,
+              intervalS: BEAT_INTERVAL_S,
+              // Never audible: the mic would hear the speaker and count it as a clap.
+              audibleClick: false,
+              onBeat: (i) => {
+                flashElement(beat.current);
+                if (vib) vibrate(40);
+                setStatus(
+                  i < COUNT_IN
+                    ? `Get ready… ${COUNT_IN - i}`
+                    : `Beat ${i - COUNT_IN + 1} of ${SCORED}`,
+                );
+              },
+            });
+            reportStore.update('clap-calibration', {
+              status: res.detected >= 5 ? 'pass' : 'warn',
+              summary: `Heard ${res.detected} of ${res.expected} claps. You clapped ${fmt(res.medianMs, 0, ' ms')} after the beat (spread ${fmt(res.spreadMs, 0, ' ms')}).`,
+              data: {
+                ...res,
+                countIn: COUNT_IN,
+                bpm: 60,
+                vibration: vib && canVibrate(),
+                audibleClick: false,
+              },
+            });
+          } finally {
+            setStatus('');
+          }
         }}
       />
     </Card>
@@ -229,9 +287,9 @@ export function SyllableCard() {
       id="syllable-read"
       n={7}
       title="Read a line"
-      instruction="Tap Run, wait for 3-2-1, then read the line once at a normal pace."
+      instruction="Tap Run, wait for 3-2-1, then read the line once at a normal pace (you have 6 seconds)."
     >
-      <blockquote className="line">{SYLLABLE_LINE}</blockquote>
+      <blockquote className="line big">{SYLLABLE_LINE}</blockquote>
       <RunButton
         id="syllable-read"
         onRun={async () => {
@@ -240,7 +298,7 @@ export function SyllableCard() {
           const times: number[] = [];
           const t0 = engine.context.currentTime;
           const off = engine.onOnset((o) => times.push(o.t - t0));
-          await sleep(5000);
+          await sleep(6000);
           off();
           reportStore.update('syllable-read', {
             status: 'pass',
@@ -373,7 +431,9 @@ export function HeadsetCard() {
           const engine = await getEngine();
           engine.stop();
           setMicStarted(null);
-          const { rep, verdict } = await startMic();
+          const r = await startMic('headset');
+          if (!r) return;
+          const { rep, verdict } = r;
           const loop = await engine.measureLoopbackLatency({ clicks: 8 });
           const key = `headset-${type}`;
           const lb = loopbackResult(loop);

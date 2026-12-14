@@ -1,9 +1,9 @@
-import { useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { reportStore } from '../report/store.ts';
 import { getEngine } from './engine.ts';
-import { iqr, matchTapsToBeats, median, round } from './stats.ts';
+import { iqr, matchTapsToBeats, matchWindowMs, median, round } from './stats.ts';
 import { BeatCircle, Card, Question } from './ui.tsx';
-import { fmt } from './util.ts';
+import { canVibrate, fmt, vibrate } from './util.ts';
 
 function capture(e: RPointerEvent<HTMLElement>) {
   try {
@@ -82,44 +82,79 @@ export function TouchClockCard() {
   );
 }
 
+const TAP_INTERVAL_MS = 1000; // 60 BPM
+const TAP_COUNT_IN = 4;
+const TAP_SCORED = 8;
+const FLASH_MS = 140;
+
 export function VisualTapCard() {
   const beat = useRef<HTMLDivElement>(null);
   const taps = useRef<number[]>([]);
-  const beats = useRef<number[]>([]);
   const [running, setRunning] = useState(false);
+  const [status, setStatus] = useState('');
+  const [vib, setVib] = useState(false);
   const raf = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
   const start = () => {
     taps.current = [];
+    const total = TAP_COUNT_IN + TAP_SCORED;
+    // Scheduled against performance.now(); the "shown" time of each flash is the rAF timestamp of
+    // the first frame in which the flash class is applied, so that is what taps are compared to.
     const t0 = performance.now() + 1500;
-    const sched = Array.from({ length: 8 }, (_, i) => t0 + i * (60000 / 90));
-    beats.current = sched;
+    const sched = Array.from({ length: total }, (_, i) => t0 + i * TAP_INTERVAL_MS);
+    const shown: number[] = [];
     setRunning(true);
+    setStatus('Get ready… 4');
     reportStore.update('visual-tap', { status: 'running', summary: '' });
     let next = 0;
+    let offAt = 0;
     const loop = (now: number) => {
-      if (next < sched.length && now >= (sched[next] as number)) {
-        const el = beat.current;
-        el?.classList.add('on');
-        window.setTimeout(() => el?.classList.remove('on'), 140);
+      if (offAt && now >= offAt) {
+        beat.current?.classList.remove('on');
+        offAt = 0;
+      }
+      if (next < total && now >= (sched[next] as number)) {
+        beat.current?.classList.add('on');
+        offAt = now + FLASH_MS;
+        shown.push(now);
+        if (vib) vibrate(40);
+        setStatus(
+          next < TAP_COUNT_IN
+            ? `Get ready… ${TAP_COUNT_IN - next}`
+            : `Beat ${next - TAP_COUNT_IN + 1} of ${TAP_SCORED}`,
+        );
         next++;
       }
-      if (now < (sched.at(-1) as number) + 900) {
+      if (now < (sched[total - 1] as number) + 900) {
         raf.current = requestAnimationFrame(loop);
-      } else {
-        setRunning(false);
-        const offsets = matchTapsToBeats(taps.current, sched, 400);
-        const med = median(offsets);
-        reportStore.update('visual-tap', {
-          status: offsets.length >= 5 ? 'pass' : 'warn',
-          summary: `Matched ${offsets.length} of 8 taps. You tapped ${fmt(med, 0, ' ms')} after the flash (spread ${fmt(iqr(offsets), 0, ' ms')}). Includes screen delay.`,
-          data: {
-            offsetsMs: offsets.map((o) => round(o, 1)),
-            medianMs: round(med),
-            iqrMs: round(iqr(offsets)),
-          },
-        });
+        return;
       }
+      beat.current?.classList.remove('on');
+      setRunning(false);
+      setStatus('');
+      const scoredShown = shown.slice(TAP_COUNT_IN);
+      const windowMs = matchWindowMs(TAP_INTERVAL_MS);
+      const offsets = matchTapsToBeats(taps.current, scoredShown, windowMs);
+      const med = median(offsets);
+      const lateness = shown.map((s, i) => s - (sched[i] as number));
+      reportStore.update('visual-tap', {
+        status: offsets.length >= 5 ? 'pass' : 'warn',
+        summary: `Matched ${offsets.length} of ${TAP_SCORED} taps. You tapped ${fmt(med, 0, ' ms')} after the flash (spread ${fmt(iqr(offsets), 0, ' ms')}). Includes screen delay. Flash time = first frame showing it.`,
+        data: {
+          offsetsMs: offsets.map((o) => round(o, 1)),
+          medianMs: round(med),
+          iqrMs: round(iqr(offsets)),
+          bpm: 60,
+          countIn: TAP_COUNT_IN,
+          windowMs,
+          tapsMs: taps.current.map((t) => round(t, 1)),
+          flashShownMs: scoredShown.map((t) => round(t, 1)),
+          flashLatenessMs: lateness.map((l) => round(l, 1)),
+          flashTimeSource: 'rAF timestamp of first frame with flash class',
+          vibration: vib && canVibrate(),
+        },
+      });
     };
     raf.current = requestAnimationFrame(loop);
   };
@@ -129,9 +164,21 @@ export function VisualTapCard() {
       id="visual-tap"
       n={11}
       title="Tap on the flash"
-      instruction="Tap the pad each time the circle flashes. 8 flashes."
+      instruction="The circle flashes once a second, a steady beat on purpose. Tap in time, like clapping along to music; it's fine to anticipate. The first 4 flashes are a count-in (just watch), then tap on each of 8 flashes."
     >
       <BeatCircle ref={beat} label="Tap!" />
+      {status && <p className="countdown">{status}</p>}
+      {canVibrate() && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={vib}
+            disabled={running}
+            onChange={(e) => setVib(e.target.checked)}
+          />
+          Buzz the phone on each flash
+        </label>
+      )}
       <button
         type="button"
         className="pad"
@@ -222,6 +269,7 @@ export function TwoThumbCard() {
           type="button"
           className={`hold touch-area${holding ? ' on' : ''}`}
           disabled={!active}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             capture(e);
             holdId.current = e.pointerId;
@@ -246,6 +294,7 @@ export function TwoThumbCard() {
         <div
           ref={area}
           className={`drag-area touch-area${active ? '' : ' off'}`}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             if (!active) return;
             capture(e);

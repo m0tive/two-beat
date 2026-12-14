@@ -49,6 +49,16 @@ export function useCountdown(): { value: number | null; run: (from: number) => P
   return { value, run };
 }
 
+export const canVibrate = (): boolean => typeof navigator !== 'undefined' && 'vibrate' in navigator;
+
+export function vibrate(ms = 40): void {
+  try {
+    if (canVibrate()) navigator.vibrate(ms);
+  } catch {
+    /* ignore */
+  }
+}
+
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function fmt(v: number | null | undefined, digits = 1, unit = ''): string {

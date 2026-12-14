@@ -70,7 +70,7 @@ describe('OnsetDetector', () => {
     const frames = envelope(2, [{ at: 0.5, dur: 0.5, db: -20 }]).map((f) =>
       f.t >= 0.72 && f.t < 0.78 ? { ...f, db: -23 } : f,
     );
-    expect(run(frames)).toHaveLength(1);
+    expect(run(frames, { prominenceDb: 6, smoothingMs: 30 })).toHaveLength(1);
   });
 
   it('splits when the dip is deep enough', () => {
@@ -103,6 +103,32 @@ describe('OnsetDetector', () => {
     expect(run(steady)).toHaveLength(0);
     // a burst 15 dB above it does
     expect(run(envelope(2, [{ at: 1, dur: 0.2, db: -30 }], -45))).toHaveLength(1);
+  });
+
+  it('separates closely spaced syllables (150 ms apart, ~4 dB dip) with default params', () => {
+    const frames = envelope(3, [{ at: 0.5, dur: 1.0, db: -25 }], -70, 0.02).map((f) => {
+      // dips of ~4 dB, 40 ms wide, every 150 ms
+      const k = (f.t - 0.5) / 0.15;
+      return f.t > 0.6 && f.t < 1.4 && k - Math.floor(k) > 0.73 ? { ...f, db: -29 } : f;
+    });
+    const onsets = run(frames);
+    expect(onsets.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('ignores onsets during the warm-up after start and after reset', () => {
+    const env = envelope(2, [{ at: 0.1, dur: 0.1, db: -20 }]);
+    expect(run(env)).toHaveLength(0);
+    expect(run(env, { warmupMs: 0 })).toHaveLength(1);
+    // warm-up restarts from the first frame after reset(), not from t=0
+    const d = new OnsetDetector();
+    for (const f of envelope(1, [])) d.push(f);
+    d.reset();
+    const late = envelope(2, [{ at: 0.1, dur: 0.1, db: -20 }]).map((f) => ({ ...f, t: f.t + 10 }));
+    expect(late.map((f) => d.push(f)).filter(Boolean)).toHaveLength(0);
+    // after warm-up a real onset is detected
+    const ok = envelope(2, [{ at: 0.5, dur: 0.1, db: -20 }]).map((f) => ({ ...f, t: f.t + 10 }));
+    d.reset();
+    expect(ok.map((f) => d.push(f)).filter(Boolean)).toHaveLength(1);
   });
 
   it('survives -Infinity and NaN frames', () => {

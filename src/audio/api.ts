@@ -13,6 +13,22 @@ export interface MicSettingsReport {
   workletLoaded: boolean;
   /** navigator.audioSession?.type (Safari only). */
   audioSessionType?: string;
+  /** navigator.permissions microphone state before/after the attempt ('unsupported' if the query fails). */
+  permissionBefore?: string;
+  permissionAfter?: string;
+}
+
+export type MicStage = 'permission/getUserMedia' | 'audio-context' | 'worklet-load' | 'graph';
+
+/** Attached as `.info` to the Error thrown by AudioEngine.start() when it fails. */
+export interface MicErrorInfo {
+  stage: MicStage;
+  name: string;
+  message: string;
+  /** OverconstrainedError.constraint, if any. */
+  constraint?: string;
+  permissionBefore: string;
+  permissionAfter: string;
 }
 
 /** One ~10 ms loudness frame. t = AudioContext time (s), db = band-passed RMS dBFS. */
@@ -35,6 +51,8 @@ export interface DetectorParams {
   /** Minimum spacing between onsets. */
   refractoryMs: number;
   smoothingMs: number;
+  /** Onsets are ignored for this long after a detector reset (first frame after reset starts the clock). */
+  warmupMs: number;
 }
 
 export interface LoopbackResult {
@@ -80,8 +98,14 @@ export interface AudioEngine {
     clickTimes: number[];
   };
   measureLoopbackLatency(opts?: { clicks?: number }): Promise<LoopbackResult>;
+  /**
+   * Schedules countIn unscored beats followed by count scored beats. onBeat's index runs over all
+   * beats (0..countIn+count-1); beats with i < countIn are not scored. The UI never sets audibleClick
+   * (the mic hears the speaker). The match window is derived from intervalS.
+   */
   runClapCalibration(opts: {
     count: number;
+    countIn?: number;
     intervalS: number;
     audibleClick?: boolean;
     onBeat?: (i: number, t: number) => void;

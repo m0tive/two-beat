@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { frameStats, iqr, matchTapsToBeats, median, quantile, round } from './stats.ts';
+import {
+  frameStats,
+  iqr,
+  matchTapsToBeats,
+  matchWindowMs,
+  median,
+  quantile,
+  round,
+} from './stats.ts';
 
 describe('stats', () => {
   it('median', () => {
@@ -32,5 +40,12 @@ describe('stats', () => {
   it('matchTapsToBeats', () => {
     const offs = matchTapsToBeats([110, 700, 5000], [100, 667, 1234]);
     expect(offs).toEqual([10, 33]);
+  });
+  it('matches each beat at most once, keeping the closer tap', () => {
+    expect(matchTapsToBeats([100, 130, 1090], [100, 1000], 450)).toEqual([0, 90]);
+  });
+  it('does not match a tap to a far beat past the window', () => {
+    expect(matchTapsToBeats([450], [0, 1000], matchWindowMs(1000))).toEqual([]);
+    expect(matchWindowMs(500)).toBe(225);
   });
 });
