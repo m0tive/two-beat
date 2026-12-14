@@ -1,0 +1,416 @@
+import type {
+  AudioEngine,
+  ClapResult,
+  ClockMappingStats,
+  DetectorParams,
+  LevelFrame,
+  LoopbackResult,
+  MicSettingsReport,
+  Onset,
+} from './api.ts';
+import { ClockMapper } from './clockMap.ts';
+import { DEFAULT_DETECTOR_PARAMS, OnsetDetector } from './detector.ts';
+import { CLAP_WINDOW, LOOPBACK_WINDOW, matchOnsets } from './latency.ts';
+import { median } from './stats.ts';
+import { encodeWav } from './wav.ts';
+// `?worker&url` makes Vite compile the TS worklet to a standalone JS asset and
+// give us its URL (a plain `new URL('./x.ts', import.meta.url)` would inline raw TS).
+import levelMeterUrl from './level-meter.worklet.ts?worker&url';
+import recorderUrl from './recorder.worklet.ts?worker&url';
+
+interface AudioSessionLike {
+  type?: string;
+}
+const audioSession = (): AudioSessionLike | undefined =>
+  (navigator as unknown as { audioSession?: AudioSessionLike }).audioSession;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function createAudioEngine(): AudioEngine {
+  let ctx: AudioContext | null = null;
+  let workletsLoaded = false;
+  let stream: MediaStream | null = null;
+  let trackRef: MediaStreamTrack | null = null;
+  let nodes: AudioNode[] = [];
+  let recorderNode: AudioWorkletNode | null = null;
+  let clockTimer: ReturnType<typeof setInterval> | null = null;
+  let lastRequested: MediaTrackConstraints = {};
+
+  const detector = new OnsetDetector(DEFAULT_DETECTOR_PARAMS);
+  const levelListeners = new Set<(f: LevelFrame) => void>();
+  const onsetListeners = new Set<(o: Onset) => void>();
+  const mapper = new ClockMapper();
+
+  const getCtx = (): AudioContext => {
+    ctx ??= new AudioContext({ latencyHint: 'interactive' });
+    return ctx;
+  };
+
+  const emitLevel = (f: LevelFrame) => {
+    for (const cb of levelListeners) cb(f);
+    const onset = detector.push(f);
+    if (onset) for (const cb of onsetListeners) cb(onset);
+  };
+
+  function sampleClock() {
+    const c = ctx;
+    if (!c) return;
+    if (typeof c.getOutputTimestamp === 'function') {
+      mapper.addOutputTimestamp(c.getOutputTimestamp());
+    }
+    mapper.addFallback(c.currentTime, performance.now());
+  }
+
+  async function acquireMic(): Promise<MediaStream> {
+    const supported: MediaTrackSupportedConstraints & { latency?: boolean } =
+      navigator.mediaDevices.getSupportedConstraints();
+    const requested: MediaTrackConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: 1,
+      ...(supported.latency ? ({ latency: 0 } as MediaTrackConstraints) : {}),
+    };
+    lastRequested = requested;
+    return navigator.mediaDevices.getUserMedia({ audio: requested });
+  }
+
+  function teardownGraph() {
+    for (const n of nodes) {
+      try {
+        n.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    nodes = [];
+    recorderNode = null;
+    if (stream) for (const t of stream.getTracks()) t.stop();
+    stream = null;
+    trackRef = null;
+  }
+
+  async function buildGraph(s: MediaStream) {
+    const c = getCtx();
+    if (!workletsLoaded) {
+      await c.audioWorklet.addModule(levelMeterUrl);
+      await c.audioWorklet.addModule(recorderUrl);
+      workletsLoaded = true;
+    }
+    stream = s;
+    trackRef = s.getAudioTracks()[0] ?? null;
+    const src = c.createMediaStreamSource(s);
+    const hp = new BiquadFilterNode(c, { type: 'highpass', frequency: 300, Q: 0.707 });
+    const lp = new BiquadFilterNode(c, { type: 'lowpass', frequency: 3000, Q: 0.707 });
+    const wopts = {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: 'explicit' as const,
+    };
+    const meter = new AudioWorkletNode(c, 'level-meter', wopts);
+    meter.port.onmessage = (e: MessageEvent<LevelFrame>) => emitLevel(e.data);
+    const rec = new AudioWorkletNode(c, 'recorder', wopts);
+    // Worklets only run reliably when pulled by the destination, so output goes
+    // through a zero-gain sink. The mic is never audible.
+    const sink = new GainNode(c, { gain: 0 });
+    src.connect(hp).connect(lp).connect(meter).connect(sink);
+    src.connect(rec).connect(sink);
+    sink.connect(c.destination);
+    nodes = [src, hp, lp, meter, rec, sink];
+    recorderNode = rec;
+    detector.reset();
+  }
+
+  function buildReport(): MicSettingsReport {
+    const c = getCtx();
+    const track = trackRef;
+    return {
+      requested: lastRequested,
+      settings: track ? track.getSettings() : {},
+      capabilities: track?.getCapabilities?.(),
+      trackLabel: track?.label ?? '',
+      contextSampleRate: c.sampleRate,
+      baseLatency: c.baseLatency,
+      outputLatency: c.outputLatency,
+      workletLoaded: workletsLoaded,
+      audioSessionType: audioSession()?.type,
+    };
+  }
+
+  function startClockSampling() {
+    if (clockTimer) return;
+    sampleClock();
+    clockTimer = setInterval(sampleClock, 500);
+  }
+
+  /** Resolve when ctx.currentTime >= t (wall-clock guarded). */
+  async function waitUntilContextTime(t: number): Promise<void> {
+    const c = getCtx();
+    const deadline = performance.now() + Math.max(0, t - c.currentTime) * 1000 + 3000;
+    while (c.currentTime < t) {
+      if (performance.now() > deadline) throw new Error('AudioContext clock is not advancing');
+      await sleep(20);
+    }
+  }
+
+  async function collectOnsets(until: number): Promise<number[]> {
+    const times: number[] = [];
+    const off = engine.onOnset((o) => times.push(o.t));
+    try {
+      await waitUntilContextTime(until);
+      await sleep(80); // let in-flight meter frames arrive
+    } finally {
+      off();
+    }
+    return times;
+  }
+
+  function requireRunning() {
+    if (!trackRef || getCtx().state !== 'running') {
+      throw new Error('Audio engine is not running; call start() first');
+    }
+  }
+
+  function scheduleClick(c: AudioContext, t: number, gain = 0.8) {
+    const osc = new OscillatorNode(c, { type: 'sine', frequency: 1000 });
+    const g = new GainNode(c, { gain: 0 });
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.002);
+    g.gain.setValueAtTime(gain, t + 0.018);
+    g.gain.linearRampToValueAtTime(0, t + 0.02);
+    osc.connect(g).connect(c.destination);
+    osc.start(t);
+    osc.stop(t + 0.03);
+  }
+
+  const engine: AudioEngine = {
+    get context() {
+      return getCtx();
+    },
+    get track() {
+      return trackRef;
+    },
+
+    async start() {
+      const c = getCtx();
+      const session = audioSession();
+      if (session) {
+        try {
+          session.type = 'play-and-record';
+        } catch {
+          /* unsupported value */
+        }
+      }
+      const resumed = c.resume(); // must begin inside the user gesture
+      if (!trackRef || trackRef.readyState === 'ended') {
+        teardownGraph();
+        await buildGraph(await acquireMic());
+      }
+      await resumed.catch(() => undefined);
+      await c.resume().catch(() => undefined);
+      startClockSampling();
+      return buildReport();
+    },
+
+    stop() {
+      if (clockTimer) clearInterval(clockTimer);
+      clockTimer = null;
+      teardownGraph();
+      const session = audioSession();
+      if (session) {
+        // WebKit workaround: playback quality can stay degraded after the mic closes.
+        try {
+          session.type = 'playback';
+          session.type = 'auto';
+        } catch {
+          /* ignore */
+        }
+      }
+      void ctx?.suspend().catch(() => undefined);
+    },
+
+    onLevel(cb) {
+      levelListeners.add(cb);
+      return () => levelListeners.delete(cb);
+    },
+    onOnset(cb) {
+      onsetListeners.add(cb);
+      return () => onsetListeners.delete(cb);
+    },
+    setDetectorParams(p: Partial<DetectorParams>) {
+      detector.setParams(p);
+    },
+    getDetectorParams() {
+      return detector.getParams();
+    },
+
+    async measureNoiseFloor(seconds) {
+      requireRunning();
+      const c = getCtx();
+      const startT = c.currentTime;
+      const endT = startT + seconds;
+      const dbs: number[] = [];
+      const off = engine.onLevel((f) => {
+        if (f.t >= startT && f.t <= endT) dbs.push(f.db);
+      });
+      try {
+        await waitUntilContextTime(endT);
+        await sleep(80);
+      } finally {
+        off();
+      }
+      const floorDb = median(dbs);
+      if (floorDb === null) throw new Error('No level frames received (is the mic muted?)');
+      detector.setParams({ gateDb: floorDb + 6 });
+      return { floorDb };
+    },
+
+    async playTone({ freq, seconds, gain = 0.3 }) {
+      const c = getCtx();
+      await c.resume();
+      const t0 = c.currentTime + 0.05;
+      const osc = new OscillatorNode(c, { type: 'sine', frequency: freq });
+      const g = new GainNode(c, { gain: 0 });
+      const fade = Math.min(0.02, seconds / 4);
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(gain, t0 + fade);
+      g.gain.setValueAtTime(gain, t0 + seconds - fade);
+      g.gain.linearRampToValueAtTime(0, t0 + seconds);
+      osc.connect(g).connect(c.destination);
+      const done = new Promise<void>((r) => {
+        osc.onended = () => r();
+      });
+      osc.start(t0);
+      osc.stop(t0 + seconds + 0.01);
+      await done;
+    },
+
+    playClicks({ count, intervalS, startDelayS = 0.3 }) {
+      const c = getCtx();
+      const t0 = c.currentTime + startDelayS;
+      const clickTimes: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const t = t0 + i * intervalS;
+        clickTimes.push(t);
+        scheduleClick(c, t);
+      }
+      return { clickTimes };
+    },
+
+    async measureLoopbackLatency(opts) {
+      requireRunning();
+      const n = opts?.clicks ?? 8;
+      const { clickTimes } = engine.playClicks({ count: n, intervalS: 0.6, startDelayS: 0.5 });
+      const last = clickTimes[clickTimes.length - 1] ?? getCtx().currentTime;
+      const onsets = await collectOnsets(last + LOOPBACK_WINDOW.maxS + 0.1);
+      const m = matchOnsets(onsets, clickTimes, LOOPBACK_WINDOW);
+      const c = getCtx();
+      const parts = [c.baseLatency, c.outputLatency].filter(
+        (x): x is number => typeof x === 'number' && Number.isFinite(x),
+      );
+      const result: LoopbackResult = {
+        latenciesMs: m.offsetsMs,
+        medianMs: m.medianMs,
+        detected: m.detected,
+        expected: m.expected,
+      };
+      if (parts.length) result.reportedMs = parts.reduce((a, b) => a + b, 0) * 1000;
+      return result;
+    },
+
+    async runClapCalibration({ count, intervalS, audibleClick = false, onBeat }) {
+      requireRunning();
+      const c = getCtx();
+      const t0 = c.currentTime + 1.0;
+      const beats: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const t = t0 + i * intervalS;
+        beats.push(t);
+        if (audibleClick) scheduleClick(c, t, 0.5);
+        if (onBeat) {
+          setTimeout(() => onBeat(i, t), Math.max(0, (t - c.currentTime) * 1000));
+        }
+      }
+      const last = beats[beats.length - 1] ?? t0;
+      const onsets = await collectOnsets(last + CLAP_WINDOW.maxS + 0.1);
+      const m = matchOnsets(onsets, beats, CLAP_WINDOW);
+      const result: ClapResult = {
+        offsetsMs: m.offsetsMs,
+        medianMs: m.medianMs,
+        spreadMs: m.spreadMs,
+        detected: m.detected,
+        expected: m.expected,
+      };
+      return result;
+    },
+
+    async recordWav(seconds) {
+      requireRunning();
+      const c = getCtx();
+      const rec = recorderNode;
+      if (!rec) throw new Error('Recorder not available');
+      const chunks: Float32Array[] = [];
+      let total = 0;
+      const target = Math.round(seconds * c.sampleRate);
+      const finished = new Promise<void>((resolve) => {
+        rec.port.onmessage = (e: MessageEvent<Float32Array>) => {
+          chunks.push(e.data);
+          total += e.data.length;
+          if (total >= target) resolve();
+        };
+      });
+      rec.port.postMessage({ type: 'start' });
+      await Promise.race([finished, sleep(seconds * 1000 + 3000)]);
+      rec.port.postMessage({ type: 'stop' });
+      rec.port.onmessage = null;
+      return encodeWav(chunks, c.sampleRate);
+    },
+
+    perfToAudioTime(perfMs) {
+      const mapped = mapper.perfToAudioTime(perfMs);
+      if (mapped !== null) return mapped;
+      return getCtx().currentTime + (perfMs - performance.now()) / 1000;
+    },
+
+    clockMappingStats(): ClockMappingStats {
+      return mapper.stats();
+    },
+
+    async recover() {
+      const c = getCtx();
+      try {
+        await c.resume();
+      } catch {
+        /* reported via state */
+      }
+      let t = trackRef;
+      if (!t || t.readyState === 'ended') {
+        teardownGraph();
+        try {
+          await buildGraph(await acquireMic());
+        } catch {
+          /* trackState reports 'none' */
+        }
+      } else if (t.muted) {
+        await sleep(500);
+        if (t.muted) {
+          teardownGraph();
+          try {
+            await buildGraph(await acquireMic());
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      t = trackRef;
+      startClockSampling();
+      return {
+        contextState: c.state,
+        trackState: t ? `${t.readyState}${t.muted ? '+muted' : ''}` : 'none',
+      };
+    },
+  };
+  return engine;
+}
