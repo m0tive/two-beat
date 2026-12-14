@@ -227,6 +227,18 @@ button {
 .report-buttons .btn {
   flex: 1 1 45%;
 }
+.choices.pace {
+  flex-wrap: nowrap;
+  margin-bottom: 12px;
+}
+.choices.pace .btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+  font-size: clamp(0.95rem, 4.4vw, 1.15rem);
+}
 
 .check {
   display: flex;

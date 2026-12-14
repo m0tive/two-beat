@@ -7,6 +7,7 @@ import { wavInfo } from './wavInfo.ts';
 import { BeatCircle, Card, Question, RunButton } from './ui.tsx';
 import { micPermissionAdvice } from './verdicts.ts';
 import { onsetsInWindow } from './onsets.ts';
+import { PACES, takesSummary, type Pace, type Take } from './takes.ts';
 import { browserName, fmt, flashElement, sleep, useCountdown } from './util.ts';
 
 // 60 BPM, slow on purpose. 4 unscored count-in beats, then 8 scored beats.
@@ -279,18 +280,33 @@ const SYLLABLE_GRACE_MS = 150;
 export function SyllableCard() {
   const cd = useCountdown();
   const [wav, setWav] = useState<{ blob: Blob; name: string } | null>(null);
+  const [pace, setPace] = useState<Pace>('normal');
   return (
     <Card
       id="syllable-read"
       n={7}
       title="Read a line"
-      instruction="Tap Run, wait for 3-2-1, then read the line once at a normal pace (you have 6 seconds)."
+      instruction="Pick a pace, tap Run, wait for 3-2-1, then read the line once at that pace (6 seconds). Please do one of each: Normal, Fast, Mumbled."
     >
       <blockquote className="line big">{SYLLABLE_LINE}</blockquote>
+      <div className="choices pace" role="group" aria-label="Reading pace">
+        {PACES.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className={`btn big choice${pace === p ? ' chosen' : ''}`}
+            aria-pressed={pace === p}
+            onClick={() => setPace(p)}
+          >
+            {p[0]!.toUpperCase() + p.slice(1)}
+          </button>
+        ))}
+      </div>
       <RunButton
         id="syllable-read"
         onRun={async () => {
           const engine = requireMic();
+          const runPace = pace;
           await cd.run(3);
           const raw: number[] = [];
           const t0 = engine.context.currentTime;
@@ -302,18 +318,24 @@ export function SyllableCard() {
           const info = wavInfo(await blob.arrayBuffer());
           setWav({
             blob,
-            name: `syllables-11-${browserName(navigator.userAgent)}-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
+            name: `syllables-11-${browserName(navigator.userAgent)}-${runPace}-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
           });
           const times = onsetsInWindow(raw, t0, t0 + SYLLABLE_WINDOW_S);
+          const recording = info ? { durationS: info.durationS, peakDb: info.peakDb } : null;
+          const prev = reportStore.getState().tests['syllable-read']?.data as
+            { takes?: Take[] } | undefined;
+          const take: Take = {
+            pace: runPace,
+            detected: times.length,
+            expected: SYLLABLE_EXPECTED,
+            onsetTimesS: times,
+            recording,
+          };
+          const takes = [...(prev?.takes ?? []), take];
           reportStore.update('syllable-read', {
             status: 'pass',
-            summary: `Detected ${times.length} beats (expected about ${SYLLABLE_EXPECTED}). Just for information.`,
-            data: {
-              detected: times.length,
-              expected: SYLLABLE_EXPECTED,
-              onsetTimesS: times,
-              recording: info ? { durationS: info.durationS, peakDb: info.peakDb } : null,
-            },
+            summary: takesSummary(takes),
+            data: { ...take, takes },
           });
         }}
       />
