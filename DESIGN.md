@@ -75,7 +75,9 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
   - Runs in an AudioWorklet.
 - **Calibration at the start:**
   - Room noise floor.
-  - A clap-on-the-beat latency test that covers the phone's own screen-to-mic loop.
+  - A clap-on-the-beat latency test that covers the phone's own screen-to-mic loop. Cue it visually only: an audible click is heard by the mic and corrupts the result.
+  - A speaker-to-mic loopback test for output latency, used to schedule game audio early.
+  - **Calibrate per device *and* per browser; never trust the browser's reported latency.** The same Android phone measured a 175 ms round trip in Chrome and 73 ms in Firefox, while Chrome reported 31 ms. On that phone the mic side was fast and most of the delay was speaker output.
 - **Projection meter:** driven by loudness.
 - **"La la la" cheating is accepted;** social pressure handles it. Stress detection (loudness, pitch, duration), to reward iambic delivery and help line-learners, comes later.
 - **The review vs. the applause:** the machine score is kept separate from the players' vote.
@@ -98,6 +100,8 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 - **Echo is solved by design**, so echo cancellation, noise suppression and auto gain can stay **off**. You get raw mic audio for scoring, with no switching settings mid-session.
 - **Together mode:** voice is never relayed; you hear each other in the room. Each mic only scores inside its owner's windows, behind the noise gate.
 - **Game sound effects** (hiss, splats) are kept short and out of the player's own scoring windows, or ducked during holds.
+- **Game audio is scheduled early by the measured output latency** (robot voice, effects, music, replay audio), so it lines up with the visuals. Speaker output can lag by ~150 ms.
+- **No vibration.** The game assumes no haptics: Firefox for Android has no Vibration API, iOS never had one, and Android Chrome accepted requests that the phone then ignored. All cues are visual.
 - **Musical scenes (later):** a backing track leaks into the mic. Require headphones for these scenes; maybe subtract the known track later.
 - **Known risks to test early on real iPhones:**
   - iOS may ignore the requested mic settings.
@@ -292,6 +296,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
 ## 19. Parked ideas
 - Interference throws while waiting.
 - Phone-tilt posing.
+- Haptic (vibration) cues: unavailable or ignored on the phones tested.
 - Limb-dragging puppetry.
 - In-game group voice through a media server (LiveKit or similar).
 - Shared TV screen (couch co-op is not core).
