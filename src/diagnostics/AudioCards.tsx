@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ClapResult, LoopbackResult, MicErrorInfo, MicSettingsReport } from '../audio/api.ts';
 import { downloadBlob } from '../report/actions.ts';
-import { reportStore } from '../report/store.ts';
+import { reportStore, useTestResult } from '../report/store.ts';
 import { getEngine, requireMic, setMicStarted } from './engine.ts';
 import { wavInfo } from './wavInfo.ts';
 import { BeatCircle, Card, Question, RunButton } from './ui.tsx';
+import {
+  newVibrationStats,
+  tallyVibration,
+  vibrationVerdict,
+  micPermissionAdvice,
+} from './verdicts.ts';
 import { canVibrate, fmt, flashElement, sleep, useCountdown, vibrate } from './util.ts';
 
 // 60 BPM, slow on purpose. 4 unscored count-in beats, then 8 scored beats.
@@ -32,7 +38,7 @@ function micErrorAdvice(info: MicErrorInfo): string {
   switch (info.name) {
     case 'NotAllowedError':
     case 'PermissionDeniedError':
-      return "Your browser or phone blocked the microphone. Check: (1) the site's permissions (tap the icon left of the address bar → Permissions → Microphone → Allow), (2) Android Settings → Apps → <your browser> → Permissions → Microphone → Allow. Then reload.";
+      return micPermissionAdvice(navigator.userAgent);
     case 'NotFoundError':
       return 'No microphone was found on this device.';
     case 'NotReadableError':
@@ -220,6 +226,14 @@ export function ClapCard() {
   const beat = useRef<HTMLDivElement>(null);
   const [vib, setVib] = useState(canVibrate());
   const [status, setStatus] = useState('');
+  const vibResult = useTestResult('vibration');
+  const accepted = useRef<boolean | null>(null);
+  const supported = canVibrate();
+  const judgeVib = (answers: Record<string, string>) => {
+    const felt = answers['felt'] === undefined ? null : answers['felt'] === 'Yes';
+    const v = vibrationVerdict(supported, accepted.current, felt);
+    return v.status === 'idle' ? null : v;
+  };
   return (
     <Card
       id="clap-calibration"
@@ -229,16 +243,41 @@ export function ClapCard() {
     >
       <BeatCircle ref={beat} label="Clap!" />
       {status && <p className="countdown">{status}</p>}
-      {canVibrate() && (
+      <div className="vib-test">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            accepted.current = vibrate(200);
+            reportStore.update('vibration', {
+              ...vibrationVerdict(supported, accepted.current, null),
+              data: { supported, accepted: accepted.current },
+            });
+            reportStore.logEvent('vibration', 'test', { accepted: accepted.current });
+          }}
+        >
+          Test vibration
+        </button>
+        <Question
+          id="vibration"
+          qkey="felt"
+          text="Did you feel it?"
+          options={['Yes', 'No']}
+          judge={judgeVib}
+        />
+        {vibResult.summary && <p className="summary">{vibResult.summary}</p>}
+      </div>
+      {supported && (
         <label className="check">
           <input type="checkbox" checked={vib} onChange={(e) => setVib(e.target.checked)} />
-          Buzz the phone on each beat
+          Buzz on each beat (no sound — the mic would hear it)
         </label>
       )}
       <RunButton
         id="clap-calibration"
         onRun={async () => {
           const engine = requireMic();
+          const vibStats = newVibrationStats(vib && supported, supported);
           setStatus('Get ready… 4 3 2 1');
           try {
             const res: ClapResult = await engine.runClapCalibration({
@@ -249,7 +288,7 @@ export function ClapCard() {
               audibleClick: false,
               onBeat: (i) => {
                 flashElement(beat.current);
-                if (vib) vibrate(40);
+                if (vib) tallyVibration(vibStats, vibrate());
                 setStatus(
                   i < COUNT_IN
                     ? `Get ready… ${COUNT_IN - i}`
@@ -264,7 +303,7 @@ export function ClapCard() {
                 ...res,
                 countIn: COUNT_IN,
                 bpm: 60,
-                vibration: vib && canVibrate(),
+                vibration: vibStats,
                 audibleClick: false,
               },
             });

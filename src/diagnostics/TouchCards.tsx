@@ -3,6 +3,13 @@ import { reportStore } from '../report/store.ts';
 import { getEngine } from './engine.ts';
 import { iqr, matchTapsToBeats, matchWindowMs, median, round } from './stats.ts';
 import { BeatCircle, Card, Question } from './ui.tsx';
+import {
+  emptyTwoThumbCounts,
+  newVibrationStats,
+  tallyVibration,
+  twoThumbVerdict,
+  type TwoThumbCounts,
+} from './verdicts.ts';
 import { canVibrate, fmt, vibrate } from './util.ts';
 
 function capture(e: RPointerEvent<HTMLElement>) {
@@ -104,6 +111,7 @@ export function VisualTapCard() {
     const t0 = performance.now() + 1500;
     const sched = Array.from({ length: total }, (_, i) => t0 + i * TAP_INTERVAL_MS);
     const shown: number[] = [];
+    const vibStats = newVibrationStats(vib && canVibrate(), canVibrate());
     setRunning(true);
     setStatus('Get ready… 4');
     reportStore.update('visual-tap', { status: 'running', summary: '' });
@@ -118,7 +126,7 @@ export function VisualTapCard() {
         beat.current?.classList.add('on');
         offAt = now + FLASH_MS;
         shown.push(now);
-        if (vib) vibrate(40);
+        if (vib) tallyVibration(vibStats, vibrate());
         setStatus(
           next < TAP_COUNT_IN
             ? `Get ready… ${TAP_COUNT_IN - next}`
@@ -152,7 +160,7 @@ export function VisualTapCard() {
           flashShownMs: scoredShown.map((t) => round(t, 1)),
           flashLatenessMs: lateness.map((l) => round(l, 1)),
           flashTimeSource: 'rAF timestamp of first frame with flash class',
-          vibration: vib && canVibrate(),
+          vibration: vibStats,
         },
       });
     };
@@ -194,19 +202,13 @@ export function VisualTapCard() {
   );
 }
 
-interface TwoThumbCounts {
-  pointercancel: number;
-  contextmenu: number;
-  selectionchange: number;
-}
-
 export function TwoThumbCard() {
   const [active, setActive] = useState(false);
   const [holding, setHolding] = useState(false);
   const holdId = useRef<number | null>(null);
   const dragId = useRef<number | null>(null);
   const both = useRef(false);
-  const counts = useRef<TwoThumbCounts>({ pointercancel: 0, contextmenu: 0, selectionchange: 0 });
+  const counts = useRef<TwoThumbCounts>(emptyTwoThumbCounts());
   const puppet = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const cleanup = useRef<(() => void) | null>(null);
@@ -225,17 +227,30 @@ export function TwoThumbCard() {
   };
 
   const start = () => {
-    counts.current = { pointercancel: 0, contextmenu: 0, selectionchange: 0 };
+    counts.current = emptyTwoThumbCounts();
     both.current = false;
-    const on = (name: keyof TwoThumbCounts) => () => {
-      counts.current[name]++;
-      reportStore.logEvent('two-thumb', name);
+    // Bubble phase on document: element handlers (which preventDefault) have already run.
+    const listen = (name: string, f: (e: Event) => void) => {
+      document.addEventListener(name, f);
+      return () => document.removeEventListener(name, f);
     };
-    const fns = (['pointercancel', 'contextmenu', 'selectionchange'] as const).map((n) => {
-      const f = on(n);
-      document.addEventListener(n, f, true);
-      return () => document.removeEventListener(n, f, true);
-    });
+    const fns = [
+      listen('pointercancel', () => {
+        counts.current.pointercancel++;
+        reportStore.logEvent('two-thumb', 'pointercancel');
+      }),
+      listen('contextmenu', (e) => {
+        if (e.defaultPrevented) counts.current.contextmenuBlocked++;
+        else counts.current.contextmenuShown++;
+        reportStore.logEvent('two-thumb', 'contextmenu', { prevented: e.defaultPrevented });
+      }),
+      listen('selectionchange', () => {
+        counts.current.selectionchange++;
+        const nonEmpty = (window.getSelection()?.toString() ?? '') !== '';
+        if (nonEmpty) counts.current.selectionNonEmpty++;
+        reportStore.logEvent('two-thumb', 'selectionchange', { nonEmpty });
+      }),
+    ];
     cleanup.current = () => fns.forEach((f) => f());
     setActive(true);
     reportStore.update('two-thumb', { status: 'running', summary: '' });
@@ -249,10 +264,10 @@ export function TwoThumbCard() {
     holdId.current = null;
     dragId.current = null;
     const c = counts.current;
-    const noisy = c.pointercancel + c.contextmenu + c.selectionchange;
+    const weird = reportStore.getState().tests['two-thumb']?.answers?.['weirdPopup'] === 'Yes';
+    const v = twoThumbVerdict(both.current, c, weird);
     reportStore.update('two-thumb', {
-      status: both.current ? (noisy > 0 ? 'warn' : 'pass') : 'fail',
-      summary: `${both.current ? 'Hold and drag worked together.' : 'Never held and dragged at the same time.'} Cancelled touches ${c.pointercancel}, menus ${c.contextmenu}, text selections ${c.selectionchange}.`,
+      ...v,
       data: { simultaneous: both.current, ...c },
     });
   };

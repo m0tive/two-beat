@@ -51,11 +51,12 @@ export function useCountdown(): { value: number | null; run: (from: number) => P
 
 export const canVibrate = (): boolean => typeof navigator !== 'undefined' && 'vibrate' in navigator;
 
-export function vibrate(ms = 40): void {
+/** Returns true if the browser accepted the request; false if unsupported or it threw. */
+export function vibrate(ms = 100): boolean {
   try {
-    if (canVibrate()) navigator.vibrate(ms);
+    return canVibrate() ? navigator.vibrate(ms) : false;
   } catch {
-    /* ignore */
+    return false;
   }
 }
 
