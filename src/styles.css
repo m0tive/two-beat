@@ -688,3 +688,13 @@ textarea.mono {
   height: 32px;
   accent-color: var(--gold);
 }
+
+.build-tag {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.build-tag a {
+  color: inherit;
+}

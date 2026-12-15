@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import BuildTag from '../BuildTag.tsx';
 import type { AudioEngine } from '../audio/api.ts';
 import { useMicEngine } from '../diagnostics/engine.ts';
 import { browserName } from '../diagnostics/util.ts';
@@ -45,6 +46,7 @@ export default function Rehearsal() {
         <h1>Two Beat: rehearsal</h1>
         <p>Prototype M0: read the line in time with the words.</p>
       </header>
+      <BuildTag />
       {step.name === 'start' && (
         <StartStep
           engine={micEngine}

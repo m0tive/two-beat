@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import BuildTag from '../BuildTag.tsx';
 
 export default function Landing() {
   return (
@@ -35,6 +36,7 @@ export default function Landing() {
           Try the rehearsal prototype (M0)
         </Link>
       </section>
+      <BuildTag />
     </main>
   );
 }

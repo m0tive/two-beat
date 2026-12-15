@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { DEFAULT_SETTINGS, NUMERIC_RANGES, type M0Settings, type PromptMode } from './settings.ts';
+import BuildTag from '../../BuildTag.tsx';
 
 type NumKey = keyof typeof NUMERIC_RANGES;
 
@@ -128,6 +129,7 @@ export function SettingsDrawer({
             Reset to defaults
           </button>
         </div>
+        <BuildTag />
       </aside>
     </div>
   );
