@@ -4,13 +4,12 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
     # Brand-new releases are the riskiest (bugs, supply-chain attacks): wait a few days.
     cooldown:
       default-days: 5
     groups:
-      # One PR a week for everything non-breaking; majors still get their own PRs.
+      # One PR a month for everything non-breaking; majors still get their own PRs.
       minor-and-patch:
         update-types: [minor, patch]
     ignore:
