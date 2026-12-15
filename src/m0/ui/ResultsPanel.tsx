@@ -118,8 +118,17 @@ export function ResultsPanel({
         <span className="lg-voiced" /> voiced <span className="lg-hold" /> speak button held
       </p>
       <p className="muted m0-hold">
-        Hold: pressed {signed(sc.hold.pressOffsetMs)}, released {signed(sc.hold.releaseOffsetMs)} (
-        {sc.hold.grade}). Median word offset {fmt(sc.medianOffsetMs, 0, ' ms')}.
+        Hold ({sc.hold.grade}):{' '}
+        {sc.hold.pressOffsetMs === null
+          ? 'never pressed'
+          : `pressed ${signed(sc.hold.pressOffsetMs)} from the first word`}
+        ,{' '}
+        {sc.hold.releaseOffsetMs === null
+          ? sc.hold.pressOffsetMs === null
+            ? 'never released'
+            : 'still held at the end'
+          : `released ${signed(sc.hold.releaseOffsetMs)} from the line end`}
+        . Median word offset {fmt(sc.medianOffsetMs, 0, ' ms')}.
       </p>
 
       <div className="m0-actions">
