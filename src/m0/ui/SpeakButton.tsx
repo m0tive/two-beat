@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * Hold-to-speak. Pointer events with capture (pointercancel counts as release), plus Space on
+ * desktop. Reports raw event timestamps (performance.now() ms); the parent maps them to audio time.
+ */
+export function SpeakButton({
+  onPress,
+  onRelease,
+  keyboardEnabled,
+}: {
+  onPress: (perfMs: number) => void;
+  onRelease: (perfMs: number) => void;
+  keyboardEnabled: boolean;
+}) {
+  const [pressed, setPressed] = useState(false);
+  const downRef = useRef(false);
+  const pointerId = useRef<number | null>(null);
+  const cbs = useRef({ onPress, onRelease });
+  useEffect(() => {
+    cbs.current = { onPress, onRelease };
+  });
+
+  const press = (t: number) => {
+    if (downRef.current) return;
+    downRef.current = true;
+    setPressed(true);
+    cbs.current.onPress(t);
+  };
+  const release = (t: number) => {
+    if (!downRef.current) return;
+    downRef.current = false;
+    pointerId.current = null;
+    setPressed(false);
+    cbs.current.onRelease(t);
+  };
+
+  useEffect(() => {
+    const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
+    const down = (e: KeyboardEvent) => {
+      if (!keyboardEnabled || !isSpace(e)) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      if (!e.repeat) press(e.timeStamp);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (!isSpace(e)) return;
+      e.preventDefault();
+      release(e.timeStamp);
+    };
+    const away = () => release(performance.now());
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', away);
+    document.addEventListener('visibilitychange', away);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', away);
+      document.removeEventListener('visibilitychange', away);
+    };
+  }, [keyboardEnabled]);
+
+  return (
+    <button
+      type="button"
+      className={`m0-speak${pressed ? ' on' : ''}`}
+      aria-pressed={pressed}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (pointerId.current !== null) return;
+        pointerId.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        press(e.timeStamp);
+      }}
+      onPointerUp={(e) => {
+        if (e.pointerId === pointerId.current) release(e.timeStamp);
+      }}
+      onPointerCancel={(e) => {
+        if (e.pointerId === pointerId.current) release(e.timeStamp);
+      }}
+      onLostPointerCapture={(e) => {
+        if (e.pointerId === pointerId.current) release(e.timeStamp);
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {pressed ? 'Speaking…' : 'Hold to speak'}
+    </button>
+  );
+}

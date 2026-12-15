@@ -18,7 +18,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "prepare": "husky",
-    "analyse": "node --experimental-strip-types --no-warnings scripts/analyse-wav.ts"
+    "analyse": "node --experimental-strip-types --no-warnings scripts/analyse-wav.ts",
+    "score-takes": "node --experimental-strip-types --no-warnings scripts/score-takes.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

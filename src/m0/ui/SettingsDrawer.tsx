@@ -1,0 +1,134 @@
+import type { ReactNode } from 'react';
+import { DEFAULT_SETTINGS, NUMERIC_RANGES, type M0Settings, type PromptMode } from './settings.ts';
+
+type NumKey = keyof typeof NUMERIC_RANGES;
+
+function Slider({
+  label,
+  k,
+  unit,
+  value,
+  onChange,
+}: {
+  label: string;
+  k: NumKey;
+  unit: string;
+  value: number;
+  onChange: (k: NumKey, v: number) => void;
+}) {
+  const r = NUMERIC_RANGES[k];
+  return (
+    <label className="m0-slider">
+      <span>
+        {label}: <b>{value}</b> {unit}
+      </span>
+      <input
+        type="range"
+        min={r.min}
+        max={r.max}
+        step={r.step}
+        value={value}
+        onChange={(e) => onChange(k, Number(e.target.value))}
+      />
+    </label>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+export function SettingsDrawer({
+  settings,
+  hasLoopback,
+  onChange,
+  onRecalibrate,
+  onClose,
+}: {
+  settings: M0Settings;
+  hasLoopback: boolean;
+  onChange: (s: M0Settings) => void;
+  onRecalibrate: () => void;
+  onClose: () => void;
+}) {
+  const num = (k: NumKey, v: number) => onChange({ ...settings, [k]: v });
+  const sl = (label: string, k: NumKey, unit: string) => (
+    <Slider label={label} k={k} unit={unit} value={settings[k]} onChange={num} />
+  );
+  const modes: PromptMode[] = ['word', 'phrase', 'line'];
+  return (
+    <div className="m0-drawer-back" onClick={onClose}>
+      <aside
+        className="m0-drawer"
+        role="dialog"
+        aria-label="Settings"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="m0-drawer-head">
+          <h2>Settings</h2>
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+        </header>
+
+        <h3>Tempo and prompts</h3>
+        {sl('Tempo', 'bpm', 'bpm')}
+        <div className="choices pace">
+          {modes.map((m) => (
+            <button
+              key={m}
+              className={`btn${settings.promptMode === m ? ' chosen' : ''}`}
+              onClick={() => onChange({ ...settings, promptMode: m })}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+        <Toggle
+          label="Ghost of the next word"
+          checked={settings.ghost}
+          onChange={(v) => onChange({ ...settings, ghost: v })}
+        />
+        <Toggle
+          label={`Audible count-in clicks${hasLoopback ? '' : ' (needs the speaker delay test)'}`}
+          checked={settings.clicks}
+          onChange={(v) => onChange({ ...settings, clicks: v })}
+        />
+
+        <h3>Onset detector</h3>
+        {sl('Gate above floor', 'gateAboveFloorDb', 'dB')}
+        {sl('Prominence', 'prominenceDb', 'dB')}
+        {sl('Smoothing', 'smoothingMs', 'ms')}
+        {sl('Refractory', 'refractoryMs', 'ms')}
+
+        <h3>Scoring</h3>
+        {sl('Voiced above floor', 'voicedAboveFloorDb', 'dB')}
+        {sl('Perfect within', 'perfectMs', 'ms')}
+        {sl('Good within', 'goodMs', 'ms')}
+        {sl('Window padding', 'windowPadMs', 'ms')}
+
+        <div className="m0-actions">
+          <button className="btn" onClick={onRecalibrate}>
+            Recalibrate
+          </button>
+          <button className="btn" onClick={() => onChange({ ...DEFAULT_SETTINGS })}>
+            Reset to defaults
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}

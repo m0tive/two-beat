@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ClapResult, LoopbackResult, MicErrorInfo, MicSettingsReport } from '../audio/api.ts';
+import type { ClapResult, LoopbackResult, MicSettingsReport } from '../audio/api.ts';
 import { downloadBlob } from '../report/actions.ts';
 import { reportStore } from '../report/store.ts';
 import { getEngine, requireMic, setMicStarted } from './engine.ts';
 import { wavInfo } from './wavInfo.ts';
 import { BeatCircle, Card, Question, RunButton } from './ui.tsx';
-import { micPermissionAdvice } from './verdicts.ts';
+import { micErrorAdvice, micErrorInfo } from './verdicts.ts';
 import { onsetsInWindow } from './onsets.ts';
 import { PACES, takesSummary, type Pace, type Take } from './takes.ts';
 import { browserName, fmt, flashElement, sleep, useCountdown } from './util.ts';
@@ -29,29 +29,6 @@ function micVerdict(rep: MicSettingsReport): { status: 'pass' | 'warn'; summary:
   return bad.length === 0
     ? { status: 'pass', summary: `${base}. Echo/noise/gain processing is off.` }
     : { status: 'warn', summary: `${base}. Processing still on or unknown: ${bad.join(', ')}.` };
-}
-
-function micErrorAdvice(info: MicErrorInfo): string {
-  switch (info.name) {
-    case 'NotAllowedError':
-    case 'PermissionDeniedError':
-      return micPermissionAdvice(navigator.userAgent);
-    case 'NotFoundError':
-      return 'No microphone was found on this device.';
-    case 'NotReadableError':
-      return 'The microphone is in use by another app. Close calls or voice recorders, then try again.';
-    case 'OverconstrainedError':
-      return `The microphone cannot satisfy the requested setting${info.constraint ? ` (${info.constraint})` : ''}.`;
-    case 'SecurityError':
-      return 'The microphone needs a secure page (https).';
-    default:
-      return '';
-  }
-}
-
-function micErrorInfo(e: unknown): MicErrorInfo | null {
-  const info = (e as { info?: MicErrorInfo } | null)?.info;
-  return info && typeof info.stage === 'string' ? info : null;
 }
 
 /** Starts the mic. On failure records a detailed failed result under `id` and returns null. */

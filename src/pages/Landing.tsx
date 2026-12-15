@@ -27,6 +27,13 @@ export default function Landing() {
         <Link className="btn big primary link-btn" to="/check">
           Run the phone check
         </Link>
+        <p>
+          Then try the prototype: read a line of Hamlet as the words flash up on the beat, and see
+          how close your timing was.
+        </p>
+        <Link className="btn big link-btn" to="/m0">
+          Try the rehearsal prototype (M0)
+        </Link>
       </section>
     </main>
   );
