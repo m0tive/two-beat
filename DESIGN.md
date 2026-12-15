@@ -257,7 +257,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
 ## 16. Tech stack and architecture rules
 - **TypeScript, React, Vite**; deployed to **GitHub Pages**.
 - **Hosting:** a GitHub Pages project site served at `/two-beat/` (Vite `base: '/two-beat/'`), deployed by GitHub Actions on push to main.
-- **Tooling:** ESLint, Prettier, husky + lint-staged pre-commit hooks, Vitest.
+- **Tooling:** ESLint, Prettier, husky + lint-staged pre-commit hooks, Vitest. Node LTS pinned in `.nvmrc` (bumped by hand). Dependabot opens a monthly grouped npm PR and a monthly Actions PR; TypeScript minors are held back until typescript-eslint supports them.
 - **React runs menus and layout only.** The stage, prompts and meters draw on a canvas from a `requestAnimationFrame` loop reading refs or a store (zustand or `useSyncExternalStore`). Never send loudness frames through `setState`.
 - **One master clock:** `AudioContext.currentTime`, plus the offset from clock sync.
 - **AudioWorklet:**
