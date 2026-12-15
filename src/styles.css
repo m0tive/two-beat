@@ -397,3 +397,34 @@ textarea.mono {
   font-size: 0.75rem;
   color: var(--muted);
 }
+
+.crumbs {
+  margin: 0 0 10px;
+}
+.crumbs a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.masthead.landing {
+  padding: 28px 12px 22px;
+}
+.masthead.landing h1 {
+  font-size: 2.2rem;
+}
+.masthead .mask {
+  font-size: 3rem;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+.btn.link-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  text-align: center;
+}
+.muted {
+  color: var(--muted);
+}
