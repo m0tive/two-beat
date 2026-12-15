@@ -85,7 +85,9 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
   }
 
   const words = line.words;
-  if (beat && beat.countNumber !== null) {
+  // The count-in stops at line time 0: a pickup word ("To" in "to BE") lands on the "and" of the
+  // last count, so it must replace the number rather than hide under it.
+  if (beat && beat.countNumber !== null && lineT < 0) {
     const big = s.mode === 'word';
     const pop = 1 + 0.3 * (1 - beat.phase);
     g.save();
