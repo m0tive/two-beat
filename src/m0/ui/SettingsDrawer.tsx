@@ -85,6 +85,64 @@ export function SettingsDrawer({
           </button>
         </header>
 
+        <h3>Pacing</h3>
+        <div className="choices pace">
+          {(['patient', 'manic'] as const).map((m) => (
+            <button
+              key={m}
+              className={`btn${settings.pacing === m ? ' chosen' : ''}`}
+              onClick={() => onChange({ ...settings, pacing: m })}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+        <p className="muted m0-hold">
+          Patient: each word waits for you. Manic: a count-in, then it runs on the clock.
+        </p>
+        {settings.pacing === 'patient' && (
+          <>
+            {settings.waitNever ? (
+              <p className="m0-slider">
+                Wait up to: <b>never prompt</b>
+              </p>
+            ) : (
+              sl('Wait up to', 'maxWaitBeats', 'beats')
+            )}
+            <Toggle
+              label="Never prompt (wait as long as it takes)"
+              checked={settings.waitNever}
+              onChange={(v) => onChange({ ...settings, waitNever: v })}
+            />
+          </>
+        )}
+        <Toggle
+          label="Continuous: run the lines one after another"
+          checked={settings.continuous}
+          onChange={(v) => onChange({ ...settings, continuous: v })}
+        />
+        <h3>Mic</h3>
+        <div className="choices pace">
+          {(
+            [
+              ['open', 'Open mic'],
+              ['hold', 'Hold to speak'],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              className={`btn${settings.mic === m ? ' chosen' : ''}`}
+              onClick={() => onChange({ ...settings, mic: m })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="muted m0-hold">
+          Open mic: everything you say counts and the hold is not scored. Hold to speak: push to
+          talk, for playing with others.
+        </p>
+
         <h3>Tempo and prompts</h3>
         {sl('Tempo', 'bpm', 'bpm')}
         <div className="choices pace">

@@ -2,12 +2,22 @@
 import type { DetectorParams } from '../../audio/api.ts';
 import { DEFAULT_TIMING } from '../chart.ts';
 import { DEFAULT_SCORE_PARAMS } from '../score.ts';
-import type { Calibration, ScoreParams, TimingOptions } from '../types.ts';
+import type { Calibration, MicMode, Pacing, ScoreParams, TimingOptions } from '../types.ts';
 
 export type PromptMode = 'word' | 'phrase' | 'line';
 
 export interface M0Settings {
   bpm: number;
+  /** patient: words wait for you; manic: runs on the clock after a count-in. */
+  pacing: Pacing;
+  /** Patient only: a word hangs this many beats before the prompter gives it. */
+  maxWaitBeats: number;
+  /** Patient only: never prompt (maxWaitBeats is ignored). */
+  waitNever: boolean;
+  /** open: no Speak button, everything counts. hold: push to talk. */
+  mic: MicMode;
+  /** Run lines idx..end as one speech instead of one line at a time. */
+  continuous: boolean;
   promptMode: PromptMode;
   ghost: boolean;
   /** Audible count-in clicks (only used when the loopback latency is known). */
@@ -25,6 +35,11 @@ export interface M0Settings {
 
 export const DEFAULT_SETTINGS: M0Settings = {
   bpm: DEFAULT_TIMING.bpm,
+  pacing: 'patient',
+  maxWaitBeats: 2,
+  waitNever: false,
+  continuous: true,
+  mic: 'open',
   promptMode: 'word',
   ghost: true,
   clicks: true,
@@ -58,6 +73,7 @@ type NumKey = {
 /** Slider ranges, shared by sanitising and the drawer. */
 export const NUMERIC_RANGES: Record<NumKey, { min: number; max: number; step: number }> = {
   bpm: { min: 50, max: 160, step: 1 },
+  maxWaitBeats: { min: 1, max: 8, step: 1 },
   gateAboveFloorDb: { min: 0, max: 24, step: 0.5 },
   prominenceDb: { min: 1, max: 12, step: 0.5 },
   smoothingMs: { min: 0, max: 80, step: 5 },
@@ -85,6 +101,10 @@ export function sanitizeSettings(raw: unknown): M0Settings {
   if (typeof r.promptMode === 'string' && (MODES as readonly string[]).includes(r.promptMode)) {
     out.promptMode = r.promptMode as PromptMode;
   }
+  if (r.pacing === 'patient' || r.pacing === 'manic') out.pacing = r.pacing;
+  if (r.mic === 'open' || r.mic === 'hold') out.mic = r.mic;
+  if (typeof r.waitNever === 'boolean') out.waitNever = r.waitNever;
+  if (typeof r.continuous === 'boolean') out.continuous = r.continuous;
   if (typeof r.ghost === 'boolean') out.ghost = r.ghost;
   if (typeof r.clicks === 'boolean') out.clicks = r.clicks;
   return out;
@@ -109,6 +129,11 @@ export function saveSettings(s: M0Settings, store: KeyValueStore | null = defaul
 
 export function timingFromBpm(bpm: number): TimingOptions {
   return { ...DEFAULT_TIMING, bpm };
+}
+
+/** Beats before the prompter fires; Infinity = never. */
+export function maxWaitFromSettings(s: M0Settings): number {
+  return s.waitNever ? Infinity : s.maxWaitBeats;
 }
 
 export function scoreParamsFromSettings(s: M0Settings): ScoreParams {

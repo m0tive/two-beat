@@ -574,11 +574,12 @@ textarea.mono {
   min-width: 2ch;
   text-align: center;
 }
+/* Grades read as a traffic light: green best, amber close, red missed. Canvas twin: gradeColors.ts */
 .g-perfect {
-  color: var(--gold);
+  color: var(--ok);
 }
 .g-good {
-  color: var(--ok);
+  color: var(--warn);
 }
 .g-miss {
   color: var(--bad);
@@ -599,6 +600,55 @@ textarea.mono {
 }
 .m0-word.sel {
   background: rgba(245, 230, 200, 0.14);
+}
+.m0-word.nr {
+  opacity: 0.35;
+}
+.m0-back {
+  margin-bottom: 8px;
+}
+.m0-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.m0-line-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--gold);
+  background: transparent;
+  color: var(--cream);
+  text-align: left;
+  font-size: 0.9rem;
+}
+.m0-line-n {
+  font-weight: 700;
+  color: var(--gold);
+}
+.m0-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: Georgia, serif;
+}
+.m0-line-score {
+  font:
+    700 1.3rem Georgia,
+    serif;
+}
+.m0-line-counts {
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.m0-cue.wide {
+  min-height: 120px;
+  font-size: 1.6rem;
 }
 .m0-reason {
   margin: 8px 0;

@@ -10,7 +10,7 @@ import {
   voicedFraction,
   wordWindow,
 } from './score.ts';
-import type { ChartLine, TakeInput } from './types.ts';
+import type { ChartLine, PacedTiming, TakeInput } from './types.ts';
 
 // 120 bpm, no snapping: tick 0.25 s. "to BE or NOT": 0, .25, .5, .75 ; duration 1.0
 const line: ChartLine = buildLine(
@@ -166,9 +166,10 @@ describe('scoreTake hold', () => {
     expect(s.hold.grade).toBe('perfect');
     expect(s.hold.pressOffsetMs).toBeCloseTo(-450, 3);
   });
-  it('pressing much earlier is penalised', () => {
-    const s = scoreTake(take({ hold: { down: T0 - 0.75, up: T0 + 1 } }), P);
-    expect(s.hold.grade).toBe('good'); // 300 ms excess
+  it('pressing any time before the first word is perfect', () => {
+    const s = scoreTake(take({ hold: { down: T0 - 3, up: T0 + 1 } }), P);
+    expect(s.hold.grade).toBe('perfect');
+    expect(s.hold.pressOffsetMs).toBeCloseTo(-3000, 3);
   });
   it('late press is penalised', () => {
     expect(scoreTake(take({ hold: { down: T0 + 0.2, up: T0 + 1 } }), P).hold.grade).toBe('good');
@@ -179,11 +180,17 @@ describe('scoreTake hold', () => {
     expect(s.hold.grade).toBe('good');
     expect(s.hold.releaseOffsetMs).toBeCloseTo(-200, 3);
   });
-  it('missing release is a miss but still measures words', () => {
+  it('still held at the end, or released late, is perfect', () => {
     const s = scoreTake(take({ hold: { down: T0, up: null } }), P);
-    expect(s.hold.grade).toBe('miss');
+    expect(s.hold.grade).toBe('perfect');
     expect(s.hold.releaseOffsetMs).toBeNull();
     expect(s.words[1]?.grade).toBe('perfect');
+    const late = scoreTake(take({ hold: { down: T0, up: T0 + 3 } }), P);
+    expect(late.hold.grade).toBe('perfect');
+    expect(late.hold.releaseOffsetMs).toBeCloseTo(2000, 3);
+  });
+  it('never pressed is a miss', () => {
+    expect(scoreTake(take({ hold: { down: null, up: null } }), P).hold.grade).toBe('miss');
   });
 });
 
@@ -195,12 +202,213 @@ describe('score', () => {
     const blurred = scoreTake(take({ onsets: [] }), P);
     expect(blurred.score).toBe(Math.round(85 * 0.6 + 15));
     const badHold = scoreTake(
-      take({ onsets: ons(T0, T0 + 0.25, T0 + 0.5, T0 + 0.75), hold: { down: T0, up: null } }),
+      take({
+        onsets: ons(T0, T0 + 0.25, T0 + 0.5, T0 + 0.75),
+        hold: { down: T0, up: T0 + 0.78 },
+      }),
       P,
     );
-    expect(badHold.score).toBe(85);
+    expect(badHold.score).toBe(Math.round(85 + 15 * 0.6));
   });
   it('empty median is null', () => {
     expect(scoreTake(take({ onsets: [] }), P).medianOffsetMs).toBeNull();
+  });
+});
+
+describe('paced scoring', () => {
+  const S0 = 20;
+  const paced = (over: Partial<PacedTiming> = {}): PacedTiming => ({
+    wordShownAt: [S0, S0 + 0.25, S0 + 0.5, S0 + 0.75],
+    prompted: [false, false, false, false],
+    endAt: S0 + 1,
+    ...over,
+  });
+  const ptake = (over: Partial<TakeInput> = {}, pt: PacedTiming = paced()): TakeInput => ({
+    line,
+    t0: S0,
+    frames: frames(S0 - 1, S0 + 3, [[S0, S0 + 1]]),
+    onsets: ons(S0, S0 + 0.25, S0 + 0.5, S0 + 0.75),
+    hold: { down: S0 - 3, up: S0 + 1 },
+    calibration: { micOffsetMs: 0, floorDb: FLOOR },
+    paced: pt,
+    ...over,
+  });
+
+  it('on-time speech with an early press scores 100', () => {
+    const s = scoreTake(ptake(), P);
+    expect(s.counts).toEqual({ perfect: 4, good: 0, miss: 0 });
+    expect(s.hold.grade).toBe('perfect');
+    expect(s.score).toBe(100);
+    expect(s.attempted).toBe(4);
+  });
+
+  it('a hung word is graded late against its nominal time, judged on its last stretch', () => {
+    // "be" shown at 20.25 but only said at 21.0; its rest plays out, "or" shown at 21.25.
+    const pt = paced({
+      wordShownAt: [S0, S0 + 0.25, S0 + 1.25, S0 + 1.5],
+      endAt: S0 + 1.75,
+    });
+    const s = scoreTake(
+      ptake(
+        {
+          frames: frames(S0 - 1, S0 + 3, [
+            [S0, S0 + 0.2],
+            [S0 + 1, S0 + 1.8],
+          ]),
+          onsets: ons(S0, S0 + 1, S0 + 1.25, S0 + 1.5),
+          hold: { down: S0 - 1, up: S0 + 1.75 },
+        },
+        pt,
+      ),
+      P,
+    );
+    expect(s.words[1]).toMatchObject({ grade: 'good', reason: 'late 750 ms' });
+    expect(s.words[2]?.grade).toBe('perfect');
+    expect(s.hold.grade).toBe('perfect');
+  });
+
+  it('a prompted word is a miss with reason "prompted"', () => {
+    const s = scoreTake(ptake({}, paced({ prompted: [false, true, false, false] })), P);
+    expect(s.words[1]).toMatchObject({ grade: 'miss', reason: 'prompted' });
+    expect(s.counts.miss).toBe(1);
+  });
+
+  it('a stopped run scores only the words reached', () => {
+    const pt = paced({ wordShownAt: [S0, S0 + 0.25, null, null], endAt: null });
+    const s = scoreTake(ptake({ hold: { down: S0 - 1, up: S0 + 0.5 } }, pt), P);
+    expect(s.words[2]).toMatchObject({ grade: 'miss', reason: 'not reached' });
+    expect(s.words[3]).toMatchObject({ grade: 'miss', reason: 'not reached' });
+    expect(s.counts).toEqual({ perfect: 2, good: 0, miss: 0 });
+    expect(s.attempted).toBe(2);
+    expect(s.score).toBe(100);
+    expect(s.hold.releaseOffsetMs).toBeNull();
+    expect(s.hold.grade).toBe('perfect');
+  });
+
+  it('nothing reached scores 0', () => {
+    const pt = paced({ wordShownAt: [null, null, null, null], endAt: null });
+    const s = scoreTake(ptake({}, pt), P);
+    expect(s.score).toBe(0);
+    expect(s.attempted).toBe(0);
+    expect(s.counts).toEqual({ perfect: 0, good: 0, miss: 0 });
+  });
+
+  it('hold targets are the first shown word and the end', () => {
+    const lateRelease = scoreTake(ptake({ hold: { down: S0 - 1, up: S0 + 1.2 } }), P);
+    expect(lateRelease.hold.releaseOffsetMs).toBeCloseTo(200, 3);
+    expect(lateRelease.hold.grade).toBe('perfect');
+    const early = scoreTake(ptake({ hold: { down: S0 - 1, up: S0 + 0.8 } }), P);
+    expect(early.hold.grade).toBe('good');
+    const latePress = scoreTake(ptake({ hold: { down: S0 + 0.4, up: S0 + 1 } }), P);
+    expect(latePress.hold.pressOffsetMs).toBeCloseTo(400, 3);
+    expect(latePress.hold.grade).toBe('miss');
+  });
+
+  it('micOffset shifts the expected times', () => {
+    const s = scoreTake(
+      ptake({
+        calibration: { micOffsetMs: 200, floorDb: FLOOR },
+        onsets: ons(S0 + 0.2, S0 + 0.45, S0 + 0.7, S0 + 0.95),
+        frames: frames(S0 - 1, S0 + 3, [[S0 + 0.2, S0 + 1.2]]),
+        hold: { down: S0 - 1, up: S0 + 1.2 },
+      }),
+      P,
+    );
+    expect(s.counts.perfect).toBe(4);
+  });
+});
+
+describe('said rule', () => {
+  it('a short voiced burst or any onset in the window counts as said', () => {
+    // 80 ms of voice around "or", no onset: said (blurred), not silent
+    const burst = scoreTake(
+      take({ frames: frames(T0 - 1, T0 + 2, [[T0 + 0.5, T0 + 0.58]]), onsets: [] }),
+      P,
+    );
+    expect(burst.words[2]?.reason).toBe('blurred');
+    // 20 ms is too little ...
+    const tiny = scoreTake(
+      take({ frames: frames(T0 - 1, T0 + 2, [[T0 + 0.5, T0 + 0.52]]), onsets: [] }),
+      P,
+    );
+    expect(tiny.words[2]?.reason).toBe('silent');
+    // ... unless an onset was heard
+    const onset = scoreTake(
+      take({ frames: frames(T0 - 1, T0 + 2, [[T0 + 0.5, T0 + 0.52]]), onsets: ons(T0 + 0.5) }),
+      P,
+    );
+    expect(onset.words[2]?.grade).toBe('perfect');
+  });
+  it('uses minVoicedMs, ignoring a legacy minVoicedFraction', () => {
+    const input = take({ frames: frames(T0 - 1, T0 + 2, [[T0 + 0.5, T0 + 0.58]]), onsets: [] });
+    const legacy = { ...P, minVoicedFraction: 0.9 };
+    expect(scoreTake(input, legacy).words[2]?.reason).toBe('blurred');
+    expect(scoreTake(input, { ...P, minVoicedMs: 150 }).words[2]?.reason).toBe('silent');
+  });
+});
+
+describe('syllable check', () => {
+  it('compares onsets heard with syllables expected', () => {
+    const right = scoreTake(take({ onsets: ons(T0, T0 + 0.25, T0 + 0.5, T0 + 0.75) }), P);
+    expect(right.syllableCheck).toMatchObject({ heard: 4, expected: 4, label: 'about right' });
+    const few = scoreTake(take({ onsets: ons(T0 + 0.25) }), P);
+    expect(few.syllableCheck).toMatchObject({ heard: 1, expected: 4, label: 'too few' });
+    const many = scoreTake(
+      take({ onsets: ons(T0, T0 + 0.1, T0 + 0.25, T0 + 0.4, T0 + 0.5, T0 + 0.6, T0 + 0.75) }),
+      P,
+    );
+    expect(many.syllableCheck?.label).toBe('too many');
+  });
+  it('allows 35 percent either way', () => {
+    // 3 of 4 = 0.75 and 5 of 4 = 1.25 are about right
+    expect(scoreTake(take({ onsets: ons(T0, T0 + 0.25, T0 + 0.5) }), P).syllableCheck?.label).toBe(
+      'about right',
+    );
+    expect(
+      scoreTake(take({ onsets: ons(T0, T0 + 0.1, T0 + 0.25, T0 + 0.5, T0 + 0.75) }), P)
+        .syllableCheck?.label,
+    ).toBe('about right');
+  });
+  it('counts only onsets while held and only on the words attempted (paced)', () => {
+    const S0 = 20;
+    const s = scoreTake(
+      {
+        line,
+        t0: S0,
+        frames: frames(S0 - 1, S0 + 3, [[S0, S0 + 1]]),
+        onsets: ons(S0 - 2, S0, S0 + 0.25, S0 + 2),
+        hold: { down: S0 - 1, up: S0 + 0.6 },
+        calibration: { micOffsetMs: 0, floorDb: FLOOR },
+        paced: {
+          wordShownAt: [S0, S0 + 0.25, null, null],
+          prompted: [false, false, false, false],
+          endAt: null,
+        },
+      },
+      P,
+    );
+    expect(s.syllableCheck).toMatchObject({ heard: 2, expected: 2, label: 'about right' });
+  });
+});
+
+describe('open mic', () => {
+  it('counts everything as held and leaves the hold out of the score', () => {
+    const perfectOnsets = ons(T0, T0 + 0.25, T0 + 0.5, T0 + 0.75);
+    const noHold = take({
+      onsets: perfectOnsets,
+      hold: { down: null, up: null },
+      openMic: true,
+    });
+    const s = scoreTake(noHold, P);
+    expect(s.counts.perfect).toBe(4);
+    expect(s.score).toBe(100); // rescaled: word part only
+    expect(s.holdExcluded).toBe(true);
+    expect(s.hold).toEqual({ pressOffsetMs: null, releaseOffsetMs: null, grade: 'perfect' });
+    // the same take with hold mode and no press is a zero
+    expect(scoreTake({ ...noHold, openMic: false }, P).score).toBe(0);
+  });
+  it('word part only: blurred words give 60', () => {
+    const s = scoreTake(take({ onsets: [], hold: { down: null, up: null }, openMic: true }), P);
+    expect(s.score).toBe(60);
   });
 });

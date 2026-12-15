@@ -7,9 +7,11 @@
 // - Mic only counts while the speak button is held (down..up; up=null means still held).
 // - Onset sharing: one onset may be matched by two words (merged function words), but only the word
 //   with the smaller |offset| keeps "perfect"; the other is capped at "good".
-// - Hold: target press = t0, target release = t0 + line.duration. Pressing early is free up to one
-//   beat (2 ticks, derived from the chart's syllable spacing); only the excess is penalised. Late
-//   presses and early/late releases are graded symmetrically against holdPerfectMs/holdGoodMs.
+// - Said: a word counts as said if its padded window holds at least minVoicedMs of voiced frames or
+//   any held onset (a fraction of the window is the wrong measure for short words).
+// - Hold: target press = first word, target release = line end. Pressing any time before the first
+//   word, and still holding at the end, are perfect; only late presses and early releases are graded
+//   (holdPerfectMs/holdGoodMs). Never pressed is a miss.
 import type { LevelFrame, Onset } from '../audio/api.ts';
 import type {
   ChartLine,
@@ -17,6 +19,7 @@ import type {
   Grade,
   ScoreParams,
   Syllable,
+  SyllableCheck,
   TakeInput,
   TakeScore,
   WordScore,
@@ -24,7 +27,7 @@ import type {
 
 export const DEFAULT_SCORE_PARAMS: ScoreParams = {
   voicedAboveFloorDb: 12,
-  minVoicedFraction: 0.3,
+  minVoicedMs: 60,
   windowPadMs: 120,
   perfectMs: 90,
   goodMs: 200,
@@ -76,6 +79,24 @@ export function heldRange(hold: { down: number | null; up: number | null }): Hel
  * Fraction of frames in [from, to] that are voiced (db >= thresholdDb). If `held` is given, frames
  * outside it count as unvoiced (but still in the denominator). 0 when the window has no frames.
  */
+const FRAME_MS = 10;
+
+/** Number of voiced frames in [from, to] (same rules as voicedFraction). */
+export function voicedCount(
+  frames: readonly LevelFrame[],
+  from: number,
+  to: number,
+  thresholdDb: number,
+  held: HeldRange | null | undefined = undefined,
+): number {
+  let n = 0;
+  for (const f of frames) {
+    if (f.t < from || f.t > to || f.db < thresholdDb) continue;
+    if (held === undefined || (held && f.t >= held.from && f.t <= held.to)) n++;
+  }
+  return n;
+}
+
 export function voicedFraction(
   frames: readonly LevelFrame[],
   from: number,
@@ -126,19 +147,41 @@ function median(xs: number[]): number | null {
 }
 
 export function scoreHold(input: TakeInput, params: ScoreParams): TakeScore['hold'] {
-  const { line, t0, hold } = input;
-  const pressOffsetMs = hold.down === null ? null : (hold.down - t0) * 1000;
-  const releaseOffsetMs = hold.up === null ? null : (hold.up - (t0 + line.duration)) * 1000;
-  if (pressOffsetMs === null || releaseOffsetMs === null) {
+  const { line, t0, hold, paced } = input;
+  if (input.openMic) {
+    return { pressOffsetMs: null, releaseOffsetMs: null, grade: 'perfect' };
+  }
+  // Targets: press = the first word, release = the line's end. Pressing any time before the first
+  // word is perfect, and so is still holding at (or past) the end; only a late press or an early
+  // release costs. The raw offsets are always reported. Never pressed is a miss.
+  const first = paced ? (paced.wordShownAt[0] ?? null) : t0;
+  const end = paced ? paced.endAt : t0 + line.duration;
+  const pressOffsetMs = hold.down === null || first === null ? null : (hold.down - first) * 1000;
+  const releaseOffsetMs = hold.up === null || end === null ? null : (hold.up - end) * 1000;
+  if (hold.down === null || pressOffsetMs === null) {
     return { pressOffsetMs, releaseOffsetMs, grade: 'miss' };
   }
-  const earlyFreeMs = beatSeconds(line) * 1000;
-  const pressEff = pressOffsetMs < 0 ? Math.min(0, pressOffsetMs + earlyFreeMs) : pressOffsetMs;
-  const grade = worse(
-    gradeByMs(Math.abs(pressEff), params.holdPerfectMs, params.holdGoodMs),
-    gradeByMs(Math.abs(releaseOffsetMs), params.holdPerfectMs, params.holdGoodMs),
-  );
-  return { pressOffsetMs, releaseOffsetMs, grade };
+  const pressGrade = gradeByMs(Math.max(0, pressOffsetMs), params.holdPerfectMs, params.holdGoodMs);
+  const releaseGrade =
+    releaseOffsetMs === null
+      ? 'perfect'
+      : gradeByMs(Math.max(0, -releaseOffsetMs), params.holdPerfectMs, params.holdGoodMs);
+  return { pressOffsetMs, releaseOffsetMs, grade: worse(pressGrade, releaseGrade) };
+}
+
+/** Where one word sits in mic time: its nominal window, the span that must be voiced, and its shift. */
+interface WordGeo {
+  /** Mic time = chart time (word-relative, from word.start = 0) shifted by this: shift + syllable.t. */
+  shift: number;
+  from: number;
+  to: number;
+  voicedFrom: number;
+}
+
+function syllableCheck(heard: number, expected: number): SyllableCheck {
+  const ratio = expected > 0 ? heard / expected : 0;
+  const label = ratio < 0.65 ? 'too few' : ratio > 1.35 ? 'too many' : 'about right';
+  return { heard, expected, ratio, label };
 }
 
 interface Draft {
@@ -148,32 +191,67 @@ interface Draft {
 }
 
 export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
-  const { line, t0, frames, calibration } = input;
+  const { line, t0, frames, calibration, paced } = input;
   const micOffsetMs = calibration.micOffsetMs;
+  const off = micOffsetMs / 1000;
   const threshold = calibration.floorDb + params.voicedAboveFloorDb;
-  const held = heldRange(input.hold);
+  const held: HeldRange | null = input.openMic
+    ? { from: -Infinity, to: Infinity }
+    : heldRange(input.hold);
   const onsets: Onset[] = held
     ? input.onsets.filter((o) => o.t >= held.from && o.t <= held.to)
     : [];
+  const pad = params.windowPadMs / 1000;
+
+  // Per word: where it sits in mic time (null = never shown, paced runs only).
+  const geos: (WordGeo | null)[] = line.words.map((word, i): WordGeo | null => {
+    if (!paced) {
+      const w = wordWindow(t0, word, micOffsetMs, 0);
+      return { shift: t0 + off, from: w.from, to: w.to, voicedFrom: w.from };
+    }
+    const shown = paced.wordShownAt[i] ?? null;
+    if (shown === null) return null;
+    const dur = word.end - word.start;
+    const next = i + 1 < line.words.length ? (paced.wordShownAt[i + 1] ?? null) : paced.endAt;
+    const end = next ?? shown + dur;
+    const from = shown + off;
+    const to = end + off;
+    // A word that hung is only judged on the last stretch (its own length), not on the waiting.
+    return { shift: shown - word.start + off, from, to, voicedFrom: Math.max(from, to - dur) };
+  });
 
   const drafts: Draft[] = line.words.map((word, index): Draft => {
     const expectedSyllables = word.syllables.length;
     const base = { index, expectedSyllables, offsetMs: null as number | null };
-    const nominal = wordWindow(t0, word, micOffsetMs, 0);
-    const heldHere = held !== null && held.from < nominal.to && held.to > nominal.from;
+    const geo = geos[index];
+    if (!geo) {
+      return {
+        matched: -1,
+        score: { ...base, grade: 'miss', reason: 'not reached', voicedFraction: 0, onsetCount: 0 },
+      };
+    }
+    if (paced?.prompted[index]) {
+      return {
+        matched: -1,
+        score: { ...base, grade: 'miss', reason: 'prompted', voicedFraction: 0, onsetCount: 0 },
+      };
+    }
+    const heldHere = held !== null && held.from < geo.to && held.to > geo.from;
     if (!heldHere) {
       return {
         matched: -1,
         score: { ...base, grade: 'miss', reason: 'not held', voicedFraction: 0, onsetCount: 0 },
       };
     }
-    const win = wordWindow(t0, word, micOffsetMs, params.windowPadMs);
-    const vf = voicedFraction(frames, win.from, win.to, threshold, held);
+    const vf = voicedFraction(frames, geo.voicedFrom - pad, geo.to + pad, threshold, held);
     const inWin: number[] = [];
     onsets.forEach((o, i) => {
-      if (o.t >= win.from && o.t <= win.to) inWin.push(i);
+      if (o.t >= geo.from - pad && o.t <= geo.to + pad) inWin.push(i);
     });
-    if (vf < params.minVoicedFraction) {
+    // Said = enough voiced time in the padded window, or any held onset in it.
+    const voicedMs = voicedCount(frames, geo.voicedFrom - pad, geo.to + pad, threshold, held);
+    const minMs = params.minVoicedMs ?? DEFAULT_SCORE_PARAMS.minVoicedMs;
+    if (voicedMs * FRAME_MS < minMs && inWin.length === 0) {
       return {
         matched: -1,
         score: {
@@ -197,7 +275,7 @@ export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
         },
       };
     }
-    const expected = expectedTime(t0, anchorSyllable(word), micOffsetMs);
+    const expected = geo.shift + anchorSyllable(word).t;
     const distOf = (i: number) => Math.abs((onsets[i]?.t ?? Infinity) - expected);
     let best = inWin[0] ?? 0;
     for (const i of inWin) if (distOf(i) < distOf(best)) best = i;
@@ -233,19 +311,40 @@ export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
   }
 
   const words = drafts.map((d) => d.score);
+  const reached = words.filter((w) => w.reason !== 'not reached');
   const counts: Record<Grade, number> = { perfect: 0, good: 0, miss: 0 };
-  for (const w of words) counts[w.grade]++;
+  for (const w of reached) counts[w.grade]++;
   const hold = scoreHold(input, params);
   const wordPart =
-    words.length === 0 ? 0 : words.reduce((s, w) => s + GRADE_VALUE[w.grade], 0) / words.length;
-  const score = Math.round(
-    100 * (WORD_WEIGHT * wordPart + (1 - WORD_WEIGHT) * GRADE_VALUE[hold.grade]),
-  );
+    reached.length === 0
+      ? 0
+      : reached.reduce((s, w) => s + GRADE_VALUE[w.grade], 0) / reached.length;
+  const score =
+    reached.length === 0
+      ? 0
+      : input.openMic
+        ? Math.round(100 * wordPart)
+        : Math.round(100 * (WORD_WEIGHT * wordPart + (1 - WORD_WEIGHT) * GRADE_VALUE[hold.grade]));
+
+  // Informational syllable count over the attempted span.
+  const spans = geos.flatMap((g) => (g ? [g] : []));
+  let check: SyllableCheck;
+  if (spans.length === 0) check = syllableCheck(0, 0);
+  else {
+    const from = Math.min(...spans.map((g) => g.from)) - pad;
+    const to = Math.max(...spans.map((g) => g.to)) + pad;
+    const heard = onsets.filter((o) => o.t >= from && o.t <= to).length;
+    const expectedN = line.words.reduce((n, w, i) => n + (geos[i] ? w.syllables.length : 0), 0);
+    check = syllableCheck(heard, expectedN);
+  }
   return {
     words,
     hold,
     counts,
     score,
     medianOffsetMs: median(words.flatMap((w) => (w.offsetMs === null ? [] : [w.offsetMs]))),
+    attempted: reached.length,
+    ...(input.openMic ? { holdExcluded: true } : {}),
+    syllableCheck: check,
   };
 }

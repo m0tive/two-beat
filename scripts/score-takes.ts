@@ -7,14 +7,15 @@
 //   npm run score-takes -- take1.json session.json [voicedAboveFloorDb=10 perfectMs=80 ...]
 //
 // key=value args override the take's logged scoreParams (keys: see ScoreParams in src/m0/types.ts).
-// Per take it prints the line text, old score -> new score, and per-word grade and reason.
+// Patient takes are re-scored with their logged `paced` timing; open-mic takes (mic: 'open') ignore the
+// hold. Per take it prints the line text, old score -> new score, and per-word grade and reason.
 import { readFileSync } from 'node:fs';
 import { scoreTake } from '../src/m0/score.ts';
 import type { ScoreParams, TakeLog } from '../src/m0/types.ts';
 
 const PARAM_KEYS: (keyof ScoreParams)[] = [
   'voicedAboveFloorDb',
-  'minVoicedFraction',
+  'minVoicedMs',
   'windowPadMs',
   'perfectMs',
   'goodMs',
@@ -74,6 +75,8 @@ for (const file of files) {
         onsets: take.onsets,
         hold: take.hold,
         calibration: take.calibration,
+        paced: take.paced,
+        openMic: take.mic === 'open',
       },
       params,
     );

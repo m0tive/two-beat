@@ -54,6 +54,11 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 
 ## 5. Line prompting
 - **TikTok-style subtitles:** one big word at a time, popping up on its beat. Each word stays up for its syllables: "O" flashes, "Wherefore" lingers.
+- **Pacing** (M0 playtest: a clock-driven line "rushes on" and is hard to launch into):
+  - **Patient (default):** the first word waits for your voice, then each word hangs until you say it (up to ~2 beats, then the prompter gives it as a miss). Timing is scored against when the word appeared and the rhythm from your last word: early, on time, late.
+  - **Manic:** a count-in, then the line runs on the clock and never waits.
+  - What counts as "said it": any syllable onset, or still talking with an onset in the last beat (connected speech). A steady "ummm" doesn't keep the words moving; a short "uh" still counts, like "la la la".
+- **Continuous speeches:** a speech runs line after line with a breath between, and an End button stops it and shows the scores so far.
 - **Stress shown by size:** stressed syllables appear bigger or bolder, which quietly teaches the iambic DUM.
 - **Difficulty dials** (independent of each other):
   - **Prompt size:** one word (hard) → phrase chunks, split at punctuation and mid-line pauses → full line with a karaoke highlight (easy).
@@ -93,7 +98,8 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 | General disaster | Puppets topple; the audience throws fruit |
 
 ## 8. Audio and voice
-- **Push-to-talk, and you can't hear others while you talk.** The speak button *is* push-to-talk, in scenes and in the lobby.
+- **Solo play is open mic by default:** no Speak button; the mic counts whenever a line is running. Holding is a setting (M0 playtest: the button is a chore in solo).
+- **Push-to-talk in multiplayer, and you can't hear others while you talk.** The speak button *is* push-to-talk, in scenes and in the lobby.
   - While you hold: your mic is sent and scored, and all incoming audio (partners and robot) is muted locally.
   - While you're not holding: your mic isn't sent, and you hear others.
   - Multiple people can talk at once, but they don't hear each other. A "🎙 name" indicator shows who's talking.

@@ -81,8 +81,13 @@ export interface Calibration {
 export interface ScoreParams {
   /** A frame counts as voiced when db >= floorDb + this. */
   voicedAboveFloorDb: number;
-  /** Minimum voiced fraction of a word window (after padding) to count as said. */
-  minVoicedFraction: number;
+  /**
+   * A word is said if its padded window holds at least this much voiced time (ms) or any held onset.
+   * Old take logs lack it: the default (60) applies.
+   */
+  minVoicedMs: number;
+  /** Deprecated: ignored. Only present in old take logs. */
+  minVoicedFraction?: number;
   /** Word windows are widened by this on each side for voicing/onset search. */
   windowPadMs: number;
   /** |onset - expected syllable time| thresholds. */
@@ -101,6 +106,25 @@ export interface HoldEvents {
   up: number | null;
 }
 
+/**
+ * manic: the line runs on the clock from a count-in and never waits.
+ * patient: the first word waits for your voice, and each word hangs (up to a limit) until you say it.
+ */
+export type Pacing = 'patient' | 'manic';
+
+/** open: every onset and frame counts, no Speak button; hold: only while Speak is held. */
+export type MicMode = 'open' | 'hold';
+
+/** What the patient pacer did on one line, in visual (AudioContext) time. */
+export interface PacedTiming {
+  /** When each word was shown (became current). null if the run stopped before it. */
+  wordShownAt: (number | null)[];
+  /** Words the prompter gave after the hang limit (graded miss, reason "prompted"). */
+  prompted: boolean[];
+  /** When the last word's window closed (line end), null if the run stopped first. */
+  endAt: number | null;
+}
+
 export interface TakeInput {
   line: ChartLine;
   /** AudioContext time (s) at which line time 0 (first syllable) is shown. */
@@ -108,7 +132,16 @@ export interface TakeInput {
   frames: LevelFrame[];
   onsets: Onset[];
   hold: HoldEvents;
+  /** Open mic: everything counts as held, the hold is not scored. Default false. */
+  openMic?: boolean;
   calibration: Pick<Calibration, 'micOffsetMs' | 'floorDb'>;
+  /**
+   * Patient pacing. When given, word i's expected syllable times are
+   * wordShownAt[i] + (syllable.t - word.start) + micOffset, its window runs from wordShownAt[i] to
+   * wordShownAt[i+1] (or endAt), and hold targets are wordShownAt[0] and endAt. t0 is then
+   * wordShownAt[0].
+   */
+  paced?: PacedTiming;
 }
 
 export interface WordScore {
@@ -123,7 +156,18 @@ export interface WordScore {
   offsetMs: number | null;
 }
 
+/** Informational, ungraded: onsets heard while held vs syllables expected on the words attempted. */
+export interface SyllableCheck {
+  heard: number;
+  expected: number;
+  /** heard / expected (0 when nothing was expected). */
+  ratio: number;
+  /** "about right" within +-35%, else "too few" / "too many". */
+  label: 'about right' | 'too few' | 'too many';
+}
+
 export interface TakeScore {
+  /** One per chart word; words never reached (paced run ended early) have reason "not reached". */
   words: WordScore[];
   hold: { pressOffsetMs: number | null; releaseOffsetMs: number | null; grade: Grade };
   counts: Record<Grade, number>;
@@ -131,6 +175,11 @@ export interface TakeScore {
   score: number;
   /** Median signed word offset (ms), null if none: "you're running 80 ms late". */
   medianOffsetMs: number | null;
+  /** Words that count toward counts and score (all of them unless a paced run stopped early). */
+  attempted?: number;
+  /** Open mic: hold is not graded, the score is the word part only. */
+  holdExcluded?: boolean;
+  syllableCheck?: SyllableCheck;
 }
 
 // ---- Take log (export + offline re-scoring) ----------------------------------------------------
@@ -152,6 +201,11 @@ export interface TakeLog {
   frames: LevelFrame[];
   onsets: Onset[];
   hold: HoldEvents;
+  pacing: Pacing;
+  /** Absent in old logs: 'hold'. */
+  mic?: MicMode;
+  /** Patient pacing only. */
+  paced?: PacedTiming;
   /** AudioContext time when recordWav was called (approximate start of the WAV), if recorded. */
   wavStartT: number | null;
   score: TakeScore;

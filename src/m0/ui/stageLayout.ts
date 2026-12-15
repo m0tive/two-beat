@@ -1,6 +1,6 @@
 // Pure geometry/timing helpers for the stage and results timeline (no DOM, unit-tested).
 import type { LevelFrame, Onset } from '../../audio/api.ts';
-import type { ChartLine, Grade, HoldEvents, Syllable } from '../types.ts';
+import type { ChartLine, Grade, HoldEvents, PacedTiming, Syllable } from '../types.ts';
 
 export const COUNT_IN_BEATS = 4;
 /** Seconds between cue and the first count-in beat. */
@@ -201,7 +201,9 @@ export interface TimelineInput {
   floorDb: number;
   voicedAboveFloorDb: number;
   micOffsetMs: number;
-  grades: Grade[];
+  grades: (Grade | null)[];
+  /** Patient run: syllable and word positions follow when each word was shown. */
+  paced?: PacedTiming;
 }
 
 export interface TimelineModel {
@@ -219,10 +221,23 @@ export interface TimelineModel {
 export function buildTimeline(inp: TimelineInput): TimelineModel {
   const off = inp.micOffsetMs / 1000;
   const tMin = -0.3;
-  const tMax = inp.line.duration + 0.5;
-  const ticks = inp.line.words.flatMap((w) =>
-    w.syllables.map((s) => ({ t: s.t + off, stressed: s.stressed })),
-  );
+  const { line, paced } = inp;
+  // Per word: where its chart time 0 (word.start) sits on the axis, and its span; null = not shown.
+  const spans = line.words.map((w, i) => {
+    if (!paced) return { base: 0, from: w.start, to: w.end };
+    const shown = paced.wordShownAt[i];
+    if (shown === null || shown === undefined) return null;
+    const next = i + 1 < line.words.length ? (paced.wordShownAt[i + 1] ?? null) : paced.endAt;
+    const from = shown - inp.t0;
+    return { base: from - w.start, from, to: (next ?? shown + (w.end - w.start)) - inp.t0 };
+  });
+  const lastTo = Math.max(0, ...spans.flatMap((s) => (s ? [s.to] : [])));
+  const tMax = (paced ? lastTo : line.duration) + 0.5;
+  const ticks = line.words.flatMap((w, i) => {
+    const sp = spans[i];
+    if (!sp) return [];
+    return w.syllables.map((s) => ({ t: sp.base + s.t + off, stressed: s.stressed }));
+  });
   const thr = inp.floorDb + inp.voicedAboveFloorDb;
   const voiced: { t0: number; t1: number }[] = [];
   const GAP = 0.03;
@@ -238,6 +253,7 @@ export function buildTimeline(inp: TimelineInput): TimelineModel {
     }
   }
   const { down, up } = inp.hold;
+  const endRel = paced ? lastTo : line.duration;
   return {
     tMin,
     tMax,
@@ -245,14 +261,12 @@ export function buildTimeline(inp: TimelineInput): TimelineModel {
     onsets: inp.onsets.map((o) => o.t - inp.t0),
     voiced,
     hold:
-      down === null
-        ? null
-        : { t0: down - inp.t0, t1: (up ?? inp.t0 + inp.line.duration + TAIL_S) - inp.t0 },
-    words: inp.line.words.map((w, i) => ({
-      t0: w.start + off,
-      t1: w.end + off,
-      grade: inp.grades[i] ?? null,
-    })),
+      down === null ? null : { t0: down - inp.t0, t1: (up ?? inp.t0 + endRel + TAIL_S) - inp.t0 },
+    words: line.words.flatMap((_w, i) => {
+      const sp = spans[i];
+      if (!sp) return [];
+      return [{ t0: sp.from + off, t1: sp.to + off, grade: inp.grades[i] ?? null }];
+    }),
   };
 }
 

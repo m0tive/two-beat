@@ -1,20 +1,27 @@
 // The main rehearsal screen: stage canvas, speak/cue buttons, results and settings.
-// React owns menus/layout only. Live data (levels, onsets, hold) lives in refs and is drawn from a
-// requestAnimationFrame loop; nothing at ~100 Hz goes through setState.
+// React owns menus/layout only. Live data (levels, onsets, hold, pacer) lives in refs and is drawn
+// from a requestAnimationFrame loop; nothing at ~100 Hz goes through setState.
+//
+// A "run" is one speech: one line, or (continuous) lines idx..end one after another. It is made of
+// segments, one per line. Frames and onsets are kept for the whole run and sliced per line when the
+// run ends, so late-arriving events land in the right line.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { AudioEngine, LevelFrame, Onset } from '../../audio/api.ts';
 import { downloadBlob } from '../../report/actions.ts';
 import { errorMessage } from '../../diagnostics/util.ts';
 import { buildLine, HAMLET } from '../chart.ts';
+import { DEFAULT_PACER, Pacer } from '../pacer.ts';
 import { scoreTake } from '../score.ts';
-import type { Calibration, ChartLine, TakeLog } from '../types.ts';
+import type { Calibration, ChartLine, PacedTiming, TakeLog } from '../types.ts';
 import { CanvasView } from './CanvasView.tsx';
 import { buildSessionExport, buildTakeLog, jsonBlob, sessionFilename } from './files.ts';
 import { ResultsPanel, type TakeResult } from './ResultsPanel.tsx';
+import { estimateWavSeconds, holdForWindow, type HoldInterval } from './runLogic.ts';
 import {
   detectorFromSettings,
   loadSettings,
+  maxWaitFromSettings,
   saveSettings,
   scoreParamsFromSettings,
   timingFromBpm,
@@ -23,27 +30,64 @@ import {
 import { SettingsDrawer } from './SettingsDrawer.tsx';
 import { SpeakButton } from './SpeakButton.tsx';
 import { drawStage } from './stageDraw.ts';
-import { beatPhaseS, clickSchedule, runTiming } from './stageLayout.ts';
+import { beatPhaseS, clickSchedule, runTiming, TAIL_S } from './stageLayout.ts';
+import { SummaryPanel, type RunResult } from './SummaryPanel.tsx';
 
-interface Run {
+interface Seg {
   line: ChartLine;
   lineIndex: number;
-  cueT: number;
+  /** Frames/onsets of this line start here. */
+  sliceFrom: number;
+  /** Patient: when the line is armed (a breath is shown before it). Manic: = t0. */
+  startsAt: number;
+  pacer: Pacer | null;
+  /** Manic only. */
   t0: number;
   countInStart: number;
-  endT: number;
+  countIn: boolean;
+  /** When the line's last word ended, once known. */
+  endAt: number | null;
+  /** End of this line's frames/onsets, set when the next line starts. */
+  sliceTo: number | null;
+}
+
+interface Run {
+  continuous: boolean;
+  patient: boolean;
+  openMic: boolean;
+  startIndex: number;
+  lines: ChartLine[];
+  bpm: number;
+  maxWaitBeats: number;
+  micOffsetMs: number;
+  cueT: number;
+  segs: Seg[];
+  cur: Seg;
   frames: LevelFrame[];
   onsets: Onset[];
-  down: number | null;
-  up: number | null;
+  holds: HoldInterval[];
   wavStartT: number;
+  wavReadyAt: number | null;
   wav: Promise<Blob | null>;
   cancelled: boolean;
+  /** End was pressed at this AudioContext time. */
+  stopAt: number | null;
 }
 
 type Phase = 'idle' | 'running' | 'scoring' | 'results';
 
 const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function idleHint(s: M0Settings): [string, string] {
+  if (s.pacing === 'manic') {
+    return s.mic === 'open'
+      ? ['Tap Cue for a count-in,', 'then read along with the words.']
+      : ['Hold Speak while you talk.', 'Tap Cue when you are ready.'];
+  }
+  return s.mic === 'open'
+    ? ['Tap Cue (or the stage), then say', 'the first word to begin.']
+    : ['Hold Speak and say the', 'first word to begin.'];
+}
 
 export function RehearsalScreen({
   engine,
@@ -60,6 +104,9 @@ export function RehearsalScreen({
   const [lineIndex, setLineIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>('idle');
   const [result, setResult] = useState<TakeResult | null>(null);
+  const [runResult, setRunResult] = useState<RunResult | null>(null);
+  const [wavReadyAt, setWavReadyAt] = useState<number | null>(null);
+  const [wavInS, setWavInS] = useState<number | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [takeCount, setTakeCount] = useState(0);
   const [runError, setRunError] = useState<string | null>(null);
@@ -81,12 +128,16 @@ export function RehearsalScreen({
 
   // Refs the rAF loop and the audio callbacks read.
   const runRef = useRef<Run | null>(null);
+  const startingRef = useRef(false);
+  const phaseRef = useRef<Phase>('idle');
   const takesRef = useRef<TakeLog[]>([]);
   const holdingRef = useRef(false);
   const levelRef = useRef(-120);
-  const live = useRef({ settings, line, floorDb });
+  const wavBusyUntil = useRef(0);
+  const live = useRef({ settings, line, lines, idx, floorDb });
   useEffect(() => {
-    live.current = { settings, line, floorDb };
+    live.current = { settings, line, lines, idx, floorDb };
+    phaseRef.current = phase;
   });
 
   const updateSettings = useCallback((s: M0Settings) => {
@@ -99,17 +150,38 @@ export function RehearsalScreen({
     engine.setDetectorParams(detectorFromSettings(settings, floorDb));
   }, [engine, settings, floorDb]);
 
-  // Level frames and onsets: refs only.
+  const speakVisible = settings.mic === 'hold' && phase !== 'results';
+  // Whenever the Speak button is not on screen, nothing is held (it cannot send a release).
+  useEffect(() => {
+    if (!speakVisible) {
+      holdingRef.current = false;
+      const r = runRef.current;
+      const last = r?.holds[r.holds.length - 1];
+      if (r && last && last.up === null) {
+        last.up = engine.context.currentTime;
+        r.cur.pacer?.hold(false, last.up);
+      }
+    }
+  }, [speakVisible, engine]);
+
+  // Level frames and onsets: refs only. They also feed the current line's pacer.
   useEffect(() => {
     const offLevel = engine.onLevel((f) => {
       const prev = levelRef.current;
       levelRef.current = f.db >= prev ? f.db : prev * 0.88 + f.db * 0.12;
       const r = runRef.current;
-      if (r && f.t >= r.cueT && f.t <= r.endT) r.frames.push(f);
+      if (r && f.t >= r.cueT) {
+        r.frames.push(f);
+        const { settings: s, floorDb: fl } = live.current;
+        r.cur.pacer?.voiced(f.t, f.db >= fl + s.voicedAboveFloorDb);
+      }
     });
     const offOnset = engine.onOnset((o) => {
       const r = runRef.current;
-      if (r && o.t >= r.cueT && o.t <= r.endT) r.onsets.push(o);
+      if (r && o.t >= r.cueT) {
+        r.onsets.push(o);
+        r.cur.pacer?.onset(o.t);
+      }
     });
     return () => {
       offLevel();
@@ -159,105 +231,308 @@ export function RehearsalScreen({
     [],
   );
 
-  const finish = useCallback(
-    (run: Run) => {
-      const { settings: s, floorDb: fl } = live.current;
-      const hold = { down: run.down, up: run.up };
-      const params = scoreParamsFromSettings(s);
-      try {
+  // "WAV ready in N s" countdown (1 Hz, UI only).
+  const wavPending =
+    phase === 'results' &&
+    wavReadyAt !== null &&
+    (runResult ? runResult.wav === null : result?.wav === null);
+  useEffect(() => {
+    if (!wavPending || wavReadyAt === null) return;
+    const tick = () => setWavInS(Math.max(0, wavReadyAt - engine.context.currentTime));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [wavPending, wavReadyAt, engine]);
+
+  // ---- Run construction ---------------------------------------------------------------------------
+
+  const makeSeg = (
+    run: Run,
+    lineIndex: number,
+    p: {
+      sliceFrom: number;
+      startsAt: number;
+      t0?: number;
+      countInStart?: number;
+      countIn?: boolean;
+    },
+  ): Seg => {
+    const ln = run.lines[lineIndex] as ChartLine;
+    let pacer: Pacer | null = null;
+    if (run.patient) {
+      pacer = new Pacer(ln, {
+        ...DEFAULT_PACER,
+        bpm: run.bpm,
+        micOffsetMs: run.micOffsetMs,
+        maxWaitBeats: run.maxWaitBeats,
+        armedAt: p.startsAt,
+        openMic: run.openMic,
+      });
+      for (const h of run.holds) {
+        pacer.hold(true, h.down);
+        if (h.up !== null) pacer.hold(false, h.up);
+      }
+    }
+    return {
+      line: ln,
+      lineIndex,
+      sliceFrom: p.sliceFrom,
+      startsAt: p.startsAt,
+      pacer,
+      t0: p.t0 ?? 0,
+      countInStart: p.countInStart ?? 0,
+      countIn: p.countIn ?? false,
+      endAt: null,
+      sliceTo: null,
+    };
+  };
+
+  const finishRun = (run: Run, stopAt: number | null) => {
+    const { settings: s, floorDb: fl } = live.current;
+    const params = scoreParamsFromSettings(s);
+    const finalNow = engine.context.currentTime;
+    const logs: TakeLog[] = [];
+    try {
+      for (const seg of run.segs) {
+        const stopped = stopAt !== null && seg === run.cur;
+        const sliceTo = seg.sliceTo ?? (stopped ? stopAt : (seg.endAt ?? finalNow) + TAIL_S);
+        let t0: number;
+        let paced: PacedTiming | undefined;
+        if (seg.pacer) {
+          let tm: PacedTiming;
+          if (stopped) tm = seg.pacer.timingAtStop(stopAt);
+          else {
+            seg.pacer.update(finalNow);
+            tm = seg.pacer.timing();
+          }
+          const first = tm.wordShownAt[0];
+          if (first === null || first === undefined) continue;
+          t0 = first;
+          paced = tm;
+        } else {
+          t0 = seg.t0;
+          if (stopped && stopAt < seg.t0 + seg.line.duration) {
+            // Stopped mid-line on the clock: only words whose window has fully elapsed count.
+            const shown = seg.line.words.map((w) => (t0 + w.end <= stopAt ? t0 + w.start : null));
+            if (shown[0] === null || shown[0] === undefined) continue;
+            paced = { wordShownAt: shown, prompted: shown.map(() => false), endAt: null };
+          }
+        }
+        const frames = run.frames.filter((f) => f.t >= seg.sliceFrom && f.t <= sliceTo);
+        const onsets = run.onsets.filter((o) => o.t >= seg.sliceFrom && o.t <= sliceTo);
+        const hold = run.openMic
+          ? { down: null, up: null }
+          : holdForWindow(run.holds, seg.sliceFrom, sliceTo);
+        const cal = { micOffsetMs: calibration.micOffsetMs, floorDb: fl };
         const score = scoreTake(
           {
-            line: run.line,
-            t0: run.t0,
-            frames: run.frames,
-            onsets: run.onsets,
+            line: seg.line,
+            t0,
+            frames,
+            onsets,
             hold,
-            calibration: { micOffsetMs: calibration.micOffsetMs, floorDb: fl },
+            calibration: cal,
+            paced,
+            openMic: run.openMic,
           },
           params,
         );
-        const log = buildTakeLog({
-          build: { commit: __COMMIT__, builtAt: __BUILD_TIME__ },
-          browser,
-          userAgent: navigator.userAgent,
-          chartId: HAMLET.id,
-          lineIndex: run.lineIndex,
-          timing: timingFromBpm(s.bpm),
-          line: run.line,
-          t0: run.t0,
-          calibration: { ...calibration, floorDb: fl },
-          detector: engine.getDetectorParams(),
-          scoreParams: params,
-          frames: run.frames,
-          onsets: run.onsets,
-          hold,
-          wavStartT: run.wavStartT,
-          score,
-          recordedAt: new Date(),
-        });
-        takesRef.current.push(log);
-        setTakeCount(takesRef.current.length);
-        const res: TakeResult = { log, wav: null, floorDb: fl };
-        runRef.current = null;
-        setResult(res);
-        setPhase('results');
-        void run.wav.then((wav) => {
-          if (wav) setResult((cur) => (cur && cur.log === log ? { ...cur, wav } : cur));
-        });
-      } catch (e) {
-        runRef.current = null;
-        setRunError(`Scoring failed: ${errorMessage(e)}`);
-        setPhase('idle');
+        logs.push(
+          buildTakeLog({
+            build: { commit: __COMMIT__, builtAt: __BUILD_TIME__ },
+            browser,
+            userAgent: navigator.userAgent,
+            chartId: HAMLET.id,
+            lineIndex: seg.lineIndex,
+            timing: timingFromBpm(run.bpm),
+            line: seg.line,
+            t0,
+            calibration: { ...calibration, floorDb: fl },
+            detector: engine.getDetectorParams(),
+            scoreParams: params,
+            frames,
+            onsets,
+            hold,
+            pacing: run.patient ? 'patient' : 'manic',
+            mic: run.openMic ? 'open' : 'hold',
+            paced,
+            wavStartT: run.wavStartT,
+            score,
+            recordedAt: new Date(),
+          }),
+        );
       }
-    },
-    [browser, calibration, engine],
-  );
-
-  const cue = useCallback(async () => {
-    const { settings: s, line: l, floorDb: fl } = live.current;
-    if (!l || runRef.current) return;
-    setRunError(null);
-    setResult(null);
-    try {
-      await engine.context.resume();
-      // Fresh detector settings. setDetectorParams does NOT reset the detector state.
-      engine.setDetectorParams(detectorFromSettings(s, fl));
-      const cueT = engine.context.currentTime;
-      const tm = runTiming(cueT, s.bpm, l.duration, beatPhaseS(l, s.bpm));
-      const run: Run = {
-        line: l,
-        lineIndex: idx,
-        cueT,
-        t0: tm.t0,
-        countInStart: tm.countInStart,
-        endT: tm.endT,
-        frames: [],
-        onsets: [],
-        // Already holding Speak when cueing counts as pressed at the cue.
-        down: holdingRef.current ? cueT : null,
-        up: null,
-        wavStartT: cueT,
-        wav: Promise.resolve(null),
-        cancelled: false,
-      };
-      runRef.current = run;
-      setPhase('running');
-      run.wavStartT = engine.context.currentTime;
-      run.wav = engine.recordWav(tm.totalS).catch(() => null);
-      if (s.clicks && calibration.loopbackMs !== null) {
-        engine.playClicks(clickSchedule(cueT, tm.countInStart, s.bpm, calibration.loopbackMs));
-      }
-      // Wait for the tail; onsets reach us a little after they happen.
-      while (!run.cancelled && engine.context.currentTime < run.endT + 0.25) await sleepMs(50);
-      if (run.cancelled) return;
-      setPhase('scoring');
-      finish(run);
     } catch (e) {
       runRef.current = null;
-      setRunError(errorMessage(e));
+      setRunError(`Scoring failed: ${errorMessage(e)}`);
       setPhase('idle');
+      return;
     }
-  }, [engine, idx, calibration.loopbackMs, finish]);
+    runRef.current = null;
+    if (logs.length === 0) {
+      setRunError('Nothing to score yet: no words were reached.');
+      setPhase('idle');
+      return;
+    }
+    takesRef.current.push(...logs);
+    setTakeCount(takesRef.current.length);
+    setWavReadyAt(run.wavReadyAt);
+    if (run.continuous) {
+      setResult(null);
+      setRunResult({ logs, wav: null, wavInS: null, floorDb: fl });
+      void run.wav.then((wav) => {
+        if (wav) setRunResult((cur) => (cur && cur.logs === logs ? { ...cur, wav } : cur));
+      });
+    } else {
+      const log = logs[0] as TakeLog;
+      setRunResult(null);
+      setResult({ log, wav: null, floorDb: fl });
+      void run.wav.then((wav) => {
+        if (wav) setResult((cur) => (cur && cur.log === log ? { ...cur, wav } : cur));
+      });
+    }
+    setPhase('results');
+  };
+
+  /** Arm and run one speech. `startDown`: Speak was pressed at this time (it armed the run). */
+  const begin = useCallback(
+    async (startDown: number | null) => {
+      const { settings: s, lines: ls, idx: startIdx, floorDb: fl } = live.current;
+      if (ls.length === 0 || runRef.current || startingRef.current) return;
+      startingRef.current = true;
+      setRunError(null);
+      setResult(null);
+      setRunResult(null);
+      try {
+        await engine.context.resume();
+        // Fresh detector settings. setDetectorParams does NOT reset the detector state.
+        engine.setDetectorParams(detectorFromSettings(s, fl));
+        const cueT = engine.context.currentTime;
+        const patient = s.pacing === 'patient';
+        const openMic = s.mic === 'open';
+        const continuous = s.continuous;
+        const first = ls[startIdx] as ChartLine;
+        const runLines = ls;
+        const beat = 60 / s.bpm;
+        const holds: HoldInterval[] = [];
+        if (!openMic) {
+          if (startDown !== null) holds.push({ down: startDown, up: null });
+          else if (holdingRef.current) holds.push({ down: cueT, up: null });
+          // Released while we were waiting for the audio context.
+          if (!holdingRef.current && holds[0]) holds[0].up = cueT;
+        }
+        const tm = runTiming(cueT, s.bpm, first.duration, beatPhaseS(first, s.bpm));
+        const run = {
+          continuous,
+          patient,
+          openMic,
+          startIndex: startIdx,
+          lines: runLines,
+          bpm: s.bpm,
+          maxWaitBeats: maxWaitFromSettings(s),
+          micOffsetMs: calibration.micOffsetMs,
+          cueT,
+          segs: [] as Seg[],
+          frames: [] as LevelFrame[],
+          onsets: [] as Onset[],
+          holds,
+          wavStartT: cueT,
+          wavReadyAt: null as number | null,
+          wav: Promise.resolve(null),
+          cancelled: false,
+          stopAt: null as number | null,
+        } as Omit<Run, 'cur'> & { cur?: Seg };
+        const seg0 = makeSeg(run as Run, startIdx, {
+          sliceFrom: cueT,
+          startsAt: patient ? cueT : tm.t0,
+          t0: tm.t0,
+          countInStart: tm.countInStart,
+          countIn: true,
+        });
+        run.cur = seg0;
+        run.segs.push(seg0);
+        const full = run as Run;
+        runRef.current = full;
+        setPhase('running');
+        setLineIndex(startIdx);
+
+        // One WAV for the whole run. recordWav cannot stop early, so it is available only when its
+        // duration has elapsed; a recording still in progress blocks a new one (single recorder).
+        full.wavStartT = engine.context.currentTime;
+        const wavS =
+          !patient && !continuous
+            ? tm.totalS
+            : estimateWavSeconds({
+                lines: continuous ? runLines.slice(startIdx) : [first],
+                bpm: s.bpm,
+                patient,
+                maxWaitBeats: Math.min(maxWaitFromSettings(s), 4),
+              });
+        if (full.wavStartT >= wavBusyUntil.current) {
+          wavBusyUntil.current = full.wavStartT + wavS + 1;
+          full.wavReadyAt = full.wavStartT + wavS + 0.5;
+          full.wav = engine.recordWav(wavS).catch(() => null);
+        }
+        if (!patient && s.clicks && calibration.loopbackMs !== null) {
+          engine.playClicks(clickSchedule(cueT, tm.countInStart, s.bpm, calibration.loopbackMs));
+        }
+
+        // Driver: advance lines and finish. (The stage reads the pacer itself from rAF.)
+        const pauseS = patient ? beat : 2 * beat;
+        for (;;) {
+          await sleepMs(30);
+          if (full.cancelled || runRef.current !== full) return;
+          if (full.stopAt !== null) return; // End: finishRun is called by end()
+          const now = engine.context.currentTime;
+          const seg = full.cur;
+          if (seg.endAt === null) {
+            if (seg.pacer) {
+              const v = seg.pacer.update(now);
+              if (v.done && v.endAt !== null) seg.endAt = v.endAt;
+            } else seg.endAt = seg.t0 + seg.line.duration;
+          }
+          if (seg.endAt === null || now < seg.endAt + 0.25) continue;
+          const nextIdx = seg.lineIndex + 1;
+          if (continuous && nextIdx < full.lines.length) {
+            seg.sliceTo = seg.endAt + Math.min(TAIL_S, pauseS);
+            const startsAt = seg.endAt + pauseS;
+            const next = makeSeg(full, nextIdx, {
+              sliceFrom: seg.sliceTo,
+              startsAt,
+              t0: startsAt,
+              countInStart: startsAt,
+              countIn: false,
+            });
+            full.segs.push(next);
+            full.cur = next;
+            setLineIndex(nextIdx);
+          } else if (now >= seg.endAt + TAIL_S + 0.25) {
+            setPhase('scoring');
+            finishRun(full, null);
+            return;
+          }
+        }
+      } catch (e) {
+        runRef.current = null;
+        setRunError(errorMessage(e));
+        setPhase('idle');
+      } finally {
+        startingRef.current = false;
+      }
+    },
+    // finishRun/makeSeg read refs and stable props only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [engine, calibration],
+  );
+
+  const end = async () => {
+    const run = runRef.current;
+    if (!run || run.stopAt !== null) return;
+    run.stopAt = engine.context.currentTime;
+    setPhase('scoring');
+    await sleepMs(150); // let the last frames and onsets arrive
+    if (runRef.current === run && !run.cancelled) finishRun(run, run.stopAt);
+  };
 
   const cancel = () => {
     if (runRef.current) runRef.current.cancelled = true;
@@ -269,24 +544,42 @@ export function RehearsalScreen({
     holdingRef.current = true;
     const t = engine.perfToAudioTime(perfMs);
     const r = runRef.current;
-    if (r && r.down === null && t >= r.cueT) r.down = t;
+    if (r) {
+      const last = r.holds[r.holds.length - 1];
+      if (!last || last.up !== null) {
+        r.holds.push({ down: t, up: null });
+        r.cur.pacer?.hold(true, t);
+      }
+    } else if (phaseRef.current === 'idle' && live.current.settings.pacing === 'patient') {
+      void begin(t); // Speak arms a patient run
+    }
   };
   const onRelease = (perfMs: number) => {
     holdingRef.current = false;
     const t = engine.perfToAudioTime(perfMs);
     const r = runRef.current;
-    if (r && r.down !== null && t >= r.down) r.up = t;
+    const last = r?.holds[r.holds.length - 1];
+    if (r && last && last.up === null && t >= last.down) {
+      last.up = t;
+      r.cur.pacer?.hold(false, t);
+    }
   };
 
   const draw = useCallback(
     (g: CanvasRenderingContext2D, w: number, h: number) => {
       const { settings: s, line: l, floorDb: fl } = live.current;
       const r = runRef.current;
+      const seg = r?.cur ?? null;
+      const now = engine.context.currentTime;
       drawStage(g, w, h, {
-        now: engine.context.currentTime,
-        line: l,
-        t0: r ? r.t0 : null,
-        countInStart: r ? r.countInStart : 0,
+        now,
+        line: seg ? seg.line : l,
+        manic:
+          seg && !seg.pacer
+            ? { t0: seg.t0, countInStart: seg.countInStart, countIn: seg.countIn }
+            : null,
+        patient: seg?.pacer ? { view: seg.pacer.update(now), startsAt: seg.startsAt } : null,
+        hint: idleHint(s),
         bpm: s.bpm,
         mode: s.promptMode,
         ghost: s.ghost,
@@ -294,6 +587,7 @@ export function RehearsalScreen({
         floorDb: fl,
         voicedDb: fl + s.voicedAboveFloorDb,
         holding: holdingRef.current,
+        showHold: s.mic === 'hold',
       });
     },
     [engine],
@@ -303,6 +597,7 @@ export function RehearsalScreen({
     if (lines.length === 0) return;
     setLineIndex((i) => (Math.min(i, lines.length - 1) + delta + lines.length) % lines.length);
     setResult(null);
+    setRunResult(null);
     setPhase('idle');
   };
 
@@ -313,8 +608,19 @@ export function RehearsalScreen({
     );
   };
 
+  const retry = () => {
+    const start = runResult?.logs[0]?.lineIndex ?? result?.log.lineIndex ?? idx;
+    setLineIndex(start);
+    live.current = { ...live.current, idx: start, line: lines[start] ?? null };
+    setResult(null);
+    setRunResult(null);
+    setPhase('idle');
+    void begin(null);
+  };
+
   const busy = phase === 'running' || phase === 'scoring';
   const err = chart.error ?? runError;
+  const tapToStart = phase === 'idle' && settings.mic === 'open' && line !== null;
 
   return (
     <div className="m0">
@@ -344,18 +650,22 @@ export function RehearsalScreen({
       </header>
       <div className="m0-speaker">{line?.speaker ?? ''}</div>
 
-      <div className="m0-stage">
+      <div className="m0-stage" onClick={tapToStart ? () => void begin(null) : undefined}>
         <CanvasView className="m0-canvas" animate draw={draw} label="Stage" />
         {err && <p className="summary m0-error m0-stage-error">{err}</p>}
+        {phase === 'results' && runResult && (
+          <SummaryPanel
+            result={{ ...runResult, wavInS: wavPending ? wavInS : null }}
+            takeCount={takeCount}
+            onRetry={retry}
+            onExportSession={exportSession}
+          />
+        )}
         {phase === 'results' && result && (
           <ResultsPanel
-            result={result}
+            result={{ ...result, wavInS: wavPending ? wavInS : null }}
             takeCount={takeCount}
-            onRetry={() => {
-              setResult(null);
-              setPhase('idle');
-              void cue();
-            }}
+            onRetry={retry}
             onNext={() => go(1)}
             onExportSession={exportSession}
           />
@@ -364,13 +674,15 @@ export function RehearsalScreen({
 
       {phase !== 'results' && (
         <div className="m0-controls">
-          <SpeakButton onPress={onPress} onRelease={onRelease} keyboardEnabled={!drawer} />
+          {speakVisible && (
+            <SpeakButton onPress={onPress} onRelease={onRelease} keyboardEnabled={!drawer} />
+          )}
           <button
-            className="m0-cue"
+            className={`m0-cue${speakVisible ? '' : ' wide'}`}
             disabled={!line || phase === 'scoring'}
-            onClick={() => (phase === 'running' ? cancel() : void cue())}
+            onClick={() => (phase === 'running' ? void end() : void begin(null))}
           >
-            {phase === 'running' ? 'Stop' : 'Cue'}
+            {phase === 'running' ? 'End' : 'Cue'}
           </button>
         </div>
       )}

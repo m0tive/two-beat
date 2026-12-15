@@ -35,6 +35,17 @@ export function SpeakButton({
     cbs.current.onRelease(t);
   };
 
+  // Unmounting while pressed (the results panel replaces the controls) sends no pointerup: release.
+  useEffect(
+    () => () => {
+      if (downRef.current) {
+        downRef.current = false;
+        cbs.current.onRelease(performance.now());
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
     const down = (e: KeyboardEvent) => {

@@ -1,6 +1,8 @@
 // Canvas drawing for the rehearsal stage and the results timeline. Pure draw functions: they take
 // a snapshot and a 2D context already scaled to CSS pixels; no React, no state.
+import type { PacerView } from '../pacer.ts';
 import type { ChartLine } from '../types.ts';
+import { GRADE_FILL } from './gradeColors.ts';
 import {
   beatInfo,
   currentWordIndex,
@@ -29,14 +31,30 @@ const SERIF = 'Georgia, "Times New Roman", serif';
 const METER_W = 14;
 const METER_PAD = 8;
 
+export interface PatientDraw {
+  view: PacerView;
+  /** Visual time the line is armed; before it a breath is shown (the pause between lines). */
+  startsAt: number;
+}
+
+export interface ManicDraw {
+  /** Line time 0 of the active line. */
+  t0: number;
+  /** Time of the first count-in beat (RunTiming.countInStart). */
+  countInStart: number;
+  /** Count in (4-3-2-1) before the line, else a breath (lines that follow each other). */
+  countIn: boolean;
+}
+
 export interface StageSnapshot {
   /** AudioContext time now. */
   now: number;
   line: ChartLine | null;
-  /** Line time 0 of the active run, or null when idle. */
-  t0: number | null;
-  /** Time of the first count-in beat (RunTiming.countInStart). */
-  countInStart: number;
+  /** Exactly one of these is set while a run is active, both null when idle. */
+  manic: ManicDraw | null;
+  patient: PatientDraw | null;
+  /** Two lines of instruction shown when idle. */
+  hint: [string, string];
   bpm: number;
   mode: PromptMode;
   ghost: boolean;
@@ -44,7 +62,21 @@ export interface StageSnapshot {
   floorDb: number;
   voicedDb: number;
   holding: boolean;
-  /** Seconds since the pop-in of the current word is computed from now/t0. */
+  /** Draw the green "Speak is held" frame (hold-to-speak mode only). */
+  showHold: boolean;
+}
+
+interface Cursor {
+  idx: number;
+  /** Line (chart) time. Infinity = every syllable counts as reached. */
+  lineT: number;
+  /** Seconds since the word was shown. */
+  age: number;
+  waiting: boolean;
+  waitedS: number;
+  /** Seconds since the prompter gave a word, and whether it was this word. */
+  promptAge: number | null;
+  promptedThis: boolean;
 }
 
 function fontFor(px: number, bold: boolean): string {
@@ -60,12 +92,19 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
 
   drawMeter(g, w, h, s);
 
-  const running = s.t0 !== null && s.line !== null;
-  const lineT = running ? s.now - (s.t0 as number) : 0;
-  const beat = running ? beatInfo(s.now, s.countInStart, s.bpm) : null;
-  drawPulse(g, cx, 40, beat?.phase ?? 0, beat !== null && beat.beat >= 0, running);
+  const { manic, patient } = s;
+  const running = (manic !== null || patient !== null) && s.line !== null;
+  const lineT = manic ? s.now - manic.t0 : 0;
+  const beat = manic ? beatInfo(s.now, manic.countInStart, s.bpm) : null;
+  if (patient) {
+    const v = patient.view;
+    const live = v.started && !v.waiting && v.beatPhase !== null;
+    drawPulse(g, cx, 40, live ? (v.beatPhase as number) : 0, live, true);
+  } else {
+    drawPulse(g, cx, 40, beat?.phase ?? 0, beat !== null && beat.beat >= 0, running);
+  }
 
-  if (s.holding) {
+  if (s.holding && s.showHold) {
     g.strokeStyle = COLORS.ok;
     g.lineWidth = 4;
     g.strokeRect(2, 2, w - 4, h - 4);
@@ -73,68 +112,131 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
 
   const line = s.line;
   if (!line) return;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
   if (!running) {
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
     g.fillStyle = COLORS.muted;
     g.font = fontFor(18, false);
-    g.fillText('Hold Speak while you talk.', cx, h * 0.22);
-    g.fillText('Tap Cue when you are ready.', cx, h * 0.22 + 26);
+    g.fillText(s.hint[0], cx, h * 0.22);
+    g.fillText(s.hint[1], cx, h * 0.22 + 26);
     drawWrapped(g, line, cx, h * 0.55, contentW - 16, 26, -1, true);
     return;
   }
 
   const words = line.words;
-  // The count-in stops at line time 0: a pickup word ("To" in "to BE") lands on the "and" of the
-  // last count, so it must replace the number rather than hide under it.
-  if (beat && beat.countNumber !== null && lineT < 0) {
-    const big = s.mode === 'word';
-    const pop = 1 + 0.3 * (1 - beat.phase);
-    g.save();
-    g.translate(cx, big ? h * 0.42 : h * 0.26);
-    g.scale(pop, pop);
-    g.fillStyle = COLORS.gold;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.font = fontFor(Math.min(h * 0.4, 180), true);
-    g.fillText(String(beat.countNumber), 0, 0);
-    g.restore();
-    g.fillStyle = COLORS.dim;
-    g.textAlign = 'center';
-    g.font = fontFor(18, false);
-    g.fillText('Get ready…', cx, big ? h * 0.7 : h * 0.1 + 40);
-    if (s.mode === 'word') {
-      const first = words[0];
-      if (first && s.ghost) {
-        g.fillStyle = COLORS.dim;
-        g.font = fontFor(30, true);
-        g.fillText(first.text, cx, h * 0.8);
-      }
-    } else {
-      drawWrapped(g, line, cx, h * 0.62, contentW - 16, 24, 0, false, s.mode);
-    }
-    return;
-  }
+  const big = s.mode === 'word';
+  let cur: Cursor | null = null;
 
-  const idx = currentWordIndex(line, lineT);
-  if (idx === null) {
-    if (lineT >= line.duration) {
+  if (patient) {
+    const v = patient.view;
+    if (s.now < patient.startsAt) {
+      drawBreath(g, cx, h, contentW, s.now, patient.startsAt, line, s.bpm);
+      return;
+    }
+    const promptAge = v.lastPrompt ? s.now - v.lastPrompt.at : null;
+    const promptedThis = v.lastPrompt !== null && v.lastPrompt.word === v.word;
+    if (!v.started) {
+      cur = {
+        idx: 0,
+        lineT: Infinity,
+        age: 1,
+        waiting: true,
+        waitedS: 0,
+        promptAge: null,
+        promptedThis: false,
+      };
+    } else if (v.done) {
       g.fillStyle = COLORS.muted;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
       g.font = fontFor(26, true);
       g.fillText('Listening…', cx, h * 0.5);
+      return;
+    } else {
+      cur = {
+        idx: v.word,
+        lineT: v.chartT ?? 0,
+        age: v.shownAt === null ? 1 : s.now - v.shownAt,
+        waiting: v.waiting,
+        waitedS: v.waitedS,
+        promptAge,
+        promptedThis,
+      };
     }
-    return;
-  }
-
-  if (s.mode === 'word') {
+  } else if (manic) {
+    // The count-in stops at line time 0: a pickup word ("To" in "to BE") lands on the "and" of the
+    // last count, so it must replace the number rather than hide under it.
+    if (beat && manic.countIn && beat.countNumber !== null && lineT < 0) {
+      const pop = 1 + 0.3 * (1 - beat.phase);
+      g.save();
+      g.translate(cx, big ? h * 0.42 : h * 0.26);
+      g.scale(pop, pop);
+      g.fillStyle = COLORS.gold;
+      g.font = fontFor(Math.min(h * 0.4, 180), true);
+      g.fillText(String(beat.countNumber), 0, 0);
+      g.restore();
+      g.fillStyle = COLORS.dim;
+      g.font = fontFor(18, false);
+      g.fillText('Get ready…', cx, big ? h * 0.7 : h * 0.1 + 40);
+      if (big) {
+        const first = words[0];
+        if (first && s.ghost) {
+          g.fillStyle = COLORS.dim;
+          g.font = fontFor(30, true);
+          g.fillText(first.text, cx, h * 0.8);
+        }
+      } else {
+        drawWrapped(g, line, cx, h * 0.62, contentW - 16, 24, 0, false, s.mode);
+      }
+      return;
+    }
+    if (lineT < 0) {
+      drawBreath(g, cx, h, contentW, s.now, manic.t0, line, s.bpm);
+      return;
+    }
+    const idx = currentWordIndex(line, lineT);
+    if (idx === null) {
+      if (lineT >= line.duration) {
+        g.fillStyle = COLORS.muted;
+        g.font = fontFor(26, true);
+        g.fillText('Listening…', cx, h * 0.5);
+      }
+      return;
+    }
     const word = words[idx];
+    cur = {
+      idx,
+      lineT,
+      age: lineT - (word?.start ?? 0),
+      waiting: false,
+      waitedS: 0,
+      promptAge: null,
+      promptedThis: false,
+    };
+  }
+  if (!cur) return;
+
+  if (big) {
+    const word = words[cur.idx];
     if (!word) return;
-    const age = lineT - word.start;
-    const pop = 1 + 0.22 * Math.max(0, 1 - age / 0.12);
-    drawBigWord(g, word.text, word.syllables, lineT, cx, h * 0.45, contentW - 16, h * 0.26, pop);
-    const next = words[idx + 1];
+    const pop = 1 + 0.22 * Math.max(0, 1 - cur.age / 0.12);
+    const flash = cur.promptAge !== null && cur.promptAge < 0.8 ? 1 - cur.promptAge / 0.8 : 0;
+    const shake = cur.promptedThis ? Math.sin(s.now * 70) * 8 * flash : 0;
+    const breathe = cur.waiting ? 0.5 + 0.5 * Math.sin(s.now * 2 * Math.PI * 1.2) : 0;
+    drawBigWord(
+      g,
+      word.text,
+      word.syllables,
+      cur.lineT,
+      cx + shake,
+      h * 0.45,
+      contentW - 16,
+      h * 0.26,
+      pop * (1 + 0.035 * breathe),
+      {
+        tint: cur.promptedThis && flash > 0 ? COLORS.bad : undefined,
+        glow: cur.waiting ? 8 + 14 * breathe : 0,
+      },
+    );
+    const next = words[cur.idx + 1];
     if (s.ghost && next) {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -142,12 +244,81 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
       g.font = fontFor(28, true);
       g.fillText(next.text, cx, h * 0.45 + h * 0.25);
     }
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    if (patient && !patient.view.started) {
+      g.fillStyle = COLORS.gold;
+      g.font = fontFor(20, true);
+      g.fillText('Say it to start', cx, h * 0.72);
+    } else if (cur.waiting && cur.waitedS > 0.4) {
+      g.fillStyle = COLORS.gold;
+      g.font = fontFor(18, true);
+      g.fillText('Say it…', cx, h * 0.72);
+    }
+    if (cur.promptAge !== null && cur.promptAge < 1) {
+      g.fillStyle = `rgba(255,106,90,${(1 - cur.promptAge).toFixed(2)})`;
+      g.font = fontFor(20, true);
+      g.fillText('prompted', cx, h * 0.8);
+    }
   } else if (s.mode === 'phrase') {
-    const [from, to] = phraseRange(line, idx);
-    drawWrapped(g, line, cx, h * 0.48, contentW - 16, 40, idx, false, 'phrase', from, to);
+    const [from, to] = phraseRange(line, cur.idx);
+    drawWrapped(g, line, cx, h * 0.48, contentW - 16, 40, cur.idx, false, 'phrase', from, to);
+    drawPatientNote(g, cx, h, patient, cur);
   } else {
-    drawWrapped(g, line, cx, h * 0.5, contentW - 16, 30, idx, false, 'line');
+    drawWrapped(g, line, cx, h * 0.5, contentW - 16, 30, cur.idx, false, 'line');
+    drawPatientNote(g, cx, h, patient, cur);
   }
+}
+
+function drawPatientNote(
+  g: CanvasRenderingContext2D,
+  cx: number,
+  h: number,
+  patient: PatientDraw | null,
+  cur: Cursor,
+) {
+  if (!patient) return;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = cur.promptAge !== null && cur.promptAge < 1 ? COLORS.bad : COLORS.gold;
+  g.font = fontFor(20, true);
+  const note = !patient.view.started
+    ? 'Say it to start'
+    : cur.promptAge !== null && cur.promptAge < 1
+      ? 'prompted'
+      : cur.waiting && cur.waitedS > 0.4
+        ? 'Say it…'
+        : '';
+  if (note) g.fillText(note, cx, h * 0.82);
+}
+
+/** The pause between lines: a slow ring and the next line, dimmed. */
+function drawBreath(
+  g: CanvasRenderingContext2D,
+  cx: number,
+  h: number,
+  contentW: number,
+  now: number,
+  until: number,
+  line: ChartLine,
+  bpm: number,
+) {
+  const total = Math.max(0.2, (60 / bpm) * 2);
+  const f = Math.min(1, Math.max(0, 1 - (until - now) / total));
+  g.save();
+  g.strokeStyle = COLORS.muted;
+  g.globalAlpha = 0.6;
+  g.lineWidth = 3;
+  g.beginPath();
+  g.arc(cx, h * 0.24, 14 + 22 * f, 0, Math.PI * 2);
+  g.stroke();
+  g.restore();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = COLORS.dim;
+  g.font = fontFor(20, false);
+  g.fillText('Breathe…', cx, h * 0.36);
+  drawWrapped(g, line, cx, h * 0.6, contentW - 16, 26, -1, true);
 }
 
 function drawPulse(
@@ -217,6 +388,7 @@ function drawBigWord(
   maxW: number,
   baseSize: number,
   pop: number,
+  opts: { tint?: string; glow?: number } = {},
 ) {
   const parts = splitWord(text, syllables);
   const hasStress = parts.some((p) => p.stressed);
@@ -244,8 +416,13 @@ function drawBigWord(
   parts.forEach((p, i) => {
     const reached = lineT >= p.t - 0.02;
     g.font = fontFor(px * size(p.stressed), p.stressed);
-    g.fillStyle = reached ? (p.stressed ? COLORS.cream : COLORS.muted) : COLORS.dim;
+    g.fillStyle = opts.tint ?? (reached ? (p.stressed ? COLORS.cream : COLORS.muted) : COLORS.dim);
+    if (opts.glow) {
+      g.shadowColor = COLORS.gold;
+      g.shadowBlur = opts.glow;
+    }
     g.fillText(p.text, x, baseline);
+    g.shadowBlur = 0;
     if (p.stressed) {
       g.fillStyle = reached ? COLORS.gold : COLORS.dim;
       g.fillRect(x, baseline + px * 0.07, widths[i] as number, Math.max(3, px * 0.05));
@@ -314,14 +491,7 @@ export function drawTimeline(g: CanvasRenderingContext2D, w: number, h: number, 
 
   // word windows, coloured by grade
   for (const wd of m.words) {
-    g.fillStyle =
-      wd.grade === 'perfect'
-        ? 'rgba(240,180,60,0.35)'
-        : wd.grade === 'good'
-          ? 'rgba(127,209,127,0.35)'
-          : wd.grade === 'miss'
-            ? 'rgba(255,106,90,0.35)'
-            : 'rgba(255,255,255,0.08)';
+    g.fillStyle = wd.grade ? GRADE_FILL[wd.grade] : 'rgba(255,255,255,0.08)';
     g.fillRect(X(wd.t0) + 1, 2, Math.max(1, X(wd.t1) - X(wd.t0) - 2), 8);
   }
   // voiced shading

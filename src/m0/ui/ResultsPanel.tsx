@@ -10,6 +10,10 @@ import { buildTimeline } from './stageLayout.ts';
 export interface TakeResult {
   log: TakeLog;
   wav: Blob | null;
+  /** Seconds until the WAV is ready (null = unknown or no recording). */
+  wavInS?: number | null;
+  /** The WAV covers a whole multi-line run, not just this line. */
+  wavWholeRun?: boolean;
   /** Level at which the voiced shading was computed. */
   floorDb: number;
 }
@@ -31,18 +35,22 @@ export function ResultsPanel({
   takeCount,
   onRetry,
   onNext,
+  onBack,
+  retryLabel = 'Retry line',
   onExportSession,
 }: {
   result: TakeResult;
   takeCount: number;
   onRetry: () => void;
-  onNext: () => void;
+  onNext?: () => void;
+  onBack?: () => void;
+  retryLabel?: string;
   onExportSession: () => void;
 }) {
   const { log, wav } = result;
   const sc = log.score;
   const [picked, setPicked] = useState<number | null>(null);
-  const firstBad = sc.words.findIndex((w) => w.grade === 'miss');
+  const firstBad = sc.words.findIndex((w) => w.grade === 'miss' && w.reason !== 'not reached');
   const sel = picked ?? (firstBad >= 0 ? firstBad : null);
   const selWord = sel === null ? null : sc.words[sel];
 
@@ -55,7 +63,8 @@ export function ResultsPanel({
     floorDb: result.floorDb,
     voicedAboveFloorDb: log.scoreParams.voicedAboveFloorDb,
     micOffsetMs: log.calibration.micOffsetMs,
-    grades: sc.words.map((w) => w.grade),
+    grades: sc.words.map((w) => (w.reason === 'not reached' ? null : w.grade)),
+    paced: log.paced,
   });
   const draw = useCallback(
     (g: CanvasRenderingContext2D, w: number, h: number) => drawTimeline(g, w, h, model),
@@ -76,6 +85,11 @@ export function ResultsPanel({
 
   return (
     <div className="m0-results">
+      {onBack && (
+        <button className="btn m0-back" onClick={onBack}>
+          ← Back to summary
+        </button>
+      )}
       <div className="m0-score">
         <div className="m0-score-num">{sc.score}</div>
         <div>
@@ -83,6 +97,12 @@ export function ResultsPanel({
             <span className="g-perfect">{sc.counts.perfect} perfect</span>{' '}
             <span className="g-good">{sc.counts.good} good</span>{' '}
             <span className="g-miss">{sc.counts.miss} miss</span>
+            {sc.attempted !== undefined && sc.attempted < sc.words.length && (
+              <span className="muted">
+                {' '}
+                ({sc.attempted} of {sc.words.length} words reached)
+              </span>
+            )}
           </div>
           <div>{lateEarly(sc.medianOffsetMs)}</div>
         </div>
@@ -95,7 +115,7 @@ export function ResultsPanel({
             <button
               key={i}
               role="listitem"
-              className={`m0-word g-${ws?.grade ?? 'miss'}${sel === i ? ' sel' : ''}`}
+              className={`m0-word g-${ws?.grade ?? 'miss'}${sel === i ? ' sel' : ''}${ws?.reason === 'not reached' ? ' nr' : ''}`}
               onClick={() => setPicked(i)}
             >
               {w.text}
@@ -115,34 +135,52 @@ export function ResultsPanel({
       <p className="m0-legend muted">
         <span className="lg-tick" /> expected syllable (tall = stressed, offset{' '}
         {signed(log.calibration.micOffsetMs)}) <span className="lg-onset" /> heard onset{' '}
-        <span className="lg-voiced" /> voiced <span className="lg-hold" /> speak button held
+        <span className="lg-voiced" /> voiced <span className="lg-hold" /> speak button held. Word
+        chips: green perfect, amber good, red miss.
       </p>
-      <p className="muted m0-hold">
-        Hold ({sc.hold.grade}):{' '}
-        {sc.hold.pressOffsetMs === null
-          ? 'never pressed'
-          : `pressed ${signed(sc.hold.pressOffsetMs)} from the first word`}
-        ,{' '}
-        {sc.hold.releaseOffsetMs === null
-          ? sc.hold.pressOffsetMs === null
-            ? 'never released'
-            : 'still held at the end'
-          : `released ${signed(sc.hold.releaseOffsetMs)} from the line end`}
-        . Median word offset {fmt(sc.medianOffsetMs, 0, ' ms')}.
-      </p>
+      {sc.syllableCheck && (
+        <p className="muted m0-hold">
+          Syllables (not graded): heard {sc.syllableCheck.heard} onsets for{' '}
+          {sc.syllableCheck.expected} expected, {sc.syllableCheck.label}.
+        </p>
+      )}
+      {!sc.holdExcluded && (
+        <p className="muted m0-hold">
+          Hold ({sc.hold.grade}):{' '}
+          {sc.hold.pressOffsetMs === null
+            ? 'never pressed'
+            : `pressed ${signed(sc.hold.pressOffsetMs)} from the first word`}
+          ,{' '}
+          {sc.hold.releaseOffsetMs === null
+            ? sc.hold.pressOffsetMs === null
+              ? 'never released'
+              : 'still held at the end'
+            : `released ${signed(sc.hold.releaseOffsetMs)} from the line end`}
+          .
+        </p>
+      )}
+      <p className="muted m0-hold">Median word offset {fmt(sc.medianOffsetMs, 0, ' ms')}.</p>
 
       <div className="m0-actions">
         <button className="btn primary" onClick={onRetry}>
-          Retry line
+          {retryLabel}
         </button>
-        <button className="btn primary" onClick={onNext}>
-          Next line
-        </button>
+        {onNext && (
+          <button className="btn primary" onClick={onNext}>
+            Next line
+          </button>
+        )}
         <button className="btn" onClick={() => downloadBlob(jsonBlob(log), jsonName)}>
           Download take
         </button>
         <button className="btn" disabled={!wav} onClick={() => wav && downloadBlob(wav, wavName)}>
-          {wav ? 'Download WAV' : 'WAV saving…'}
+          {wav
+            ? result.wavWholeRun
+              ? 'Download run WAV'
+              : 'Download WAV'
+            : result.wavInS
+              ? `WAV ready in ${Math.ceil(result.wavInS)} s`
+              : 'WAV saving…'}
         </button>
         <button className="btn" onClick={onExportSession}>
           Export session ({takeCount})

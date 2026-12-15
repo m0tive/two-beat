@@ -45,6 +45,19 @@ describe('settings', () => {
     expect(bad.ghost).toBe(DEFAULT_SETTINGS.ghost);
     expect(bad.goodMs).toBe(DEFAULT_SETTINGS.goodMs);
   });
+  it('loads old stored settings with the new pacing defaults', () => {
+    const old = memStore({ [SETTINGS_KEY]: JSON.stringify({ bpm: 100, ghost: false }) });
+    expect(loadSettings(old)).toMatchObject({
+      bpm: 100,
+      pacing: 'patient',
+      maxWaitBeats: 2,
+      waitNever: false,
+      continuous: true,
+    });
+    const s = sanitizeSettings({ pacing: 'manic', maxWaitBeats: 20, continuous: false });
+    expect(s).toMatchObject({ pacing: 'manic', maxWaitBeats: 8, continuous: false });
+    expect(sanitizeSettings({ pacing: 'fast' }).pacing).toBe('patient');
+  });
   it('maps detector settings relative to this session floor', () => {
     const d = detectorFromSettings({ ...DEFAULT_SETTINGS, gateAboveFloorDb: 8 }, -62);
     expect(d.gateDb).toBe(-54);

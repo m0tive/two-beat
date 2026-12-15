@@ -162,3 +162,25 @@ describe('timeline', () => {
     expect(timeToX(m.tMax, m.tMin, m.tMax, 300)).toBe(300);
   });
 });
+
+describe('paced timeline', () => {
+  it('places syllables and words by when each word was shown', () => {
+    const m = buildTimeline({
+      line,
+      t0: 20,
+      frames: [],
+      onsets: [],
+      hold: { down: null, up: null },
+      floorDb: -60,
+      voicedAboveFloorDb: 12,
+      micOffsetMs: 0,
+      grades: ['perfect', 'good', null],
+      paced: { wordShownAt: [20, 21.5, null], prompted: [false, false, false], endAt: null },
+    });
+    expect(m.ticks.map((t) => t.t)).toEqual([0, 1.5]);
+    expect(m.words).toHaveLength(2);
+    expect(m.words[0]).toMatchObject({ t0: 0, t1: 1.5, grade: 'perfect' });
+    expect(m.words[1]?.t0).toBeCloseTo(1.5);
+    expect(m.tMax).toBeCloseTo(1.5 + 0.7 + 0.5);
+  });
+});
