@@ -9,6 +9,7 @@ A silly party rhythm game for theatre: friends perform short scenes from public-
 - https://m0tive.github.io/two-beat/ : landing page
 - [Phone check](https://m0tive.github.io/two-beat/#/check): Step 0a platform diagnostics (mic, speaker latency, touch, timing). Ends with a report to send back.
 - [Rehearsal prototype (M0)](https://m0tive.github.io/two-beat/#/m0): read the first lines of "To be, or not to be" as the words flash up on a beat. Hold Speak while talking; the mic scores your timing word by word.
+- [Link test](https://m0tive.github.io/two-beat/#/link): Step 0b, two phones. One taps Host and shares the invite link; the other opens it and taps Join. It reports connection route (STUN only, no TURN), round trip, clock sync, a side-by-side beat flash and push-to-talk audio; each phone ends with its own JSON report. Try it on the same Wi-Fi, different Wi-Fi and mobile data. For a local signalling server: `npx peerjs --port 9000` and add `?broker=localhost:9000` (also `&ice=none|peerjs`, `&stun=host:port`) to the link.
 
 ## Development
 Node 26 (see `.nvmrc`). `npm ci`, then `npm run dev`. Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.

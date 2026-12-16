@@ -11,6 +11,11 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <Landing /> },
       { path: '/check', element: <PhoneCheck /> },
+      // Lazy: PeerJS is only needed on this page, so keep it out of the main bundle.
+      {
+        path: '/link',
+        lazy: async () => ({ Component: (await import('./pages/Link.tsx')).default }),
+      },
       { path: '/m0', element: <Rehearsal /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

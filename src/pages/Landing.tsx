@@ -36,6 +36,16 @@ export default function Landing() {
           Try the rehearsal prototype (M0)
         </Link>
       </section>
+      <section className="card">
+        <h2>Test the connection</h2>
+        <p>
+          Two phones, one connection: does it hold, how far apart are the clocks, and can you talk?
+          You need a friend with a second phone. It takes about 5 minutes.
+        </p>
+        <Link className="btn big link-btn" to="/link">
+          Two-phone link test
+        </Link>
+      </section>
       <BuildTag />
     </main>
   );

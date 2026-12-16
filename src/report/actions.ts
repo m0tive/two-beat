@@ -1,7 +1,10 @@
 import { buildIssueUrl, reportToJson, type Report } from './build.ts';
 
 export async function copyReport(report: Report): Promise<boolean> {
-  const text = reportToJson(report);
+  return copyText(reportToJson(report));
+}
+
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -36,6 +39,15 @@ export async function shareReport(report: Report): Promise<boolean> {
   }
 }
 
+export async function shareText(title: string, text: string, url?: string): Promise<boolean> {
+  try {
+    await navigator.share(url ? { title, text, url } : { title, text });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function openIssue(report: Report): void {
   window.open(buildIssueUrl(report), '_blank', 'noopener');
 }
@@ -53,4 +65,8 @@ export function downloadBlob(blob: Blob, filename: string): void {
 
 export function downloadReport(report: Report): void {
   downloadBlob(new Blob([reportToJson(report)], { type: 'application/json' }), 'report.json');
+}
+
+export function downloadText(text: string, filename: string): void {
+  downloadBlob(new Blob([text], { type: 'application/json' }), filename);
 }
