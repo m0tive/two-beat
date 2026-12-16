@@ -15,6 +15,7 @@ import { DEFAULT_DETECTOR_PARAMS, OnsetDetector } from './detector.ts';
 import { clapWindow, LOOPBACK_WINDOW, matchOnsets } from './latency.ts';
 import { median } from './stats.ts';
 import { encodeWav } from './wav.ts';
+import { ChunkCollector, clampMaxSeconds } from './recording.ts';
 // `?worker&url` makes Vite compile the TS worklet to a standalone JS asset and
 // give us its URL (a plain `new URL('./x.ts', import.meta.url)` would inline raw TS).
 import levelMeterUrl from './level-meter.worklet.ts?worker&url';
@@ -44,6 +45,11 @@ export function createAudioEngine(): AudioEngine {
   let trackRef: MediaStreamTrack | null = null;
   let nodes: AudioNode[] = [];
   let recorderNode: AudioWorkletNode | null = null;
+  interface ActiveRecording {
+    stop(): Promise<Blob>;
+    discard(): void;
+  }
+  let activeRecording: ActiveRecording | null = null;
   let clockTimer: ReturnType<typeof setInterval> | null = null;
   let lastRequested: MediaTrackConstraints = {};
   let stage: MicStage = 'audio-context';
@@ -98,6 +104,8 @@ export function createAudioEngine(): AudioEngine {
       }
     }
     nodes = [];
+    // A recording cannot outlive its graph: close it out with what it has.
+    void activeRecording?.stop();
     recorderNode = null;
     if (stream) for (const t of stream.getTracks()) t.stop();
     stream = null;
@@ -392,26 +400,70 @@ export function createAudioEngine(): AudioEngine {
       return result;
     },
 
-    async recordWav(seconds) {
+    async startRecording(opts) {
       requireRunning();
       const c = getCtx();
       const rec = recorderNode;
       if (!rec) throw new Error('Recorder not available');
-      const chunks: Float32Array[] = [];
-      let total = 0;
-      const target = Math.round(seconds * c.sampleRate);
-      const finished = new Promise<void>((resolve) => {
-        rec.port.onmessage = (e: MessageEvent<Float32Array>) => {
-          chunks.push(e.data);
-          total += e.data.length;
-          if (total >= target) resolve();
-        };
-      });
+      if (activeRecording) throw new Error('A recording is already in progress');
+      const collector = new ChunkCollector(c.sampleRate, clampMaxSeconds(opts?.maxSeconds));
+      let discarded = false;
+      let finished: Promise<Blob> | null = null;
+      let resolveStopped: () => void = () => undefined;
+      const stopped = new Promise<void>((r) => (resolveStopped = r));
+      let resolveFirst: () => void = () => undefined;
+      const firstChunk = new Promise<void>((r) => (resolveFirst = r));
+
+      // Idempotent: posts stop once, waits for the worklet's 'stopped' (sent after its last chunk).
+      const stop = (): Promise<Blob> => {
+        finished ??= (async () => {
+          rec.port.postMessage({ type: 'stop' });
+          await Promise.race([stopped, sleep(1000)]); // do not hang if the graph is gone
+          resolveStopped();
+          rec.port.onmessage = null;
+          if (activeRecording === handle) activeRecording = null;
+          return encodeWav(discarded ? [] : collector.chunks, c.sampleRate);
+        })();
+        return finished;
+      };
+      const handle: ActiveRecording = {
+        stop,
+        discard() {
+          discarded = true;
+          collector.chunks.length = 0;
+          void stop();
+        },
+      };
+      activeRecording = handle;
+
+      rec.port.onmessage = (e: MessageEvent<{ type: string; data?: Float32Array; t?: number }>) => {
+        const m = e.data;
+        if (m.type === 'chunk' && m.data) {
+          if (discarded || finished) return;
+          if (collector.push(m.data, m.t ?? c.currentTime)) void stop(); // safety cap
+          resolveFirst();
+        } else if (m.type === 'stopped') resolveStopped();
+      };
       rec.port.postMessage({ type: 'start' });
-      await Promise.race([finished, sleep(seconds * 1000 + 3000)]);
-      rec.port.postMessage({ type: 'stop' });
-      rec.port.onmessage = null;
-      return encodeWav(chunks, c.sampleRate);
+      // Resolves within a render quantum when the context is running.
+      await Promise.race([firstChunk, sleep(1500)]);
+      return {
+        startT: collector.startT ?? c.currentTime,
+        stop,
+        discard: () => handle.discard(),
+        // Resolves when the recording ends for any reason (stop, cap, discard).
+        done: stopped.then(stop),
+      };
+    },
+
+    async recordWav(seconds) {
+      const r = await this.startRecording({ maxSeconds: seconds });
+      const timer = setTimeout(() => void r.stop(), seconds * 1000 + 3000);
+      try {
+        return await r.done;
+      } finally {
+        clearTimeout(timer);
+      }
     },
 
     perfToAudioTime(perfMs) {

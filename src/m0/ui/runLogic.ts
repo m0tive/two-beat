@@ -1,5 +1,5 @@
 // Pure helpers for multi-line ("continuous") runs and their results. No DOM, unit-tested.
-import type { ChartLine, TakeLog } from '../types.ts';
+import type { TakeLog } from '../types.ts';
 
 export interface HoldInterval {
   down: number;
@@ -20,30 +20,6 @@ export function holdForWindow(
   const iv = holds.find((h) => (h.up ?? Infinity) > from && h.down < to);
   if (!iv) return { down: null, up: null };
   return { down: Math.max(iv.down, from), up: iv.up !== null && iv.up <= to ? iv.up : null };
-}
-
-/**
- * Seconds to record for one WAV of a whole run. recordWav cannot stop early, so this is an estimate:
- * line durations + lead + a waits budget (patient) + pauses, capped at 120 s.
- */
-export function estimateWavSeconds(opts: {
-  lines: readonly ChartLine[];
-  bpm: number;
-  patient: boolean;
-  maxWaitBeats: number;
-}): number {
-  const beat = 60 / opts.bpm;
-  const dur = opts.lines.reduce((s, l) => s + l.duration, 0);
-  const n = opts.lines.length;
-  let total: number;
-  if (opts.patient) {
-    const perWord = 0.5 * Math.min(opts.maxWaitBeats, 4) * beat;
-    const waits = opts.lines.reduce((s, l) => s + 3 * beat + l.words.length * perWord, 0);
-    total = 5 + dur + waits + Math.max(0, n - 1) * beat;
-  } else {
-    total = 4 * beat + 0.3 + dur + Math.max(0, n - 1) * 2 * beat + 1.2;
-  }
-  return Math.min(120, Math.ceil(total));
 }
 
 export interface RunSummary {

@@ -78,6 +78,18 @@ export interface ClockMappingStats {
   samples: number;
 }
 
+/** A recording in progress, from AudioEngine.startRecording. */
+export interface WavRecording {
+  /** AudioContext time (s) of the first recorded sample (what take logs call wavStartT). */
+  readonly startT: number;
+  /** Stops and resolves with the WAV of everything captured so far. Idempotent. */
+  stop(): Promise<Blob>;
+  /** Stops and throws the audio away (e.g. on unmount). Idempotent; `done` still resolves. */
+  discard(): void;
+  /** Resolves with the WAV when the recording ends for any reason: stop(), maxSeconds, engine stop. */
+  readonly done: Promise<Blob>;
+}
+
 export interface AudioEngine {
   readonly context: AudioContext;
   /** getUserMedia (AEC/NS/AGC off) + worklets + band-pass chain. Must be called from a user gesture. */
@@ -110,7 +122,13 @@ export interface AudioEngine {
     audibleClick?: boolean;
     onBeat?: (i: number, t: number) => void;
   }): Promise<ClapResult>;
-  /** Raw mic (pre-filter), 16-bit PCM mono WAV at the context sample rate. */
+  /**
+   * Starts recording the raw mic (pre-filter) as 16-bit PCM mono WAV at the context sample rate.
+   * Resolves once the first sample has arrived. One recording at a time (rejects if one is active).
+   * maxSeconds (default and hard cap 600) ends it early on its own.
+   */
+  startRecording(opts?: { maxSeconds?: number }): Promise<WavRecording>;
+  /** Fixed-length convenience over startRecording. */
   recordWav(seconds: number): Promise<Blob>;
   /** Map performance.now()/event.timeStamp (ms) to AudioContext time (s). */
   perfToAudioTime(perfMs: number): number;

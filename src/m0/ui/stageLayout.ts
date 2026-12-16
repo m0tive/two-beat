@@ -212,10 +212,30 @@ export interface TimelineModel {
   tMax: number;
   /** All times are seconds from t0 (mic time domain, i.e. expected times include micOffset). */
   ticks: { t: number; stressed: boolean }[];
-  onsets: number[];
+  /** t from t0; level 0..1 is loudness relative to this take (see onsetLevels). */
+  onsets: { t: number; level: number }[];
   voiced: { t0: number; t1: number }[];
   hold: { t0: number; t1: number } | null;
   words: { t0: number; t1: number; grade: Grade | null }[];
+}
+
+/** The loudness range (dB) that maps to a full 0..1 tick, at least, so a flat take stays flat. */
+export const MIN_LEVEL_SPAN_DB = 6;
+
+/**
+ * Loudness of each onset relative to its take, 0 (quietest) to 1 (loudest). The scale runs from the
+ * take's 10th-percentile peak (never below the calibration floor) up to its loudest peak, but spans
+ * at least MIN_LEVEL_SPAN_DB below the loudest, so a monotone take reads as uniformly loud rather
+ * than having its tiny differences blown up.
+ */
+export function onsetLevels(peakDbs: readonly number[], floorDb: number): number[] {
+  if (peakDbs.length === 0) return [];
+  const sorted = [...peakDbs].sort((a, b) => a - b);
+  const hi = sorted[sorted.length - 1] as number;
+  const p10 = sorted[Math.floor(0.1 * (sorted.length - 1))] as number;
+  const lo = Math.max(p10, floorDb);
+  const span = Math.max(hi - lo, MIN_LEVEL_SPAN_DB);
+  return peakDbs.map((db) => Math.min(1, Math.max(0, 1 - (hi - db) / span)));
 }
 
 export function buildTimeline(inp: TimelineInput): TimelineModel {
@@ -258,7 +278,10 @@ export function buildTimeline(inp: TimelineInput): TimelineModel {
     tMin,
     tMax,
     ticks,
-    onsets: inp.onsets.map((o) => o.t - inp.t0),
+    onsets: onsetLevels(
+      inp.onsets.map((o) => o.peakDb),
+      inp.floorDb,
+    ).map((level, i) => ({ t: (inp.onsets[i] as Onset).t - inp.t0, level })),
     voiced,
     hold:
       down === null ? null : { t0: down - inp.t0, t1: (up ?? inp.t0 + endRel + TAIL_S) - inp.t0 },

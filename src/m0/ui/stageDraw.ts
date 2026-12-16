@@ -582,13 +582,13 @@ export function drawTimeline(g: CanvasRenderingContext2D, w: number, h: number, 
     g.lineTo(X(t.t), mid - len);
     g.stroke();
   }
-  // detected onsets below it
+  // detected onsets below it: longer and heavier = louder, relative to this take
   g.strokeStyle = PAL.redMark;
-  g.lineWidth = 2.5;
-  for (const t of m.onsets) {
+  for (const o of m.onsets) {
+    g.lineWidth = 2 + 1.5 * o.level;
     g.beginPath();
-    g.moveTo(X(t), mid);
-    g.lineTo(X(t), mid + (axisY - mid) * 0.8);
+    g.moveTo(X(o.t), mid);
+    g.lineTo(X(o.t), mid + (axisY - mid) * (0.25 + 0.7 * o.level));
     g.stroke();
   }
   // seconds labels

@@ -206,7 +206,7 @@ export interface TakeLog {
   mic?: MicMode;
   /** Patient pacing only. */
   paced?: PacedTiming;
-  /** AudioContext time when recordWav was called (approximate start of the WAV), if recorded. */
+  /** AudioContext time of the first sample of the run's WAV, if recorded. */
   wavStartT: number | null;
   score: TakeScore;
   recordedAt: string;

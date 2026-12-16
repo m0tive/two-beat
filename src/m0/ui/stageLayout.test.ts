@@ -7,6 +7,7 @@ import {
   currentWordIndex,
   dbToFrac,
   beatPhaseS,
+  onsetLevels,
   phraseRange,
   runTiming,
   splitWord,
@@ -152,7 +153,8 @@ describe('timeline', () => {
     });
     expect(m.ticks.map((t) => t.t)).toEqual([0.1, 0.6, 1.3]);
     expect(m.ticks.map((t) => t.stressed)).toEqual([false, true, false]);
-    expect(m.onsets[0]).toBeCloseTo(0.52);
+    expect(m.onsets[0]?.t).toBeCloseTo(0.52);
+    expect(m.onsets[0]?.level).toBe(1);
     expect(m.voiced).toHaveLength(2);
     expect(m.voiced[0]?.t0).toBeCloseTo(0.01);
     expect(m.hold?.t0).toBeCloseTo(-0.1);
@@ -182,5 +184,29 @@ describe('paced timeline', () => {
     expect(m.words[0]).toMatchObject({ t0: 0, t1: 1.5, grade: 'perfect' });
     expect(m.words[1]?.t0).toBeCloseTo(1.5);
     expect(m.tMax).toBeCloseTo(1.5 + 0.7 + 0.5);
+  });
+});
+
+describe('onsetLevels', () => {
+  it('is empty for no onsets', () => {
+    expect(onsetLevels([], -60)).toEqual([]);
+  });
+  it('maps the loudest to 1 and the quiet end to 0', () => {
+    const lv = onsetLevels([-40, -30, -20, -10, -30, -25, -35, -15, -28, -22], -60);
+    expect(Math.max(...lv)).toBe(1);
+    expect(lv[0]).toBe(0); // the 10th percentile of this take
+    expect(lv[2]).toBeGreaterThan(lv[1] as number);
+    expect(lv.every((x) => x >= 0 && x <= 1)).toBe(true);
+  });
+  it('never scales below the calibration floor', () => {
+    // p10 (-70) is under the floor, so the scale starts at the floor: -50 maps to 0.
+    const lv = onsetLevels([-70, -50, -30, -10], -50);
+    expect(lv[1]).toBe(0);
+    expect(lv[3]).toBe(1);
+    expect(lv[2]).toBeCloseTo(0.5);
+  });
+  it('keeps a flat take flat (minimum 6 dB span)', () => {
+    expect(onsetLevels([-20, -21, -20.5], -60).every((x) => x > 0.7)).toBe(true);
+    expect(onsetLevels([-20], -60)).toEqual([1]);
   });
 });

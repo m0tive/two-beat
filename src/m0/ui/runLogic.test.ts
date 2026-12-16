@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildLine, HAMLET } from '../chart.ts';
 import type { TakeLog } from '../types.ts';
-import { estimateWavSeconds, holdForWindow, summarize } from './runLogic.ts';
+import { holdForWindow, summarize } from './runLogic.ts';
 
 describe('holdForWindow', () => {
   const holds = [
@@ -19,27 +18,6 @@ describe('holdForWindow', () => {
   it('never pressed in the window', () => {
     expect(holdForWindow(holds, 3.2, 4.8)).toEqual({ down: null, up: null });
     expect(holdForWindow([], 0, 10)).toEqual({ down: null, up: null });
-  });
-});
-
-describe('estimateWavSeconds', () => {
-  const lines = HAMLET.lines.map((l) =>
-    buildLine(l, { bpm: 90, commaRestTicks: 1, stopRestTicks: 2, snapStressToBeat: true }),
-  );
-  it('is capped at 120 s', () => {
-    expect(estimateWavSeconds({ lines, bpm: 90, patient: true, maxWaitBeats: 8 })).toBe(120);
-  });
-  it('covers the lines plus count-in for manic', () => {
-    const one = lines.slice(0, 1);
-    const s = estimateWavSeconds({ lines: one, bpm: 90, patient: false, maxWaitBeats: 2 });
-    expect(s).toBeGreaterThan((one[0]?.duration ?? 0) + 2.7);
-    expect(s).toBeLessThan(15);
-  });
-  it('patient budgets for waits', () => {
-    const one = lines.slice(0, 1);
-    const p = estimateWavSeconds({ lines: one, bpm: 90, patient: true, maxWaitBeats: 2 });
-    const m = estimateWavSeconds({ lines: one, bpm: 90, patient: false, maxWaitBeats: 2 });
-    expect(p).toBeGreaterThan(m);
   });
 });
 

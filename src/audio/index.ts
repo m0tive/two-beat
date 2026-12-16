@@ -7,5 +7,6 @@ export type {
   LoopbackResult,
   MicSettingsReport,
   Onset,
+  WavRecording,
 } from './api.ts';
 export { createAudioEngine } from './engine.ts';

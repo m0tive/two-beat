@@ -134,9 +134,9 @@ export function ResultsPanel({
       <CanvasView className="m0-timeline" draw={draw} label="Timeline of syllables and onsets" />
       <p className="m0-legend muted">
         <span className="lg-tick" /> expected syllable (tall = stressed, offset{' '}
-        {signed(log.calibration.micOffsetMs)}) <span className="lg-onset" /> heard onset{' '}
-        <span className="lg-voiced" /> voiced <span className="lg-hold" /> speak button held. Word
-        chips: green perfect, amber good, red miss.
+        {signed(log.calibration.micOffsetMs)}) <span className="lg-onset" /> heard onset (longer =
+        louder) <span className="lg-voiced" /> voiced <span className="lg-hold" /> speak button
+        held. Word chips: green perfect, amber good, red miss.
       </p>
       {sc.syllableCheck && (
         <p className="muted m0-hold">

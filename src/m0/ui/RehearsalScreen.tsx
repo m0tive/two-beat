@@ -7,7 +7,7 @@
 // run ends, so late-arriving events land in the right line.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { AudioEngine, LevelFrame, Onset } from '../../audio/api.ts';
+import type { AudioEngine, LevelFrame, Onset, WavRecording } from '../../audio/api.ts';
 import { downloadBlob } from '../../report/actions.ts';
 import { errorMessage } from '../../diagnostics/util.ts';
 import { buildLine, HAMLET } from '../chart.ts';
@@ -17,7 +17,7 @@ import type { Calibration, ChartLine, PacedTiming, TakeLog } from '../types.ts';
 import { CanvasView } from './CanvasView.tsx';
 import { buildSessionExport, buildTakeLog, jsonBlob, sessionFilename } from './files.ts';
 import { ResultsPanel, type TakeResult } from './ResultsPanel.tsx';
-import { estimateWavSeconds, holdForWindow, type HoldInterval } from './runLogic.ts';
+import { holdForWindow, type HoldInterval } from './runLogic.ts';
 import {
   detectorFromSettings,
   loadSettings,
@@ -66,7 +66,10 @@ interface Run {
   frames: LevelFrame[];
   onsets: Onset[];
   holds: HoldInterval[];
-  wavStartT: number;
+  /** The whole-run recording, stopped by finishRun (or discarded on cancel/unmount). */
+  rec: WavRecording | null;
+  /** AudioContext time of the WAV's first sample, or null when nothing is being recorded. */
+  wavStartT: number | null;
   wavReadyAt: number | null;
   wav: Promise<Blob | null>;
   cancelled: boolean;
@@ -75,6 +78,9 @@ interface Run {
 }
 
 type Phase = 'idle' | 'running' | 'scoring' | 'results';
+
+/** Recording continues this long after the run ends so the last word is not clipped. */
+const WAV_TAIL_S = 0.5;
 
 const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -133,7 +139,8 @@ export function RehearsalScreen({
   const takesRef = useRef<TakeLog[]>([]);
   const holdingRef = useRef(false);
   const levelRef = useRef(-120);
-  const wavBusyUntil = useRef(0);
+  /** Resolves when the previous run's recording has been closed (one recorder at a time). */
+  const recBusy = useRef<Promise<unknown>>(Promise.resolve());
   const live = useRef({ settings, line, lines, idx, floorDb });
   useEffect(() => {
     live.current = { settings, line, lines, idx, floorDb };
@@ -225,7 +232,10 @@ export function RehearsalScreen({
   // Abandon any run on unmount.
   useEffect(
     () => () => {
-      if (runRef.current) runRef.current.cancelled = true;
+      if (runRef.current) {
+        runRef.current.cancelled = true;
+        runRef.current.rec?.discard();
+      }
       runRef.current = null;
     },
     [],
@@ -288,6 +298,15 @@ export function RehearsalScreen({
   };
 
   const finishRun = (run: Run, stopAt: number | null) => {
+    // Stop the recording a short tail after the run ends; the WAV is ready right after that.
+    const rec = run.rec;
+    if (rec) {
+      run.wavReadyAt = engine.context.currentTime + WAV_TAIL_S + 0.1;
+      run.wav = sleepMs(WAV_TAIL_S * 1000)
+        .then(() => rec.stop())
+        .catch(() => null);
+      recBusy.current = run.wav;
+    }
     const { settings: s, floorDb: fl } = live.current;
     const params = scoreParamsFromSettings(s);
     const finalNow = engine.context.currentTime;
@@ -405,6 +424,15 @@ export function RehearsalScreen({
       setRunResult(null);
       try {
         await engine.context.resume();
+        await recBusy.current;
+        // One WAV for the whole run, stopped by finishRun. Started before the cue so that
+        // wavStartT <= cueT; wavStartT is the recorder's own first-sample time.
+        let rec: WavRecording | null = null;
+        try {
+          rec = await engine.startRecording();
+        } catch {
+          /* no WAV this run (recorder busy or unavailable) */
+        }
         // Fresh detector settings. setDetectorParams does NOT reset the detector state.
         engine.setDetectorParams(detectorFromSettings(s, fl));
         const cueT = engine.context.currentTime;
@@ -436,7 +464,8 @@ export function RehearsalScreen({
           frames: [] as LevelFrame[],
           onsets: [] as Onset[],
           holds,
-          wavStartT: cueT,
+          rec,
+          wavStartT: rec ? rec.startT : null,
           wavReadyAt: null as number | null,
           wav: Promise.resolve(null),
           cancelled: false,
@@ -456,23 +485,6 @@ export function RehearsalScreen({
         setPhase('running');
         setLineIndex(startIdx);
 
-        // One WAV for the whole run. recordWav cannot stop early, so it is available only when its
-        // duration has elapsed; a recording still in progress blocks a new one (single recorder).
-        full.wavStartT = engine.context.currentTime;
-        const wavS =
-          !patient && !continuous
-            ? tm.totalS
-            : estimateWavSeconds({
-                lines: continuous ? runLines.slice(startIdx) : [first],
-                bpm: s.bpm,
-                patient,
-                maxWaitBeats: Math.min(maxWaitFromSettings(s), 4),
-              });
-        if (full.wavStartT >= wavBusyUntil.current) {
-          wavBusyUntil.current = full.wavStartT + wavS + 1;
-          full.wavReadyAt = full.wavStartT + wavS + 0.5;
-          full.wav = engine.recordWav(wavS).catch(() => null);
-        }
         if (!patient && s.clicks && calibration.loopbackMs !== null) {
           engine.playClicks(clickSchedule(cueT, tm.countInStart, s.bpm, calibration.loopbackMs));
         }
@@ -513,6 +525,7 @@ export function RehearsalScreen({
           }
         }
       } catch (e) {
+        runRef.current?.rec?.discard();
         runRef.current = null;
         setRunError(errorMessage(e));
         setPhase('idle');
@@ -535,7 +548,10 @@ export function RehearsalScreen({
   };
 
   const cancel = () => {
-    if (runRef.current) runRef.current.cancelled = true;
+    if (runRef.current) {
+      runRef.current.cancelled = true;
+      runRef.current.rec?.discard();
+    }
     runRef.current = null;
     setPhase('idle');
   };
