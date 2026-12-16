@@ -104,10 +104,19 @@ describe('scoreTake words', () => {
     expect(s.words[1]).toMatchObject({ grade: 'good', reason: 'early 100 ms' });
     expect(s.words[1]?.offsetMs).toBeCloseTo(-100, 3);
   });
-  it('far-off onset in the window is still good', () => {
+  it('a slightly late onset is good', () => {
     const s = scoreTake(take({ onsets: ons(T0 + 0.25 + 0.11) }), P);
     expect(s.words[1]?.grade).toBe('good');
     expect(s.words[1]?.reason).toBe('late 110 ms');
+  });
+  it("a far-off onset in the word's own slot is a miss (a stumble)", () => {
+    const s = scoreTake(take({ onsets: ons(T0 + 0.25 + 0.24, T0 + 0.75) }), P);
+    expect(s.words[1]).toMatchObject({ grade: 'miss', reason: 'late 240 ms' });
+  });
+  it("a far-off onset in a neighbour's slot leaves a voiced word blurred, not missed", () => {
+    const s = scoreTake(take(), P);
+    expect(s.words[0]).toMatchObject({ grade: 'good', reason: 'blurred' });
+    expect(s.words[2]).toMatchObject({ grade: 'good', reason: 'blurred' });
   });
   it('silent window is a miss', () => {
     const s = scoreTake(
@@ -262,7 +271,7 @@ describe('paced scoring', () => {
       ),
       P,
     );
-    expect(s.words[1]).toMatchObject({ grade: 'good', reason: 'late 750 ms' });
+    expect(s.words[1]).toMatchObject({ grade: 'miss', reason: 'late 750 ms' });
     expect(s.words[2]?.grade).toBe('perfect');
     expect(s.hold.grade).toBe('perfect');
   });
