@@ -9,6 +9,10 @@
 //   with the smaller |offset| keeps "perfect"; the other is capped at "good".
 // - Said: a word counts as said if its padded window holds at least minVoicedMs of voiced frames or
 //   any held onset (a fraction of the window is the wrong measure for short words).
+// - Timing: the onset nearest the anchor syllable within perfectMs is perfect, within goodMs good,
+//   further out a miss ("late/early N ms": a stumble, or a word you made wait) when that onset falls in
+//   the word's own slot. A said word with no onset of its own (none, or only a far one in a
+//   neighbour's slot) is "good" ("blurred"): the detector merges syllables in connected speech.
 // - Hold: target press = first word, target release = line end. Pressing any time before the first
 //   word, and still holding at the end, are perfect; only late presses and early releases are graded
 //   (holdPerfectMs/holdGoodMs). Never pressed is a miss.
@@ -281,11 +285,26 @@ export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
     for (const i of inWin) if (distOf(i) < distOf(best)) best = i;
     const offsetMs = ((onsets[best]?.t ?? expected) - expected) * 1000;
     const g = gradeByMs(Math.abs(offsetMs), params.perfectMs, params.goodMs);
+    const bestT = onsets[best]?.t ?? expected;
+    if (g === 'miss' && !(bestT >= geo.from && bestT < geo.to)) {
+      // The only onset near this word is far off and sits in a neighbour's slot (the padding): a
+      // short word merged into connected speech, not a stumble.
+      return {
+        matched: -1,
+        score: {
+          ...base,
+          grade: 'good',
+          reason: 'blurred',
+          voicedFraction: vf,
+          onsetCount: inWin.length,
+        },
+      };
+    }
     return {
       matched: best,
       score: {
         ...base,
-        grade: g === 'miss' ? 'good' : g,
+        grade: g,
         reason: g === 'perfect' ? 'on the beat' : signedReason(offsetMs),
         voicedFraction: vf,
         onsetCount: inWin.length,
