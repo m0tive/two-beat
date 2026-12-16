@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  alignSegments,
   analyseTake,
   cueDiffs,
   cueSentence,
@@ -31,14 +32,25 @@ function lcg(seed: number) {
 }
 
 /** Count-in silence (with faint noise) then six voiced bursts on the beat. */
-function makeTake(spec: (i: number) => Spec, lag = 0.04): Float32Array {
-  const n = Math.round((FIRST + 6 * BEAT + 0.5) * SR);
+function makeTake(
+  spec: (i: number) => Spec,
+  lag = 0.04,
+  opts: { period?: number; skip?: number[]; bursts?: [number, number][] } = {},
+): Float32Array {
+  const period = opts.period ?? BEAT;
+  const n = Math.round((FIRST + 7 * BEAT + 0.5) * SR);
   const out = new Float32Array(n);
   const r = lcg(11);
   for (let i = 0; i < n; i++) out[i] = 0.002 * r();
+  // Unpitched consonant bursts: [start s, length s] of white noise.
+  for (const [at, len] of opts.bursts ?? []) {
+    const a = Math.round(at * SR);
+    for (let i = 0; i < Math.round(len * SR); i++) out[a + i]! += 0.3 * r();
+  }
   for (let k = 0; k < 6; k++) {
+    if (opts.skip?.includes(k)) continue;
     const { amp, hz, lenS } = spec(k);
-    const a = Math.round((FIRST + k * BEAT + lag) * SR);
+    const a = Math.round((FIRST + k * period + lag) * SR);
     const len = Math.round(lenS * SR);
     const ramp = Math.round(0.01 * SR);
     for (let i = 0; i < len; i++) {
@@ -50,13 +62,12 @@ function makeTake(spec: (i: number) => Spec, lag = 0.04): Float32Array {
   return out;
 }
 
-function analyse(samples: Float32Array, onsets: number[] = []) {
+function analyse(samples: Float32Array) {
   return analyseTake({
     samples,
     sampleRate: SR,
     windows: syllableWindows(FIRST, BEAT, 6),
     stressed: STRESSED,
-    onsetsS: onsets,
     silenceFromS: 0.3,
     silenceToS: 2.6,
     storedFloorDb: null,
@@ -86,13 +97,6 @@ describe('analyseTake', () => {
     expect(t.syllables[2]!.onsetSource).toBe('energy');
   });
 
-  it('prefers a detector onset inside the window', () => {
-    const a = analyse(feelingTake(), [FIRST + 0.04, FIRST + BEAT + 0.04]);
-    expect(a.syllables[0]!.onsetSource).toBe('detector');
-    expect(a.syllables[1]!.onsetMs).toBeCloseTo(40, 0);
-    expect(a.syllables[2]!.onsetSource).toBe('energy');
-  });
-
   it('estimates the floor from the count-in', () => {
     expect(t.floorDb).toBeLessThan(-55);
     expect(t.floorDb).toBeGreaterThan(-80);
@@ -105,10 +109,13 @@ describe('analyseTake', () => {
     expect(judgeCues(silent.diffs, null).every((j) => j.verdict === 'not detected')).toBe(true);
   });
 
-  it('with a detected onset, ignores the loud tail of the previous syllable', () => {
-    const loudThenQuiet = makeTake((k) => (k === 0 ? { amp: 0.5, hz: 150, lenS: 0.42 } : WEAK));
-    const a = analyse(loudThenQuiet, [FIRST + BEAT + 0.04]);
-    expect(a.syllables[1]!.peakDb!).toBeLessThan(a.syllables[0]!.peakDb! - 10);
+  it('reports segment times and counts', () => {
+    expect(t.segmentsFound).toBe(6);
+    expect(t.segmentsDropped).toBe(0);
+    expect(t.segmentsExtra).toBe(0);
+    expect(t.syllables[1]!.startS!).toBeCloseTo(FIRST + BEAT + 0.04, 1);
+    expect(t.syllables[1]!.endS! - t.syllables[1]!.startS!).toBeCloseTo(0.3, 1);
+    expect(Math.abs(t.lagMs! - 40)).toBeLessThan(25);
   });
 
   it('uses the stored floor when it is higher than the count-in estimate', () => {
@@ -117,12 +124,82 @@ describe('analyseTake', () => {
       sampleRate: SR,
       windows: syllableWindows(FIRST, BEAT, 6),
       stressed: STRESSED,
-      onsetsS: [],
       silenceFromS: 0.3,
       silenceToS: 2.6,
       storedFloorDb: -40,
     });
     expect(a.floorDb).toBe(-40);
+  });
+});
+
+describe('late and fast speakers', () => {
+  // 0.45 s behind the flash, and a 0.70 s rhythm against the 0.75 s beat: the last syllables end
+  // up late enough to straddle the old beat windows.
+  const late = (stress: boolean, extra = {}) =>
+    makeTake((k) => (stress && STRESSED[k] ? STRONG : WEAK), 0.45, { period: 0.7, ...extra });
+  const burstAt = (len: number) => [[FIRST + 3 * 0.7 + 0.45 + 0.4, len]];
+
+  it('still gives clear verdicts on every cue', () => {
+    const feeling = analyse(late(true));
+    const flat = analyse(late(false));
+    expect(feeling.syllables.every((s) => s.detected)).toBe(true);
+    expect(feeling.lagMs!).toBeGreaterThan(200);
+    expect(feeling.syllables.every((s) => s.f0Hz !== null)).toBe(true);
+    expect(judgeCues(feeling.diffs, flat.diffs).map((x) => x.verdict)).toEqual([
+      'clear',
+      'clear',
+      'clear',
+    ]);
+  });
+
+  it('drops an extra short unpitched burst', () => {
+    const a = analyse(late(true, { bursts: burstAt(0.08) }));
+    expect(a.segmentsFound).toBe(7);
+    expect(a.segmentsDropped).toBe(1);
+    expect(a.syllables.every((s) => s.detected)).toBe(true);
+    expect(a.syllables[4]!.f0Hz!).toBeLessThan(140);
+    expect(a.syllables[4]!.lengthMs!).toBeLessThan(250);
+  });
+
+  it('drops an unpitched burst even when it is long (150 ms)', () => {
+    const a = analyse(late(true, { bursts: burstAt(0.15) }));
+    expect(a.segmentsDropped).toBe(1);
+    expect(a.syllables.every((s) => s.detected && s.f0Hz !== null)).toBe(true);
+  });
+
+  it('marks a missing syllable as not heard and keeps the others in place', () => {
+    const a = analyse(late(true, { skip: [2] }));
+    expect(a.syllables.map((s) => s.detected)).toEqual([true, true, false, true, true, true]);
+    expect(a.syllables[2]!.onsetMs).toBeNull();
+    expect(a.syllables[3]!.stressed).toBe(true);
+    expect(a.syllables[3]!.f0Hz!).toBeGreaterThan(170);
+    expect(a.syllables[4]!.f0Hz!).toBeLessThan(140);
+    expect(Math.abs(a.syllables[3]!.onsetMs! - (450 - 3 * 50))).toBeLessThan(30);
+  });
+
+  it('marks the first syllable missing when it was not spoken', () => {
+    const a = analyse(late(true, { skip: [0] }));
+    expect(a.syllables.map((s) => s.detected)).toEqual([false, true, true, true, true, true]);
+    expect(a.syllables[1]!.f0Hz!).toBeGreaterThan(170);
+  });
+
+  it('marks the last syllable missing', () => {
+    const a = analyse(late(true, { skip: [5] }));
+    expect(a.syllables.map((s) => s.detected)).toEqual([true, true, true, true, true, false]);
+  });
+});
+
+describe('alignSegments', () => {
+  const beats = [0, 1, 2, 3, 4, 5];
+  it('assigns in order with a constant lag', () => {
+    expect(alignSegments([0.4, 1.4, 2.4], beats)).toEqual([0, 1, 2, null, null, null]);
+    expect(alignSegments([2.4, 3.4], beats)).toEqual([null, null, 0, 1, null, null]);
+  });
+  it('puts a gap where the beat grid has one', () => {
+    expect(alignSegments([0.4, 1.4, 3.4, 4.4, 5.4], beats)).toEqual([0, 1, null, 2, 3, 4]);
+  });
+  it('handles empty input', () => {
+    expect(alignSegments([], beats)).toEqual(Array(6).fill(null));
   });
 });
 
@@ -195,6 +272,8 @@ describe('cueDiffs', () => {
     lengthMs: len,
     onsetMs: 0,
     onsetSource: 'energy',
+    startS: 0,
+    endS: 0.1,
   });
 
   it('computes semitones, dB and percent', () => {

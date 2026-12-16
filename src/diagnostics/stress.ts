@@ -1,7 +1,9 @@
 // Stress-cue measurement for the "Stress check" card. Pure maths on Float32 samples, no Web Audio.
 //
-// A take is six syllables spoken on a steady beat. Each syllable gets a window (beat time +- half a
-// beat). Inside it we measure loudness, pitch, length and onset timing. A cue (loudness, pitch,
+// A take is six syllables spoken on a steady beat. People rarely land exactly on the flash (a real
+// user spoke ~0.4 s after it), so syllables are found by the voice itself: voiced segments in order,
+// assigned to the six syllables by an order-preserving alignment to the beat grid. Each segment gives
+// loudness, pitch, length and onset timing (segment start minus its beat). A cue (loudness, pitch,
 // length) is useful only if stressed syllables beat unstressed ones by a clear margin AND by more
 // when the speaker leans on the big words than when they say it flat.
 import { DEFAULT_PITCH_OPTIONS, pitchFrameLength, yinPitch } from './pitch.ts';
@@ -14,14 +16,31 @@ export const STRESS_SETTINGS = {
   /** Loudness frames: RMS over a 20 ms window every 10 ms. */
   frameMs: 20,
   hopMs: 10,
-  /** A frame counts as voiced when it is this far above the noise floor... */
-  voicedMarginDb: 10,
-  /** ...and within this many dB of the syllable's own peak (stops the tail of a loud syllable from inflating its length). */
+  /** Level is smoothed with a moving mean this wide before segmenting. */
+  smoothMs: 30,
+  /** A frame counts as voiced when its smoothed level is this far above the noise floor. */
+  voicedMarginDb: 12,
+  /** A voiced run is split where the level dips this far below the peaks on both sides. */
+  valleyDb: 6,
+  /** Voiced runs shorter than this are ignored. */
+  minSegmentMs: 50,
+  /** Measures use the segment's frames within this many dB of its own peak (keeps a tail from skewing the mean). */
   voicedBelowPeakDb: 20,
-  /** Gaps shorter than this inside a syllable (stop closures, consonants) do not end it. */
-  bridgeGapMs: 40,
-  /** Analysis starts this long before the detected onset (the detector reports the rise start). */
-  onsetLeadMs: 30,
+  /** Pitch is measured on frames within this many dB of the segment's peak. */
+  pitchBelowPeakDb: 15,
+  /** A segment shorter than this with fewer than minPitchFrames pitched frames is a consonant burst and is dropped. */
+  burstMs: 200,
+  /** Per-frame f0 further than this ratio from the take's median f0 is folded by octaves. */
+  octaveFoldRatio: 2.4,
+  /** Pitched frames further than this from their segment's median f0 are dropped. */
+  pitchOutlierSemitones: 6,
+  /** The take is searched from this long before the first beat. */
+  searchLeadS: 0.3,
+  /** Allowed constant lag (s) of the speaker behind the beat grid when aligning segments to syllables. */
+  minLagS: -0.3,
+  maxLagS: 0.8,
+  /** The summary mentions the lag when the median onset is later than this. */
+  reportLagMs: 200,
   /** Fewer voiced pitch frames than this gives no pitch for the syllable. */
   minPitchFrames: 3,
   /** Noise floor = this percentile of the count-in frame levels. */
@@ -68,6 +87,9 @@ export interface SyllableMeasure {
   /** Onset minus beat, ms (positive = late). */
   onsetMs: number | null;
   onsetSource: 'detector' | 'energy' | null;
+  /** Segment start and end, seconds from the start of the samples. */
+  startS: number | null;
+  endS: number | null;
 }
 
 export interface CueDiffs {
@@ -81,6 +103,14 @@ export interface TakeAnalysis {
   floorDb: number;
   syllables: SyllableMeasure[];
   diffs: CueDiffs;
+  /** Voiced stretches found in the take, before dropping any. */
+  segmentsFound: number;
+  /** Dropped as consonant bursts. */
+  segmentsDropped: number;
+  /** Real segments dropped because there were more than syllables. */
+  segmentsExtra: number;
+  /** Median onset minus beat over the heard syllables, ms; null if none. */
+  lagMs: number | null;
 }
 
 const db = (x: number) => (x > 1e-9 ? 20 * Math.log10(x) : -120);
@@ -146,93 +176,245 @@ export function estimateFloorDb(
 
 const mean = (v: readonly number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 
-/**
- * Measure one syllable inside its window.
- * @param onsetsS detector onsets in the same time base as the samples (seconds)
- */
-export function measureSyllable(
+/** A stretch of voice found in the take, in analysis frames (frame i starts at i*hop). */
+export interface Segment {
+  /** First and last frame, inclusive. */
+  lo: number;
+  hi: number;
+  startS: number;
+  endS: number;
+  peakDb: number;
+  meanDb: number;
+  /** Median f0 of the pitched frames, null if fewer than minPitchFrames. */
+  f0Hz: number | null;
+  pitchFrames: number;
+  lengthMs: number;
+}
+
+function movingMean(v: readonly number[], width: number): number[] {
+  const h = Math.floor(width / 2);
+  return v.map((_, i) => {
+    let s = 0;
+    let n = 0;
+    for (let k = Math.max(0, i - h); k <= Math.min(v.length - 1, i + h); k++) {
+      s += v[k]!;
+      n++;
+    }
+    return s / n;
+  });
+}
+
+/** Split [lo, hi] at the deepest valley that is >= valleyDb below the peaks on both sides, recursively. */
+function splitAtValleys(
+  sm: readonly number[],
+  lo: number,
+  hi: number,
+  valleyDb: number,
+): number[][] {
+  if (hi - lo < 2) return [[lo, hi]];
+  let minI = lo + 1;
+  for (let i = lo + 1; i < hi; i++) if (sm[i]! < sm[minI]!) minI = i;
+  let left = -Infinity;
+  for (let i = lo; i < minI; i++) left = Math.max(left, sm[i]!);
+  let right = -Infinity;
+  for (let i = minI + 1; i <= hi; i++) right = Math.max(right, sm[i]!);
+  if (sm[minI]! > Math.min(left, right) - valleyDb) return [[lo, hi]];
+  return [
+    ...splitAtValleys(sm, lo, minI - 1, valleyDb),
+    ...splitAtValleys(sm, minI + 1, hi, valleyDb),
+  ];
+}
+
+/** f0 (Hz) of the loudness frames [lo, hi] that YIN calls pitched. */
+function pitchOver(
   samples: Float32Array,
   sampleRate: number,
-  levels: readonly number[],
-  win: SyllableWindow,
-  floorDb: number,
-  onsetsS: readonly number[],
-  index: number,
-  stressed: boolean,
-  s: StressSettings = STRESS_SETTINGS,
-): SyllableMeasure {
-  const miss: SyllableMeasure = {
-    index,
-    stressed,
-    detected: false,
-    peakDb: null,
-    meanDb: null,
-    f0Hz: null,
-    pitchFrames: 0,
-    lengthMs: null,
-    onsetMs: null,
-    onsetSource: null,
-  };
-  const hopS = s.hopMs / 1000;
-  // Refine by the detected onset nearest the beat, if it falls in the window.
-  const near = onsetsS
-    .filter((t) => t >= win.startS && t < win.endS)
-    .sort((a, b) => Math.abs(a - win.beatS) - Math.abs(b - win.beatS))[0];
-  const from = near === undefined ? win.startS : Math.max(win.startS, near - s.onsetLeadMs / 1000);
-  const i0 = Math.max(0, Math.floor(from / hopS));
-  const i1 = Math.min(levels.length, Math.ceil(win.endS / hopS));
-  if (i1 <= i0) return miss;
-
-  let peakI = i0;
-  for (let i = i0; i < i1; i++) if (levels[i]! > levels[peakI]!) peakI = i;
-  const peak = levels[peakI]!;
-  const thr = Math.max(floorDb + s.voicedMarginDb, peak - s.voicedBelowPeakDb);
-  if (peak < floorDb + s.voicedMarginDb) return miss;
-
-  // Voiced run around the peak, bridging short gaps.
-  const bridge = Math.round(s.bridgeGapMs / s.hopMs);
-  let lo = peakI;
-  let gap = 0;
-  for (let i = peakI - 1; i >= i0 && gap <= bridge; i--) {
-    if (levels[i]! >= thr) {
-      lo = i;
-      gap = 0;
-    } else gap++;
-  }
-  let hi = peakI;
-  gap = 0;
-  for (let i = peakI + 1; i < i1 && gap <= bridge; i++) {
-    if (levels[i]! >= thr) {
-      hi = i;
-      gap = 0;
-    } else gap++;
-  }
-  const voiced: number[] = [];
-  for (let i = lo; i <= hi; i++) if (levels[i]! >= thr) voiced.push(i);
-
-  // Pitch over the voiced frames; each analysis frame is centred on the loudness frame.
+  frames: readonly number[],
+  s: StressSettings,
+): number[] {
   const need = pitchFrameLength(sampleRate, s.pitch);
   const centre = Math.round((s.frameMs / 2 / 1000) * sampleRate);
+  const hop = (s.hopMs / 1000) * sampleRate;
   const hz: number[] = [];
-  for (const i of voiced) {
-    const start = Math.round(i * hopS * sampleRate) + centre - Math.floor(need / 2);
+  for (const i of frames) {
+    const start = Math.round(i * hop) + centre - Math.floor(need / 2);
     if (start < 0 || start + need > samples.length) continue;
     const r = yinPitch(samples.subarray(start, start + need), sampleRate, s.pitch);
     if (r.hz !== null) hz.push(r.hz);
   }
+  return hz;
+}
 
-  const onsetT = near ?? lo * hopS;
+export interface SegmentSearch {
+  /** All voiced stretches found, before dropping bursts. */
+  found: number;
+  /** Candidates thrown away as consonant bursts (short, unpitched). */
+  bursts: number;
+  /** Real segments dropped because there were more than the line has syllables. */
+  extras: number;
+  segments: Segment[];
+}
+
+/**
+ * Find the voiced segments in [fromS, end of samples): smoothed level >= floor + voicedMarginDb,
+ * runs split at level valleys, runs shorter than minSegmentMs ignored, consonant bursts (short and
+ * unpitched) dropped, then the weakest dropped if more than `max` remain.
+ */
+export function findSegments(
+  samples: Float32Array,
+  sampleRate: number,
+  levels: readonly number[],
+  floorDb: number,
+  fromS: number,
+  max: number,
+  s: StressSettings = STRESS_SETTINGS,
+): SegmentSearch {
+  const hopS = s.hopMs / 1000;
+  const sm = movingMean(levels, Math.max(1, Math.round(s.smoothMs / s.hopMs)));
+  const thr = floorDb + s.voicedMarginDb;
+  const minFrames = Math.ceil(s.minSegmentMs / s.hopMs);
+  const first = Math.max(0, Math.floor(fromS / hopS));
+  const runs: number[][] = [];
+  let i = first;
+  while (i < sm.length) {
+    if (sm[i]! < thr) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < sm.length && sm[j + 1]! >= thr) j++;
+    runs.push(...splitAtValleys(sm, i, j, s.valleyDb));
+    i = j + 1;
+  }
+  const cands = runs.filter((r) => r[1]! - r[0]! + 1 >= minFrames);
+  const raw = cands.map(([lo, hi]) => {
+    let peak = -Infinity;
+    for (let k = lo!; k <= hi!; k++) peak = Math.max(peak, levels[k]!);
+    // Loudness measures use the frames within voicedBelowPeakDb of the segment's own peak.
+    const frames: number[] = [];
+    for (let k = lo!; k <= hi!; k++) if (levels[k]! >= peak - s.voicedBelowPeakDb) frames.push(k);
+    // Pitch only on the core: the quiet ramp-in/out of a syllable is mostly glide or noise.
+    const core: number[] = [];
+    for (let k = lo!; k <= hi!; k++) if (levels[k]! >= peak - s.pitchBelowPeakDb) core.push(k);
+    return { lo: lo!, hi: hi!, peak, frames, hz: pitchOver(samples, sampleRate, core, s) };
+  });
+  // Octave guard: YIN sometimes locks on a harmonic. Fold per-frame estimates that are more than
+  // octaveFoldRatio away from the take's median f0 back by octaves, then drop frames more than
+  // pitchOutlierSemitones from their own segment's median.
+  const takeF0 = median(raw.flatMap((g) => g.hz));
+  const fold = (f: number) => {
+    if (takeF0 === null) return f;
+    while (f > takeF0 * s.octaveFoldRatio) f /= 2;
+    while (f < takeF0 / s.octaveFoldRatio) f *= 2;
+    return f;
+  };
+  const segs: Segment[] = raw.map((g) => {
+    const folded = g.hz.map(fold);
+    const m = median(folded);
+    const hz =
+      m === null
+        ? folded
+        : folded.filter((f) => Math.abs(12 * Math.log2(f / m)) <= s.pitchOutlierSemitones);
+    return {
+      lo: g.lo,
+      hi: g.hi,
+      startS: g.lo * hopS,
+      endS: (g.hi + 1) * hopS,
+      peakDb: g.peak,
+      meanDb: mean(g.frames.map((k) => levels[k]!)),
+      f0Hz: hz.length >= s.minPitchFrames ? median(hz) : null,
+      pitchFrames: hz.length,
+      lengthMs: (g.hi - g.lo + 1) * s.hopMs,
+    };
+  });
+  const real = segs.filter((g) => !(g.lengthMs < s.burstMs && g.pitchFrames < s.minPitchFrames));
+  const bursts = segs.length - real.length;
+  // Too many: drop the weakest. Unpitched before pitched, then shortest, then quietest.
+  const strength = (g: Segment) =>
+    (g.pitchFrames >= s.minPitchFrames ? 1e6 : 0) + g.lengthMs + g.peakDb * 0.001;
+  const keep = [...real].sort((a, b) => strength(b) - strength(a)).slice(0, max);
+  keep.sort((a, b) => a.lo - b.lo);
+  return {
+    found: segs.length,
+    bursts,
+    extras: real.length - keep.length,
+    segments: keep,
+  };
+}
+
+/**
+ * Order-preserving assignment of segment starts to beats: every segment gets a distinct syllable,
+ * in order, minimising the total |start - beat - lag| for one constant lag (searched over
+ * [minLagS, maxLagS]). Returns, per syllable, the segment index or null (not heard).
+ */
+export function alignSegments(
+  starts: readonly number[],
+  beats: readonly number[],
+  s: Pick<StressSettings, 'minLagS' | 'maxLagS'> = STRESS_SETTINGS,
+): (number | null)[] {
+  const n = beats.length;
+  const m = starts.length;
+  const out: (number | null)[] = Array.from({ length: n }, () => null);
+  if (m === 0 || m > n) return out;
+  let best = Infinity;
+  for (let lag = s.minLagS; lag <= s.maxLagS + 1e-9; lag += 0.01) {
+    // dp[j][i]: min cost placing the first j segments within the first i syllables.
+    const dp: number[][] = Array.from({ length: m + 1 }, () => Array<number>(n + 1).fill(Infinity));
+    for (let i = 0; i <= n; i++) dp[0]![i] = 0;
+    for (let j = 1; j <= m; j++)
+      for (let i = j; i <= n; i++)
+        dp[j]![i] = Math.min(
+          dp[j]![i - 1]!,
+          dp[j - 1]![i - 1]! + Math.abs(starts[j - 1]! - beats[i - 1]! - lag),
+        );
+    if (dp[m]![n]! < best - 1e-9) {
+      best = dp[m]![n]!;
+      let j = m;
+      let i = n;
+      const pick: (number | null)[] = Array.from({ length: n }, () => null);
+      while (j > 0) {
+        if (dp[j]![i]! === dp[j]![i - 1]!) i--;
+        else {
+          pick[i - 1] = j - 1;
+          j--;
+          i--;
+        }
+      }
+      out.splice(0, n, ...pick);
+    }
+  }
+  return out;
+}
+
+const missed = (index: number, stressed: boolean): SyllableMeasure => ({
+  index,
+  stressed,
+  detected: false,
+  peakDb: null,
+  meanDb: null,
+  f0Hz: null,
+  pitchFrames: 0,
+  lengthMs: null,
+  onsetMs: null,
+  onsetSource: null,
+  startS: null,
+  endS: null,
+});
+
+function measureOf(g: Segment, beatS: number, index: number, stressed: boolean): SyllableMeasure {
   return {
     index,
     stressed,
     detected: true,
-    peakDb: peak,
-    meanDb: mean(voiced.map((i) => levels[i]!)),
-    f0Hz: hz.length >= s.minPitchFrames ? median(hz) : null,
-    pitchFrames: hz.length,
-    lengthMs: (hi - lo + 1) * s.hopMs,
-    onsetMs: (onsetT - win.beatS) * 1000,
-    onsetSource: near === undefined ? 'energy' : 'detector',
+    peakDb: g.peakDb,
+    meanDb: g.meanDb,
+    f0Hz: g.f0Hz,
+    pitchFrames: g.pitchFrames,
+    lengthMs: g.lengthMs,
+    onsetMs: (g.startS - beatS) * 1000,
+    onsetSource: 'energy',
+    startS: g.startS,
+    endS: g.endS,
   };
 }
 
@@ -264,9 +446,9 @@ export function cueDiffs(syllables: readonly SyllableMeasure[]): CueDiffs {
 export function analyseTake(args: {
   samples: Float32Array;
   sampleRate: number;
+  /** One per syllable; only the beat times are used. */
   windows: readonly SyllableWindow[];
   stressed: readonly boolean[];
-  onsetsS: readonly number[];
   /** Silent count-in span used for the noise floor. */
   silenceFromS: number;
   silenceToS: number;
@@ -283,20 +465,35 @@ export function analyseTake(args: {
     args.storedFloorDb,
     s.floorPercentile,
   );
-  const syllables = args.windows.map((w, i) =>
-    measureSyllable(
-      args.samples,
-      args.sampleRate,
-      levels,
-      w,
-      floorDb,
-      args.onsetsS,
-      i,
-      args.stressed[i] ?? false,
-      s,
-    ),
+  const beats = args.windows.map((w) => w.beatS);
+  const found = findSegments(
+    args.samples,
+    args.sampleRate,
+    levels,
+    floorDb,
+    (beats[0] ?? 0) - s.searchLeadS,
+    beats.length,
+    s,
   );
-  return { floorDb, syllables, diffs: cueDiffs(syllables) };
+  const pick = alignSegments(
+    found.segments.map((g) => g.startS),
+    beats,
+    s,
+  );
+  const syllables = beats.map((b, i) => {
+    const g = pick[i] === null || pick[i] === undefined ? undefined : found.segments[pick[i]];
+    return g ? measureOf(g, b, i, args.stressed[i] ?? false) : missed(i, args.stressed[i] ?? false);
+  });
+  const lag = median(syllables.filter((x) => x.onsetMs !== null).map((x) => x.onsetMs!));
+  return {
+    floorDb,
+    syllables,
+    diffs: cueDiffs(syllables),
+    segmentsFound: found.found,
+    segmentsDropped: found.bursts,
+    segmentsExtra: found.extras,
+    lagMs: lag,
+  };
 }
 
 export interface CueJudgement {

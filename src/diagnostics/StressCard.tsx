@@ -94,7 +94,6 @@ export function StressCard() {
         sampleRate: decoded.sampleRate,
         windows: syllableWindows(rel(firstBeat), BEAT_S, SYLLABLES.length),
         stressed: STRESSED,
-        onsetsS: onsets.map(rel),
         silenceFromS: 0.1,
         silenceToS: rel(firstBeat) - 0.15,
         storedFloorDb: storedFloorDb(),
@@ -164,7 +163,12 @@ export function StressCard() {
           setShown({ analysis: { feeling: feeling.analysis, flat: flat.analysis }, judgements });
           const heard = feeling.analysis.syllables.filter((s) => s.detected).length;
           const clear = judgements.filter((j) => j.verdict === 'clear');
-          const sentences = judgementSummary(judgements);
+          const lagMs = feeling.analysis.lagMs;
+          const lagNote =
+            lagMs !== null && lagMs > STRESS_SETTINGS.reportLagMs
+              ? `You spoke about ${(lagMs / 1000).toFixed(1)} s after each flash; that's fine for this check. `
+              : '';
+          const sentences = lagNote + judgementSummary(judgements);
           const take = (t: typeof feeling) => ({
             floorDb: t.analysis.floorDb,
             sampleRate: t.sampleRate,
@@ -172,6 +176,10 @@ export function StressCard() {
             onsetsS: t.onsetsS,
             syllables: t.analysis.syllables,
             diffs: t.analysis.diffs,
+            segmentsFound: t.analysis.segmentsFound,
+            segmentsDropped: t.analysis.segmentsDropped,
+            segmentsExtra: t.analysis.segmentsExtra,
+            lagMs: t.analysis.lagMs,
           });
           reportStore.update('stress-check', {
             status: heard >= 4 && clear.length > 0 ? 'pass' : 'warn',
