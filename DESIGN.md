@@ -258,6 +258,11 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - Customisation means swapping cut-out pieces.
 - **Sets:** a predefined catalogue of "low-quality" cardboard Shakespearean scenes made of layered flats (backdrop, middle props, wings). The layers move at different speeds when the camera snaps.
 - Each scene names a default set and default figures; the lobby can override them later.
+- **Authored art, not AI-generated.** AI images are fine for previz and placeholders; everything that ships is drawn by people.
+- **Art editor (backlog):** draw sets and puppets in the game, on phone or computer, with MS Paint-style tools (brushes, fill, shapes, eraser).
+  - **Set pieces:** draw each flat, then place it in the scene as 2D cardboard scenery on a layer (backdrop, middle, wings).
+  - **Puppets:** draw each body part of the shared skeleton on its own canvas. Start from a square or rectangle base; an alpha mask cuts out complex shapes. Pivot points come from the skeleton, so every pose still works.
+  - Drawings save as small images plus metadata, so they can travel with a scene link or file, and later fill the lobby's customisation and a gallery.
 - **Phone layout (portrait):** the stage, a tall proscenium, takes the top of the screen. The word pops up big in the middle, the speak button (bottom-left) and puppet touch zone (bottom-right) sit under the thumbs, and a small projection meter shows loudness. Portrait matches the TikTok-subtitle look and vertical video. Handle safe areas (notches, browser bars, Android gesture bar).
 
 ## 16. Tech stack and architecture rules
