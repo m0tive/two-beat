@@ -54,6 +54,7 @@ export interface TakeLogParts {
   chartId: string;
   lineIndex: number;
   timing: TimingOptions;
+  timingSource?: 'beat-grid' | 'reference';
   line: ChartLine;
   t0: number;
   calibration: Calibration;

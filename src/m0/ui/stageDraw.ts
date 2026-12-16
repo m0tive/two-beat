@@ -1,5 +1,6 @@
 // Canvas drawing for the rehearsal stage and the results timeline. Pure draw functions: they take
 // a snapshot and a 2D context already scaled to CSS pixels; no React, no state.
+import { stressPulsePhase } from '../chart.ts';
 import type { PacerView } from '../pacer.ts';
 import type { ChartLine, Grade } from '../types.ts';
 import { GRADE_COLOR, GRADE_FILL, withAlpha } from './gradeColors.ts';
@@ -47,6 +48,8 @@ export interface StageSnapshot {
   /** Two lines of instruction shown when idle. */
   hint: [string, string];
   bpm: number;
+  /** Reference timing: line times the pulse flares on (stressed syllables); null = beat grid. */
+  pulseTimes?: number[] | null;
   mode: PromptMode;
   ghost: boolean;
   levelDb: number;
@@ -139,6 +142,9 @@ function drawStageBody(g: CanvasRenderingContext2D, w: number, h: number, s: Sta
     const v = patient.view;
     const live = v.started && !v.waiting && v.beatPhase !== null;
     drawPulse(g, cx, 48, live ? (v.beatPhase as number) : 0, live, true);
+  } else if (manic && s.pulseTimes && lineT >= 0) {
+    const ph = stressPulsePhase(s.pulseTimes, lineT);
+    drawPulse(g, cx, 48, ph ?? 1, ph !== null, running);
   } else {
     drawPulse(g, cx, 48, beat?.phase ?? 0, beat !== null && beat.beat >= 0, running);
   }

@@ -1,0 +1,4246 @@
+{
+ "kind": "two-beat-reference-reading",
+ "schemaVersion": 1,
+ "title": "Shakespeare, Sonnet 18 ('Shall I compare thee to a summer's day?')",
+ "source": "LibriVox, Shakespeare's Sonnets (version 4), section 02 'Sonnets 11-20' (https://librivox.org/2101)",
+ "reader": "Elizabeth Klett",
+ "licence": "Public domain (LibriVox recordings are released into the public domain)",
+ "credit": "Sonnet 18, from Shakespeare's Sonnets (version 4), read by Elizabeth Klett for LibriVox (public domain)",
+ "alignment": "Montreal Forced Aligner 3.x (MIT), english_us_arpa acoustic model and dictionary v3.0.0 (CC BY 4.0, Montreal Corpus Tools); syllables and metrical stress derived by scripts/reference",
+ "audioFile": "sonnet-18-klett.mp3",
+ "sampleRate": 44100,
+ "durationS": 52.45,
+ "offsetS": 0.3,
+ "lines": [
+  {
+   "text": "Shall I compare thee to a summer's day?",
+   "start": 0.3,
+   "end": 2.83,
+   "words": [
+    {
+     "text": "Shall",
+     "start": 0.3,
+     "end": 0.54,
+     "syllables": [
+      {
+       "text": "sh.ae.l",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 0.3,
+         "end": 0.42
+        },
+        {
+         "p": "AE1",
+         "start": 0.42,
+         "end": 0.48
+        },
+        {
+         "p": "L",
+         "start": 0.48,
+         "end": 0.54
+        }
+       ],
+       "start": 0.3,
+       "end": 0.54,
+       "nucleusStart": 0.42,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "I",
+     "start": 0.54,
+     "end": 0.7,
+     "syllables": [
+      {
+       "text": "ay",
+       "phones": [
+        {
+         "p": "AY1",
+         "start": 0.54,
+         "end": 0.7
+        }
+       ],
+       "start": 0.54,
+       "end": 0.7,
+       "nucleusStart": 0.54,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "compare",
+     "start": 0.7,
+     "end": 1.27,
+     "syllables": [
+      {
+       "text": "k.ah.m",
+       "phones": [
+        {
+         "p": "K",
+         "start": 0.7,
+         "end": 0.78
+        },
+        {
+         "p": "AH0",
+         "start": 0.78,
+         "end": 0.82
+        },
+        {
+         "p": "M",
+         "start": 0.82,
+         "end": 0.89
+        }
+       ],
+       "start": 0.7,
+       "end": 0.89,
+       "nucleusStart": 0.78,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "p.eh.r",
+       "phones": [
+        {
+         "p": "P",
+         "start": 0.89,
+         "end": 1.02
+        },
+        {
+         "p": "EH1",
+         "start": 1.02,
+         "end": 1.19
+        },
+        {
+         "p": "R",
+         "start": 1.19,
+         "end": 1.27
+        }
+       ],
+       "start": 0.89,
+       "end": 1.27,
+       "nucleusStart": 1.02,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "thee",
+     "start": 1.27,
+     "end": 1.51,
+     "syllables": [
+      {
+       "text": "dh.iy",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 1.27,
+         "end": 1.35
+        },
+        {
+         "p": "IY1",
+         "start": 1.35,
+         "end": 1.51
+        }
+       ],
+       "start": 1.27,
+       "end": 1.51,
+       "nucleusStart": 1.35,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "to",
+     "start": 1.51,
+     "end": 1.69,
+     "syllables": [
+      {
+       "text": "t.uw",
+       "phones": [
+        {
+         "p": "T",
+         "start": 1.51,
+         "end": 1.63
+        },
+        {
+         "p": "UW1",
+         "start": 1.63,
+         "end": 1.69
+        }
+       ],
+       "start": 1.51,
+       "end": 1.69,
+       "nucleusStart": 1.63,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "a",
+     "start": 1.69,
+     "end": 1.74,
+     "syllables": [
+      {
+       "text": "ah",
+       "phones": [
+        {
+         "p": "AH0",
+         "start": 1.69,
+         "end": 1.74
+        }
+       ],
+       "start": 1.69,
+       "end": 1.74,
+       "nucleusStart": 1.69,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "summer's",
+     "start": 1.74,
+     "end": 2.34,
+     "syllables": [
+      {
+       "text": "s.ah",
+       "phones": [
+        {
+         "p": "S",
+         "start": 1.74,
+         "end": 1.9
+        },
+        {
+         "p": "AH1",
+         "start": 1.9,
+         "end": 1.99
+        }
+       ],
+       "start": 1.74,
+       "end": 1.99,
+       "nucleusStart": 1.9,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "m.er.z",
+       "phones": [
+        {
+         "p": "M",
+         "start": 1.99,
+         "end": 2.07
+        },
+        {
+         "p": "ER0",
+         "start": 2.07,
+         "end": 2.25
+        },
+        {
+         "p": "Z",
+         "start": 2.25,
+         "end": 2.34
+        }
+       ],
+       "start": 1.99,
+       "end": 2.34,
+       "nucleusStart": 2.07,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "day?",
+     "start": 2.34,
+     "end": 2.83,
+     "syllables": [
+      {
+       "text": "d.ey",
+       "phones": [
+        {
+         "p": "D",
+         "start": 2.34,
+         "end": 2.41
+        },
+        {
+         "p": "EY1",
+         "start": 2.41,
+         "end": 2.83
+        }
+       ],
+       "start": 2.34,
+       "end": 2.83,
+       "nucleusStart": 2.41,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "Thou art more lovely and more temperate:",
+   "start": 3.51,
+   "end": 6.07,
+   "words": [
+    {
+     "text": "Thou",
+     "start": 3.51,
+     "end": 3.73,
+     "syllables": [
+      {
+       "text": "dh.aw",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 3.51,
+         "end": 3.56
+        },
+        {
+         "p": "AW1",
+         "start": 3.56,
+         "end": 3.73
+        }
+       ],
+       "start": 3.51,
+       "end": 3.73,
+       "nucleusStart": 3.56,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "art",
+     "start": 3.73,
+     "end": 3.99,
+     "syllables": [
+      {
+       "text": "aa.r.t",
+       "phones": [
+        {
+         "p": "AA1",
+         "start": 3.73,
+         "end": 3.82
+        },
+        {
+         "p": "R",
+         "start": 3.82,
+         "end": 3.89
+        },
+        {
+         "p": "T",
+         "start": 3.89,
+         "end": 3.99
+        }
+       ],
+       "start": 3.73,
+       "end": 3.99,
+       "nucleusStart": 3.73,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "more",
+     "start": 3.99,
+     "end": 4.34,
+     "syllables": [
+      {
+       "text": "m.ao.r",
+       "phones": [
+        {
+         "p": "M",
+         "start": 3.99,
+         "end": 4.11
+        },
+        {
+         "p": "AO1",
+         "start": 4.11,
+         "end": 4.28
+        },
+        {
+         "p": "R",
+         "start": 4.28,
+         "end": 4.34
+        }
+       ],
+       "start": 3.99,
+       "end": 4.34,
+       "nucleusStart": 4.11,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "lovely",
+     "start": 4.34,
+     "end": 4.85,
+     "syllables": [
+      {
+       "text": "l.ah.v",
+       "phones": [
+        {
+         "p": "L",
+         "start": 4.34,
+         "end": 4.43
+        },
+        {
+         "p": "AH1",
+         "start": 4.43,
+         "end": 4.51
+        },
+        {
+         "p": "V",
+         "start": 4.51,
+         "end": 4.62
+        }
+       ],
+       "start": 4.34,
+       "end": 4.62,
+       "nucleusStart": 4.43,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "l.iy",
+       "phones": [
+        {
+         "p": "L",
+         "start": 4.62,
+         "end": 4.7
+        },
+        {
+         "p": "IY0",
+         "start": 4.7,
+         "end": 4.85
+        }
+       ],
+       "start": 4.62,
+       "end": 4.85,
+       "nucleusStart": 4.7,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "and",
+     "start": 4.85,
+     "end": 5.07,
+     "syllables": [
+      {
+       "text": "ae.n.d",
+       "phones": [
+        {
+         "p": "AE1",
+         "start": 4.85,
+         "end": 4.95
+        },
+        {
+         "p": "N",
+         "start": 4.95,
+         "end": 5
+        },
+        {
+         "p": "D",
+         "start": 5,
+         "end": 5.07
+        }
+       ],
+       "start": 4.85,
+       "end": 5.07,
+       "nucleusStart": 4.85,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "more",
+     "start": 5.07,
+     "end": 5.43,
+     "syllables": [
+      {
+       "text": "m.ao.r",
+       "phones": [
+        {
+         "p": "M",
+         "start": 5.07,
+         "end": 5.21
+        },
+        {
+         "p": "AO1",
+         "start": 5.21,
+         "end": 5.37
+        },
+        {
+         "p": "R",
+         "start": 5.37,
+         "end": 5.43
+        }
+       ],
+       "start": 5.07,
+       "end": 5.43,
+       "nucleusStart": 5.21,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "temperate:",
+     "start": 5.43,
+     "end": 6.07,
+     "syllables": [
+      {
+       "text": "t.eh.m",
+       "phones": [
+        {
+         "p": "T",
+         "start": 5.43,
+         "end": 5.57
+        },
+        {
+         "p": "EH1",
+         "start": 5.57,
+         "end": 5.62
+        },
+        {
+         "p": "M",
+         "start": 5.62,
+         "end": 5.71
+        }
+       ],
+       "start": 5.43,
+       "end": 5.71,
+       "nucleusStart": 5.57,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "p.er",
+       "phones": [
+        {
+         "p": "P",
+         "start": 5.71,
+         "end": 5.79
+        },
+        {
+         "p": "ER0",
+         "start": 5.79,
+         "end": 5.84
+        }
+       ],
+       "start": 5.71,
+       "end": 5.84,
+       "nucleusStart": 5.79,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "ah.t",
+       "phones": [
+        {
+         "p": "AH0",
+         "start": 5.84,
+         "end": 5.92
+        },
+        {
+         "p": "T",
+         "start": 5.92,
+         "end": 6.07
+        }
+       ],
+       "start": 5.84,
+       "end": 6.07,
+       "nucleusStart": 5.84,
+       "lexicalStress": 0,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": [
+    9
+   ]
+  },
+  {
+   "text": "Rough winds do shake the darling buds of May,",
+   "start": 6.77,
+   "end": 9.89,
+   "words": [
+    {
+     "text": "Rough",
+     "start": 6.77,
+     "end": 7.07,
+     "syllables": [
+      {
+       "text": "r.ah.f",
+       "phones": [
+        {
+         "p": "R",
+         "start": 6.77,
+         "end": 6.87
+        },
+        {
+         "p": "AH1",
+         "start": 6.87,
+         "end": 6.95
+        },
+        {
+         "p": "F",
+         "start": 6.95,
+         "end": 7.07
+        }
+       ],
+       "start": 6.77,
+       "end": 7.07,
+       "nucleusStart": 6.87,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "winds",
+     "start": 7.07,
+     "end": 7.57,
+     "syllables": [
+      {
+       "text": "w.ih.n.d.z",
+       "phones": [
+        {
+         "p": "W",
+         "start": 7.07,
+         "end": 7.17
+        },
+        {
+         "p": "IH1",
+         "start": 7.17,
+         "end": 7.3
+        },
+        {
+         "p": "N",
+         "start": 7.3,
+         "end": 7.45
+        },
+        {
+         "p": "D",
+         "start": 7.45,
+         "end": 7.52
+        },
+        {
+         "p": "Z",
+         "start": 7.52,
+         "end": 7.57
+        }
+       ],
+       "start": 7.07,
+       "end": 7.57,
+       "nucleusStart": 7.17,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "do",
+     "start": 7.57,
+     "end": 7.7,
+     "syllables": [
+      {
+       "text": "d.uw",
+       "phones": [
+        {
+         "p": "D",
+         "start": 7.57,
+         "end": 7.63
+        },
+        {
+         "p": "UW1",
+         "start": 7.63,
+         "end": 7.7
+        }
+       ],
+       "start": 7.57,
+       "end": 7.7,
+       "nucleusStart": 7.63,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "shake",
+     "start": 7.7,
+     "end": 8.23,
+     "syllables": [
+      {
+       "text": "sh.ey.k",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 7.7,
+         "end": 7.91
+        },
+        {
+         "p": "EY1",
+         "start": 7.91,
+         "end": 8.1
+        },
+        {
+         "p": "K",
+         "start": 8.1,
+         "end": 8.23
+        }
+       ],
+       "start": 7.7,
+       "end": 8.23,
+       "nucleusStart": 7.91,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "the",
+     "start": 8.23,
+     "end": 8.32,
+     "syllables": [
+      {
+       "text": "dh.ah",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 8.23,
+         "end": 8.28
+        },
+        {
+         "p": "AH0",
+         "start": 8.28,
+         "end": 8.32
+        }
+       ],
+       "start": 8.23,
+       "end": 8.32,
+       "nucleusStart": 8.28,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "darling",
+     "start": 8.32,
+     "end": 8.91,
+     "syllables": [
+      {
+       "text": "d.aa.r",
+       "phones": [
+        {
+         "p": "D",
+         "start": 8.32,
+         "end": 8.41
+        },
+        {
+         "p": "AA1",
+         "start": 8.41,
+         "end": 8.57
+        },
+        {
+         "p": "R",
+         "start": 8.57,
+         "end": 8.64
+        }
+       ],
+       "start": 8.32,
+       "end": 8.64,
+       "nucleusStart": 8.41,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "l.ih.ng",
+       "phones": [
+        {
+         "p": "L",
+         "start": 8.64,
+         "end": 8.7
+        },
+        {
+         "p": "IH0",
+         "start": 8.7,
+         "end": 8.76
+        },
+        {
+         "p": "NG",
+         "start": 8.76,
+         "end": 8.91
+        }
+       ],
+       "start": 8.64,
+       "end": 8.91,
+       "nucleusStart": 8.7,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "buds",
+     "start": 8.91,
+     "end": 9.31,
+     "syllables": [
+      {
+       "text": "b.ah.d.z",
+       "phones": [
+        {
+         "p": "B",
+         "start": 8.91,
+         "end": 8.96
+        },
+        {
+         "p": "AH1",
+         "start": 8.96,
+         "end": 9.13
+        },
+        {
+         "p": "D",
+         "start": 9.13,
+         "end": 9.24
+        },
+        {
+         "p": "Z",
+         "start": 9.24,
+         "end": 9.31
+        }
+       ],
+       "start": 8.91,
+       "end": 9.31,
+       "nucleusStart": 8.96,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "of",
+     "start": 9.31,
+     "end": 9.43,
+     "syllables": [
+      {
+       "text": "ah.v",
+       "phones": [
+        {
+         "p": "AH0",
+         "start": 9.31,
+         "end": 9.36
+        },
+        {
+         "p": "V",
+         "start": 9.36,
+         "end": 9.43
+        }
+       ],
+       "start": 9.31,
+       "end": 9.43,
+       "nucleusStart": 9.31,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "May,",
+     "start": 9.43,
+     "end": 9.89,
+     "syllables": [
+      {
+       "text": "m.ey",
+       "phones": [
+        {
+         "p": "M",
+         "start": 9.43,
+         "end": 9.52
+        },
+        {
+         "p": "EY1",
+         "start": 9.52,
+         "end": 9.89
+        }
+       ],
+       "start": 9.43,
+       "end": 9.89,
+       "nucleusStart": 9.52,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "And summer's lease hath all too short a date;",
+   "start": 10.39,
+   "end": 12.96,
+   "words": [
+    {
+     "text": "And",
+     "start": 10.39,
+     "end": 10.54,
+     "syllables": [
+      {
+       "text": "ae.n.d",
+       "phones": [
+        {
+         "p": "AE1",
+         "start": 10.39,
+         "end": 10.45
+        },
+        {
+         "p": "N",
+         "start": 10.45,
+         "end": 10.49
+        },
+        {
+         "p": "D",
+         "start": 10.49,
+         "end": 10.54
+        }
+       ],
+       "start": 10.39,
+       "end": 10.54,
+       "nucleusStart": 10.39,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "summer's",
+     "start": 10.54,
+     "end": 10.96,
+     "syllables": [
+      {
+       "text": "s.ah",
+       "phones": [
+        {
+         "p": "S",
+         "start": 10.54,
+         "end": 10.63
+        },
+        {
+         "p": "AH1",
+         "start": 10.63,
+         "end": 10.7
+        }
+       ],
+       "start": 10.54,
+       "end": 10.7,
+       "nucleusStart": 10.63,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "m.er.z",
+       "phones": [
+        {
+         "p": "M",
+         "start": 10.7,
+         "end": 10.78
+        },
+        {
+         "p": "ER0",
+         "start": 10.78,
+         "end": 10.87
+        },
+        {
+         "p": "Z",
+         "start": 10.87,
+         "end": 10.96
+        }
+       ],
+       "start": 10.7,
+       "end": 10.96,
+       "nucleusStart": 10.78,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "lease",
+     "start": 10.96,
+     "end": 11.31,
+     "syllables": [
+      {
+       "text": "l.iy.s",
+       "phones": [
+        {
+         "p": "L",
+         "start": 10.96,
+         "end": 11.05
+        },
+        {
+         "p": "IY1",
+         "start": 11.05,
+         "end": 11.2
+        },
+        {
+         "p": "S",
+         "start": 11.2,
+         "end": 11.31
+        }
+       ],
+       "start": 10.96,
+       "end": 11.31,
+       "nucleusStart": 11.05,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "hath",
+     "start": 11.31,
+     "end": 11.51,
+     "syllables": [
+      {
+       "text": "hh.ae.th",
+       "phones": [
+        {
+         "p": "HH",
+         "start": 11.31,
+         "end": 11.38
+        },
+        {
+         "p": "AE1",
+         "start": 11.38,
+         "end": 11.45
+        },
+        {
+         "p": "TH",
+         "start": 11.45,
+         "end": 11.51
+        }
+       ],
+       "start": 11.31,
+       "end": 11.51,
+       "nucleusStart": 11.38,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "all",
+     "start": 11.51,
+     "end": 11.77,
+     "syllables": [
+      {
+       "text": "aa.l",
+       "phones": [
+        {
+         "p": "AA1",
+         "start": 11.51,
+         "end": 11.71
+        },
+        {
+         "p": "L",
+         "start": 11.71,
+         "end": 11.77
+        }
+       ],
+       "start": 11.51,
+       "end": 11.77,
+       "nucleusStart": 11.51,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "too",
+     "start": 11.77,
+     "end": 11.99,
+     "syllables": [
+      {
+       "text": "t.uw",
+       "phones": [
+        {
+         "p": "T",
+         "start": 11.77,
+         "end": 11.9
+        },
+        {
+         "p": "UW1",
+         "start": 11.9,
+         "end": 11.99
+        }
+       ],
+       "start": 11.77,
+       "end": 11.99,
+       "nucleusStart": 11.9,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "short",
+     "start": 11.99,
+     "end": 12.47,
+     "syllables": [
+      {
+       "text": "sh.ao.r.t",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 11.99,
+         "end": 12.19
+        },
+        {
+         "p": "AO1",
+         "start": 12.19,
+         "end": 12.34
+        },
+        {
+         "p": "R",
+         "start": 12.34,
+         "end": 12.39
+        },
+        {
+         "p": "T",
+         "start": 12.39,
+         "end": 12.47
+        }
+       ],
+       "start": 11.99,
+       "end": 12.47,
+       "nucleusStart": 12.19,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "a",
+     "start": 12.47,
+     "end": 12.52,
+     "syllables": [
+      {
+       "text": "ah",
+       "phones": [
+        {
+         "p": "AH0",
+         "start": 12.47,
+         "end": 12.52
+        }
+       ],
+       "start": 12.47,
+       "end": 12.52,
+       "nucleusStart": 12.47,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "date;",
+     "start": 12.52,
+     "end": 12.96,
+     "syllables": [
+      {
+       "text": "d.ey.t",
+       "phones": [
+        {
+         "p": "D",
+         "start": 12.52,
+         "end": 12.61
+        },
+        {
+         "p": "EY1",
+         "start": 12.61,
+         "end": 12.81
+        },
+        {
+         "p": "T",
+         "start": 12.81,
+         "end": 12.96
+        }
+       ],
+       "start": 12.52,
+       "end": 12.96,
+       "nucleusStart": 12.61,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "Sometime too hot the eye of heaven shines,",
+   "start": 13.72,
+   "end": 16.68,
+   "words": [
+    {
+     "text": "Sometime",
+     "start": 13.72,
+     "end": 14.45,
+     "syllables": [
+      {
+       "text": "s.ah.m",
+       "phones": [
+        {
+         "p": "S",
+         "start": 13.72,
+         "end": 13.85
+        },
+        {
+         "p": "AH1",
+         "start": 13.85,
+         "end": 13.95
+        },
+        {
+         "p": "M",
+         "start": 13.95,
+         "end": 14.08
+        }
+       ],
+       "start": 13.72,
+       "end": 14.08,
+       "nucleusStart": 13.85,
+       "lexicalStress": 1,
+       "metricalStress": false
+      },
+      {
+       "text": "t.ay.m",
+       "phones": [
+        {
+         "p": "T",
+         "start": 14.08,
+         "end": 14.15
+        },
+        {
+         "p": "AY2",
+         "start": 14.15,
+         "end": 14.36
+        },
+        {
+         "p": "M",
+         "start": 14.36,
+         "end": 14.45
+        }
+       ],
+       "start": 14.08,
+       "end": 14.45,
+       "nucleusStart": 14.15,
+       "lexicalStress": 2,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "too",
+     "start": 14.45,
+     "end": 14.79,
+     "syllables": [
+      {
+       "text": "t.uw",
+       "phones": [
+        {
+         "p": "T",
+         "start": 14.45,
+         "end": 14.59
+        },
+        {
+         "p": "UW1",
+         "start": 14.59,
+         "end": 14.79
+        }
+       ],
+       "start": 14.45,
+       "end": 14.79,
+       "nucleusStart": 14.59,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "hot",
+     "start": 14.79,
+     "end": 15.25,
+     "syllables": [
+      {
+       "text": "hh.aa.t",
+       "phones": [
+        {
+         "p": "HH",
+         "start": 14.79,
+         "end": 14.92
+        },
+        {
+         "p": "AA1",
+         "start": 14.92,
+         "end": 15.07
+        },
+        {
+         "p": "T",
+         "start": 15.07,
+         "end": 15.25
+        }
+       ],
+       "start": 14.79,
+       "end": 15.25,
+       "nucleusStart": 14.92,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "the",
+     "start": 15.28,
+     "end": 15.41,
+     "syllables": [
+      {
+       "text": "dh.iy",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 15.28,
+         "end": 15.31
+        },
+        {
+         "p": "IY0",
+         "start": 15.31,
+         "end": 15.41
+        }
+       ],
+       "start": 15.28,
+       "end": 15.41,
+       "nucleusStart": 15.31,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "eye",
+     "start": 15.41,
+     "end": 15.6,
+     "syllables": [
+      {
+       "text": "ay",
+       "phones": [
+        {
+         "p": "AY1",
+         "start": 15.41,
+         "end": 15.6
+        }
+       ],
+       "start": 15.41,
+       "end": 15.6,
+       "nucleusStart": 15.41,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "of",
+     "start": 15.6,
+     "end": 15.75,
+     "syllables": [
+      {
+       "text": "ah.v",
+       "phones": [
+        {
+         "p": "AH0",
+         "start": 15.6,
+         "end": 15.71
+        },
+        {
+         "p": "V",
+         "start": 15.71,
+         "end": 15.75
+        }
+       ],
+       "start": 15.6,
+       "end": 15.75,
+       "nucleusStart": 15.6,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "heaven",
+     "start": 15.75,
+     "end": 16.03,
+     "syllables": [
+      {
+       "text": "hh.eh",
+       "phones": [
+        {
+         "p": "HH",
+         "start": 15.75,
+         "end": 15.83
+        },
+        {
+         "p": "EH1",
+         "start": 15.83,
+         "end": 15.87
+        }
+       ],
+       "start": 15.75,
+       "end": 15.87,
+       "nucleusStart": 15.83,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "v.ah.n",
+       "phones": [
+        {
+         "p": "V",
+         "start": 15.87,
+         "end": 15.93
+        },
+        {
+         "p": "AH0",
+         "start": 15.93,
+         "end": 15.97
+        },
+        {
+         "p": "N",
+         "start": 15.97,
+         "end": 16.03
+        }
+       ],
+       "start": 15.87,
+       "end": 16.03,
+       "nucleusStart": 15.93,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "shines,",
+     "start": 16.03,
+     "end": 16.68,
+     "syllables": [
+      {
+       "text": "sh.ay.n.z",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 16.03,
+         "end": 16.17
+        },
+        {
+         "p": "AY1",
+         "start": 16.17,
+         "end": 16.48
+        },
+        {
+         "p": "N",
+         "start": 16.48,
+         "end": 16.58
+        },
+        {
+         "p": "Z",
+         "start": 16.58,
+         "end": 16.68
+        }
+       ],
+       "start": 16.03,
+       "end": 16.68,
+       "nucleusStart": 16.17,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": [
+    0
+   ]
+  },
+  {
+   "text": "And often is his gold complexion dimm'd;",
+   "start": 16.97,
+   "end": 19.54,
+   "words": [
+    {
+     "text": "And",
+     "start": 16.97,
+     "end": 17.11,
+     "syllables": [
+      {
+       "text": "ae.n.d",
+       "phones": [
+        {
+         "p": "AE1",
+         "start": 16.97,
+         "end": 17.03
+        },
+        {
+         "p": "N",
+         "start": 17.03,
+         "end": 17.06
+        },
+        {
+         "p": "D",
+         "start": 17.06,
+         "end": 17.11
+        }
+       ],
+       "start": 16.97,
+       "end": 17.11,
+       "nucleusStart": 16.97,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "often",
+     "start": 17.11,
+     "end": 17.57,
+     "syllables": [
+      {
+       "text": "aa.f",
+       "phones": [
+        {
+         "p": "AA1",
+         "start": 17.11,
+         "end": 17.28
+        },
+        {
+         "p": "F",
+         "start": 17.28,
+         "end": 17.39
+        }
+       ],
+       "start": 17.11,
+       "end": 17.39,
+       "nucleusStart": 17.11,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "t.ah.n",
+       "phones": [
+        {
+         "p": "T",
+         "start": 17.39,
+         "end": 17.43
+        },
+        {
+         "p": "AH0",
+         "start": 17.43,
+         "end": 17.5
+        },
+        {
+         "p": "N",
+         "start": 17.5,
+         "end": 17.57
+        }
+       ],
+       "start": 17.39,
+       "end": 17.57,
+       "nucleusStart": 17.43,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "is",
+     "start": 17.57,
+     "end": 17.68,
+     "syllables": [
+      {
+       "text": "ih.z",
+       "phones": [
+        {
+         "p": "IH1",
+         "start": 17.57,
+         "end": 17.62
+        },
+        {
+         "p": "Z",
+         "start": 17.62,
+         "end": 17.68
+        }
+       ],
+       "start": 17.57,
+       "end": 17.68,
+       "nucleusStart": 17.57,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "his",
+     "start": 17.68,
+     "end": 17.82,
+     "syllables": [
+      {
+       "text": "hh.ih.z",
+       "phones": [
+        {
+         "p": "HH",
+         "start": 17.68,
+         "end": 17.73
+        },
+        {
+         "p": "IH0",
+         "start": 17.73,
+         "end": 17.78
+        },
+        {
+         "p": "Z",
+         "start": 17.78,
+         "end": 17.82
+        }
+       ],
+       "start": 17.68,
+       "end": 17.82,
+       "nucleusStart": 17.73,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "gold",
+     "start": 17.82,
+     "end": 18.27,
+     "syllables": [
+      {
+       "text": "g.ow.l.d",
+       "phones": [
+        {
+         "p": "G",
+         "start": 17.82,
+         "end": 17.91
+        },
+        {
+         "p": "OW1",
+         "start": 17.91,
+         "end": 18.02
+        },
+        {
+         "p": "L",
+         "start": 18.02,
+         "end": 18.17
+        },
+        {
+         "p": "D",
+         "start": 18.17,
+         "end": 18.27
+        }
+       ],
+       "start": 17.82,
+       "end": 18.27,
+       "nucleusStart": 17.91,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "complexion",
+     "start": 18.27,
+     "end": 19.03,
+     "syllables": [
+      {
+       "text": "k.ah.m",
+       "phones": [
+        {
+         "p": "K",
+         "start": 18.27,
+         "end": 18.31
+        },
+        {
+         "p": "AH0",
+         "start": 18.31,
+         "end": 18.35
+        },
+        {
+         "p": "M",
+         "start": 18.35,
+         "end": 18.42
+        }
+       ],
+       "start": 18.27,
+       "end": 18.42,
+       "nucleusStart": 18.31,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "p.eh.k",
+       "phones": [
+        {
+         "p": "P",
+         "start": 18.42,
+         "end": 18.54
+        },
+        {
+         "p": "EH1",
+         "start": 18.54,
+         "end": 18.62
+        },
+        {
+         "p": "K",
+         "start": 18.62,
+         "end": 18.72
+        }
+       ],
+       "start": 18.42,
+       "end": 18.72,
+       "nucleusStart": 18.54,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "sh.ah.n",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 18.72,
+         "end": 18.82
+        },
+        {
+         "p": "AH0",
+         "start": 18.82,
+         "end": 18.87
+        },
+        {
+         "p": "N",
+         "start": 18.87,
+         "end": 19.03
+        }
+       ],
+       "start": 18.72,
+       "end": 19.03,
+       "nucleusStart": 18.82,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "dimm'd;",
+     "start": 19.03,
+     "end": 19.54,
+     "syllables": [
+      {
+       "text": "d.ih.m.d",
+       "phones": [
+        {
+         "p": "D",
+         "start": 19.03,
+         "end": 19.09
+        },
+        {
+         "p": "IH1",
+         "start": 19.09,
+         "end": 19.23
+        },
+        {
+         "p": "M",
+         "start": 19.23,
+         "end": 19.41
+        },
+        {
+         "p": "D",
+         "start": 19.41,
+         "end": 19.54
+        }
+       ],
+       "start": 19.03,
+       "end": 19.54,
+       "nucleusStart": 19.09,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "And every fair from fair sometime declines,",
+   "start": 20.16,
+   "end": 23.52,
+   "words": [
+    {
+     "text": "And",
+     "start": 20.16,
+     "end": 20.28,
+     "syllables": [
+      {
+       "text": "ae.n.d",
+       "phones": [
+        {
+         "p": "AE1",
+         "start": 20.16,
+         "end": 20.2
+        },
+        {
+         "p": "N",
+         "start": 20.2,
+         "end": 20.24
+        },
+        {
+         "p": "D",
+         "start": 20.24,
+         "end": 20.28
+        }
+       ],
+       "start": 20.16,
+       "end": 20.28,
+       "nucleusStart": 20.16,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "every",
+     "start": 20.28,
+     "end": 20.72,
+     "syllables": [
+      {
+       "text": "eh",
+       "phones": [
+        {
+         "p": "EH1",
+         "start": 20.28,
+         "end": 20.44
+        }
+       ],
+       "start": 20.28,
+       "end": 20.44,
+       "nucleusStart": 20.28,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "v.r.iy",
+       "phones": [
+        {
+         "p": "V",
+         "start": 20.44,
+         "end": 20.59
+        },
+        {
+         "p": "R",
+         "start": 20.59,
+         "end": 20.63
+        },
+        {
+         "p": "IY0",
+         "start": 20.63,
+         "end": 20.72
+        }
+       ],
+       "start": 20.44,
+       "end": 20.72,
+       "nucleusStart": 20.63,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "fair",
+     "start": 20.72,
+     "end": 21.25,
+     "syllables": [
+      {
+       "text": "f.eh.r",
+       "phones": [
+        {
+         "p": "F",
+         "start": 20.72,
+         "end": 20.91
+        },
+        {
+         "p": "EH1",
+         "start": 20.91,
+         "end": 21.2
+        },
+        {
+         "p": "R",
+         "start": 21.2,
+         "end": 21.25
+        }
+       ],
+       "start": 20.72,
+       "end": 21.25,
+       "nucleusStart": 20.91,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "from",
+     "start": 21.25,
+     "end": 21.5,
+     "syllables": [
+      {
+       "text": "f.er.m",
+       "phones": [
+        {
+         "p": "F",
+         "start": 21.25,
+         "end": 21.34
+        },
+        {
+         "p": "ER0",
+         "start": 21.34,
+         "end": 21.4
+        },
+        {
+         "p": "M",
+         "start": 21.4,
+         "end": 21.5
+        }
+       ],
+       "start": 21.25,
+       "end": 21.5,
+       "nucleusStart": 21.34,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "fair",
+     "start": 21.5,
+     "end": 21.94,
+     "syllables": [
+      {
+       "text": "f.eh.r",
+       "phones": [
+        {
+         "p": "F",
+         "start": 21.5,
+         "end": 21.64
+        },
+        {
+         "p": "EH1",
+         "start": 21.64,
+         "end": 21.89
+        },
+        {
+         "p": "R",
+         "start": 21.89,
+         "end": 21.94
+        }
+       ],
+       "start": 21.5,
+       "end": 21.94,
+       "nucleusStart": 21.64,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "sometime",
+     "start": 21.94,
+     "end": 22.72,
+     "syllables": [
+      {
+       "text": "s.ah.m",
+       "phones": [
+        {
+         "p": "S",
+         "start": 21.94,
+         "end": 22.12
+        },
+        {
+         "p": "AH1",
+         "start": 22.12,
+         "end": 22.2
+        },
+        {
+         "p": "M",
+         "start": 22.2,
+         "end": 22.34
+        }
+       ],
+       "start": 21.94,
+       "end": 22.34,
+       "nucleusStart": 22.12,
+       "lexicalStress": 1,
+       "metricalStress": false
+      },
+      {
+       "text": "t.ay.m",
+       "phones": [
+        {
+         "p": "T",
+         "start": 22.34,
+         "end": 22.43
+        },
+        {
+         "p": "AY2",
+         "start": 22.43,
+         "end": 22.62
+        },
+        {
+         "p": "M",
+         "start": 22.62,
+         "end": 22.72
+        }
+       ],
+       "start": 22.34,
+       "end": 22.72,
+       "nucleusStart": 22.43,
+       "lexicalStress": 2,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "declines,",
+     "start": 22.72,
+     "end": 23.52,
+     "syllables": [
+      {
+       "text": "d.ih",
+       "phones": [
+        {
+         "p": "D",
+         "start": 22.72,
+         "end": 22.77
+        },
+        {
+         "p": "IH0",
+         "start": 22.77,
+         "end": 22.8
+        }
+       ],
+       "start": 22.72,
+       "end": 22.8,
+       "nucleusStart": 22.77,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "k.l.ay.n.z",
+       "phones": [
+        {
+         "p": "K",
+         "start": 22.8,
+         "end": 22.91
+        },
+        {
+         "p": "L",
+         "start": 22.91,
+         "end": 22.96
+        },
+        {
+         "p": "AY1",
+         "start": 22.96,
+         "end": 23.25
+        },
+        {
+         "p": "N",
+         "start": 23.25,
+         "end": 23.4
+        },
+        {
+         "p": "Z",
+         "start": 23.4,
+         "end": 23.52
+        }
+       ],
+       "start": 22.8,
+       "end": 23.52,
+       "nucleusStart": 22.96,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": [
+    6
+   ]
+  },
+  {
+   "text": "By chance or nature's changing course untrimm'd;",
+   "start": 23.9,
+   "end": 27.2,
+   "words": [
+    {
+     "text": "By",
+     "start": 23.9,
+     "end": 24.06,
+     "syllables": [
+      {
+       "text": "b.ay",
+       "phones": [
+        {
+         "p": "B",
+         "start": 23.9,
+         "end": 23.94
+        },
+        {
+         "p": "AY1",
+         "start": 23.94,
+         "end": 24.06
+        }
+       ],
+       "start": 23.9,
+       "end": 24.06,
+       "nucleusStart": 23.94,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "chance",
+     "start": 24.06,
+     "end": 24.64,
+     "syllables": [
+      {
+       "text": "ch.ae.n.s",
+       "phones": [
+        {
+         "p": "CH",
+         "start": 24.06,
+         "end": 24.21
+        },
+        {
+         "p": "AE1",
+         "start": 24.21,
+         "end": 24.44
+        },
+        {
+         "p": "N",
+         "start": 24.44,
+         "end": 24.53
+        },
+        {
+         "p": "S",
+         "start": 24.53,
+         "end": 24.64
+        }
+       ],
+       "start": 24.06,
+       "end": 24.64,
+       "nucleusStart": 24.21,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "or",
+     "start": 24.64,
+     "end": 24.81,
+     "syllables": [
+      {
+       "text": "ao.r",
+       "phones": [
+        {
+         "p": "AO1",
+         "start": 24.64,
+         "end": 24.75
+        },
+        {
+         "p": "R",
+         "start": 24.75,
+         "end": 24.81
+        }
+       ],
+       "start": 24.64,
+       "end": 24.81,
+       "nucleusStart": 24.64,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "nature's",
+     "start": 24.81,
+     "end": 25.39,
+     "syllables": [
+      {
+       "text": "n.ey",
+       "phones": [
+        {
+         "p": "N",
+         "start": 24.81,
+         "end": 24.93
+        },
+        {
+         "p": "EY1",
+         "start": 24.93,
+         "end": 25.06
+        }
+       ],
+       "start": 24.81,
+       "end": 25.06,
+       "nucleusStart": 24.93,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "ch.er.z",
+       "phones": [
+        {
+         "p": "CH",
+         "start": 25.06,
+         "end": 25.18
+        },
+        {
+         "p": "ER0",
+         "start": 25.18,
+         "end": 25.3
+        },
+        {
+         "p": "Z",
+         "start": 25.3,
+         "end": 25.39
+        }
+       ],
+       "start": 25.06,
+       "end": 25.39,
+       "nucleusStart": 25.18,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "changing",
+     "start": 25.39,
+     "end": 25.87,
+     "syllables": [
+      {
+       "text": "ch.ey.n",
+       "phones": [
+        {
+         "p": "CH",
+         "start": 25.39,
+         "end": 25.48
+        },
+        {
+         "p": "EY1",
+         "start": 25.48,
+         "end": 25.6
+        },
+        {
+         "p": "N",
+         "start": 25.6,
+         "end": 25.67
+        }
+       ],
+       "start": 25.39,
+       "end": 25.67,
+       "nucleusStart": 25.48,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "jh.ih.ng",
+       "phones": [
+        {
+         "p": "JH",
+         "start": 25.67,
+         "end": 25.72
+        },
+        {
+         "p": "IH0",
+         "start": 25.72,
+         "end": 25.77
+        },
+        {
+         "p": "NG",
+         "start": 25.77,
+         "end": 25.87
+        }
+       ],
+       "start": 25.67,
+       "end": 25.87,
+       "nucleusStart": 25.72,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "course",
+     "start": 25.87,
+     "end": 26.36,
+     "syllables": [
+      {
+       "text": "k.ao.r.s",
+       "phones": [
+        {
+         "p": "K",
+         "start": 25.87,
+         "end": 25.97
+        },
+        {
+         "p": "AO1",
+         "start": 25.97,
+         "end": 26.14
+        },
+        {
+         "p": "R",
+         "start": 26.14,
+         "end": 26.23
+        },
+        {
+         "p": "S",
+         "start": 26.23,
+         "end": 26.36
+        }
+       ],
+       "start": 25.87,
+       "end": 26.36,
+       "nucleusStart": 25.97,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "untrimm'd;",
+     "start": 26.39,
+     "end": 27.2,
+     "syllables": [
+      {
+       "text": "ah.n",
+       "phones": [
+        {
+         "p": "AH0",
+         "start": 26.39,
+         "end": 26.5
+        },
+        {
+         "p": "N",
+         "start": 26.5,
+         "end": 26.61
+        }
+       ],
+       "start": 26.39,
+       "end": 26.61,
+       "nucleusStart": 26.39,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "t.r.ih.m.d",
+       "phones": [
+        {
+         "p": "T",
+         "start": 26.61,
+         "end": 26.73
+        },
+        {
+         "p": "R",
+         "start": 26.73,
+         "end": 26.77
+        },
+        {
+         "p": "IH1",
+         "start": 26.77,
+         "end": 26.89
+        },
+        {
+         "p": "M",
+         "start": 26.89,
+         "end": 27.12
+        },
+        {
+         "p": "D",
+         "start": 27.12,
+         "end": 27.2
+        }
+       ],
+       "start": 26.61,
+       "end": 27.2,
+       "nucleusStart": 26.77,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "But thy eternal summer shall not fade,",
+   "start": 28.2,
+   "end": 31.7,
+   "words": [
+    {
+     "text": "But",
+     "start": 28.2,
+     "end": 28.63,
+     "syllables": [
+      {
+       "text": "b.ah.t",
+       "phones": [
+        {
+         "p": "B",
+         "start": 28.2,
+         "end": 28.25
+        },
+        {
+         "p": "AH1",
+         "start": 28.25,
+         "end": 28.41
+        },
+        {
+         "p": "T",
+         "start": 28.41,
+         "end": 28.63
+        }
+       ],
+       "start": 28.2,
+       "end": 28.63,
+       "nucleusStart": 28.25,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "thy",
+     "start": 28.66,
+     "end": 29.29,
+     "syllables": [
+      {
+       "text": "dh.ay",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 28.66,
+         "end": 28.81
+        },
+        {
+         "p": "AY1",
+         "start": 28.81,
+         "end": 29.29
+        }
+       ],
+       "start": 28.66,
+       "end": 29.29,
+       "nucleusStart": 28.81,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "eternal",
+     "start": 29.33,
+     "end": 30.01,
+     "syllables": [
+      {
+       "text": "iy",
+       "phones": [
+        {
+         "p": "IY0",
+         "start": 29.33,
+         "end": 29.43
+        }
+       ],
+       "start": 29.33,
+       "end": 29.43,
+       "nucleusStart": 29.33,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "t.er",
+       "phones": [
+        {
+         "p": "T",
+         "start": 29.43,
+         "end": 29.67
+        },
+        {
+         "p": "ER1",
+         "start": 29.67,
+         "end": 29.82
+        }
+       ],
+       "start": 29.43,
+       "end": 29.82,
+       "nucleusStart": 29.67,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "n.ah.l",
+       "phones": [
+        {
+         "p": "N",
+         "start": 29.82,
+         "end": 29.9
+        },
+        {
+         "p": "AH0",
+         "start": 29.9,
+         "end": 29.98
+        },
+        {
+         "p": "L",
+         "start": 29.98,
+         "end": 30.01
+        }
+       ],
+       "start": 29.82,
+       "end": 30.01,
+       "nucleusStart": 29.9,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "summer",
+     "start": 30.01,
+     "end": 30.51,
+     "syllables": [
+      {
+       "text": "s.ah",
+       "phones": [
+        {
+         "p": "S",
+         "start": 30.01,
+         "end": 30.2
+        },
+        {
+         "p": "AH1",
+         "start": 30.2,
+         "end": 30.29
+        }
+       ],
+       "start": 30.01,
+       "end": 30.29,
+       "nucleusStart": 30.2,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "m.er",
+       "phones": [
+        {
+         "p": "M",
+         "start": 30.29,
+         "end": 30.37
+        },
+        {
+         "p": "ER0",
+         "start": 30.37,
+         "end": 30.51
+        }
+       ],
+       "start": 30.29,
+       "end": 30.51,
+       "nucleusStart": 30.37,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "shall",
+     "start": 30.51,
+     "end": 30.8,
+     "syllables": [
+      {
+       "text": "sh.ae.l",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 30.51,
+         "end": 30.66
+        },
+        {
+         "p": "AE1",
+         "start": 30.66,
+         "end": 30.72
+        },
+        {
+         "p": "L",
+         "start": 30.72,
+         "end": 30.8
+        }
+       ],
+       "start": 30.51,
+       "end": 30.8,
+       "nucleusStart": 30.66,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "not",
+     "start": 30.8,
+     "end": 31.18,
+     "syllables": [
+      {
+       "text": "n.aa.t",
+       "phones": [
+        {
+         "p": "N",
+         "start": 30.8,
+         "end": 30.95
+        },
+        {
+         "p": "AA1",
+         "start": 30.95,
+         "end": 31.07
+        },
+        {
+         "p": "T",
+         "start": 31.07,
+         "end": 31.18
+        }
+       ],
+       "start": 30.8,
+       "end": 31.18,
+       "nucleusStart": 30.95,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "fade,",
+     "start": 31.18,
+     "end": 31.7,
+     "syllables": [
+      {
+       "text": "f.ey.d",
+       "phones": [
+        {
+         "p": "F",
+         "start": 31.18,
+         "end": 31.33
+        },
+        {
+         "p": "EY1",
+         "start": 31.33,
+         "end": 31.61
+        },
+        {
+         "p": "D",
+         "start": 31.61,
+         "end": 31.7
+        }
+       ],
+       "start": 31.18,
+       "end": 31.7,
+       "nucleusStart": 31.33,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "Nor lose possession of that fair thou ow'st;",
+   "start": 32.18,
+   "end": 35.17,
+   "words": [
+    {
+     "text": "Nor",
+     "start": 32.18,
+     "end": 32.39,
+     "syllables": [
+      {
+       "text": "n.ao.r",
+       "phones": [
+        {
+         "p": "N",
+         "start": 32.18,
+         "end": 32.24
+        },
+        {
+         "p": "AO1",
+         "start": 32.24,
+         "end": 32.32
+        },
+        {
+         "p": "R",
+         "start": 32.32,
+         "end": 32.39
+        }
+       ],
+       "start": 32.18,
+       "end": 32.39,
+       "nucleusStart": 32.24,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "lose",
+     "start": 32.39,
+     "end": 32.74,
+     "syllables": [
+      {
+       "text": "l.uw.z",
+       "phones": [
+        {
+         "p": "L",
+         "start": 32.39,
+         "end": 32.48
+        },
+        {
+         "p": "UW1",
+         "start": 32.48,
+         "end": 32.66
+        },
+        {
+         "p": "Z",
+         "start": 32.66,
+         "end": 32.74
+        }
+       ],
+       "start": 32.39,
+       "end": 32.74,
+       "nucleusStart": 32.48,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "possession",
+     "start": 32.74,
+     "end": 33.36,
+     "syllables": [
+      {
+       "text": "p.ah",
+       "phones": [
+        {
+         "p": "P",
+         "start": 32.74,
+         "end": 32.82
+        },
+        {
+         "p": "AH0",
+         "start": 32.82,
+         "end": 32.89
+        }
+       ],
+       "start": 32.74,
+       "end": 32.89,
+       "nucleusStart": 32.82,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "z.eh",
+       "phones": [
+        {
+         "p": "Z",
+         "start": 32.89,
+         "end": 33
+        },
+        {
+         "p": "EH1",
+         "start": 33,
+         "end": 33.1
+        }
+       ],
+       "start": 32.89,
+       "end": 33.1,
+       "nucleusStart": 33,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "sh.ah.n",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 33.1,
+         "end": 33.25
+        },
+        {
+         "p": "AH0",
+         "start": 33.25,
+         "end": 33.31
+        },
+        {
+         "p": "N",
+         "start": 33.31,
+         "end": 33.36
+        }
+       ],
+       "start": 33.1,
+       "end": 33.36,
+       "nucleusStart": 33.25,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "of",
+     "start": 33.36,
+     "end": 33.51,
+     "syllables": [
+      {
+       "text": "ah.v",
+       "phones": [
+        {
+         "p": "AH0",
+         "start": 33.36,
+         "end": 33.43
+        },
+        {
+         "p": "V",
+         "start": 33.43,
+         "end": 33.51
+        }
+       ],
+       "start": 33.36,
+       "end": 33.51,
+       "nucleusStart": 33.36,
+       "lexicalStress": 0,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "that",
+     "start": 33.51,
+     "end": 33.75,
+     "syllables": [
+      {
+       "text": "dh.ae.t",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 33.51,
+         "end": 33.54
+        },
+        {
+         "p": "AE1",
+         "start": 33.54,
+         "end": 33.67
+        },
+        {
+         "p": "T",
+         "start": 33.67,
+         "end": 33.75
+        }
+       ],
+       "start": 33.51,
+       "end": 33.75,
+       "nucleusStart": 33.54,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "fair",
+     "start": 33.75,
+     "end": 34.32,
+     "syllables": [
+      {
+       "text": "f.eh.r",
+       "phones": [
+        {
+         "p": "F",
+         "start": 33.75,
+         "end": 33.98
+        },
+        {
+         "p": "EH1",
+         "start": 33.98,
+         "end": 34.28
+        },
+        {
+         "p": "R",
+         "start": 34.28,
+         "end": 34.32
+        }
+       ],
+       "start": 33.75,
+       "end": 34.32,
+       "nucleusStart": 33.98,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "thou",
+     "start": 34.32,
+     "end": 34.61,
+     "syllables": [
+      {
+       "text": "dh.aw",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 34.32,
+         "end": 34.37
+        },
+        {
+         "p": "AW1",
+         "start": 34.37,
+         "end": 34.61
+        }
+       ],
+       "start": 34.32,
+       "end": 34.61,
+       "nucleusStart": 34.37,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "ow'st;",
+     "start": 34.65,
+     "end": 35.17,
+     "syllables": [
+      {
+       "text": "ow.s.t",
+       "phones": [
+        {
+         "p": "OW1",
+         "start": 34.65,
+         "end": 34.9
+        },
+        {
+         "p": "S",
+         "start": 34.9,
+         "end": 35.08
+        },
+        {
+         "p": "T",
+         "start": 35.08,
+         "end": 35.17
+        }
+       ],
+       "start": 34.65,
+       "end": 35.17,
+       "nucleusStart": 34.65,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "Nor shall death brag thou wander'st in his shade,",
+   "start": 35.84,
+   "end": 39.02,
+   "words": [
+    {
+     "text": "Nor",
+     "start": 35.84,
+     "end": 36.17,
+     "syllables": [
+      {
+       "text": "n.ao.r",
+       "phones": [
+        {
+         "p": "N",
+         "start": 35.84,
+         "end": 35.95
+        },
+        {
+         "p": "AO1",
+         "start": 35.95,
+         "end": 36.09
+        },
+        {
+         "p": "R",
+         "start": 36.09,
+         "end": 36.17
+        }
+       ],
+       "start": 35.84,
+       "end": 36.17,
+       "nucleusStart": 35.95,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "shall",
+     "start": 36.17,
+     "end": 36.44,
+     "syllables": [
+      {
+       "text": "sh.ae.l",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 36.17,
+         "end": 36.3
+        },
+        {
+         "p": "AE1",
+         "start": 36.3,
+         "end": 36.39
+        },
+        {
+         "p": "L",
+         "start": 36.39,
+         "end": 36.44
+        }
+       ],
+       "start": 36.17,
+       "end": 36.44,
+       "nucleusStart": 36.3,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "death",
+     "start": 36.44,
+     "end": 36.85,
+     "syllables": [
+      {
+       "text": "d.eh.th",
+       "phones": [
+        {
+         "p": "D",
+         "start": 36.44,
+         "end": 36.54
+        },
+        {
+         "p": "EH1",
+         "start": 36.54,
+         "end": 36.72
+        },
+        {
+         "p": "TH",
+         "start": 36.72,
+         "end": 36.85
+        }
+       ],
+       "start": 36.44,
+       "end": 36.85,
+       "nucleusStart": 36.54,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "brag",
+     "start": 36.9,
+     "end": 37.48,
+     "syllables": [
+      {
+       "text": "b.r.ae.g",
+       "phones": [
+        {
+         "p": "B",
+         "start": 36.9,
+         "end": 36.94
+        },
+        {
+         "p": "R",
+         "start": 36.94,
+         "end": 37.04
+        },
+        {
+         "p": "AE1",
+         "start": 37.04,
+         "end": 37.4
+        },
+        {
+         "p": "G",
+         "start": 37.4,
+         "end": 37.48
+        }
+       ],
+       "start": 36.9,
+       "end": 37.48,
+       "nucleusStart": 37.04,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "thou",
+     "start": 37.48,
+     "end": 37.64,
+     "syllables": [
+      {
+       "text": "dh.aw",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 37.48,
+         "end": 37.52
+        },
+        {
+         "p": "AW1",
+         "start": 37.52,
+         "end": 37.64
+        }
+       ],
+       "start": 37.48,
+       "end": 37.64,
+       "nucleusStart": 37.52,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "wander'st",
+     "start": 37.64,
+     "end": 38.24,
+     "syllables": [
+      {
+       "text": "w.aa.n",
+       "phones": [
+        {
+         "p": "W",
+         "start": 37.64,
+         "end": 37.81
+        },
+        {
+         "p": "AA1",
+         "start": 37.81,
+         "end": 37.91
+        },
+        {
+         "p": "N",
+         "start": 37.91,
+         "end": 37.99
+        }
+       ],
+       "start": 37.64,
+       "end": 37.99,
+       "nucleusStart": 37.81,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "d.er.s.t",
+       "phones": [
+        {
+         "p": "D",
+         "start": 37.99,
+         "end": 38.04
+        },
+        {
+         "p": "ER0",
+         "start": 38.04,
+         "end": 38.11
+        },
+        {
+         "p": "S",
+         "start": 38.11,
+         "end": 38.17
+        },
+        {
+         "p": "T",
+         "start": 38.17,
+         "end": 38.24
+        }
+       ],
+       "start": 37.99,
+       "end": 38.24,
+       "nucleusStart": 38.04,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "in",
+     "start": 38.24,
+     "end": 38.31,
+     "syllables": [
+      {
+       "text": "ih.n",
+       "phones": [
+        {
+         "p": "IH0",
+         "start": 38.24,
+         "end": 38.27
+        },
+        {
+         "p": "N",
+         "start": 38.27,
+         "end": 38.31
+        }
+       ],
+       "start": 38.24,
+       "end": 38.31,
+       "nucleusStart": 38.24,
+       "lexicalStress": 0,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "his",
+     "start": 38.31,
+     "end": 38.45,
+     "syllables": [
+      {
+       "text": "hh.ih.z",
+       "phones": [
+        {
+         "p": "HH",
+         "start": 38.31,
+         "end": 38.39
+        },
+        {
+         "p": "IH1",
+         "start": 38.39,
+         "end": 38.42
+        },
+        {
+         "p": "Z",
+         "start": 38.42,
+         "end": 38.45
+        }
+       ],
+       "start": 38.31,
+       "end": 38.45,
+       "nucleusStart": 38.39,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "shade,",
+     "start": 38.45,
+     "end": 39.02,
+     "syllables": [
+      {
+       "text": "sh.ey.d",
+       "phones": [
+        {
+         "p": "SH",
+         "start": 38.45,
+         "end": 38.62
+        },
+        {
+         "p": "EY1",
+         "start": 38.62,
+         "end": 38.94
+        },
+        {
+         "p": "D",
+         "start": 38.94,
+         "end": 39.02
+        }
+       ],
+       "start": 38.45,
+       "end": 39.02,
+       "nucleusStart": 38.62,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "When in eternal lines to time thou grow'st:",
+   "start": 39.29,
+   "end": 42.61,
+   "words": [
+    {
+     "text": "When",
+     "start": 39.29,
+     "end": 39.49,
+     "syllables": [
+      {
+       "text": "hh.w.eh.n",
+       "phones": [
+        {
+         "p": "HH",
+         "start": 39.29,
+         "end": 39.32
+        },
+        {
+         "p": "W",
+         "start": 39.32,
+         "end": 39.37
+        },
+        {
+         "p": "EH1",
+         "start": 39.37,
+         "end": 39.42
+        },
+        {
+         "p": "N",
+         "start": 39.42,
+         "end": 39.49
+        }
+       ],
+       "start": 39.29,
+       "end": 39.49,
+       "nucleusStart": 39.37,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "in",
+     "start": 39.49,
+     "end": 39.81,
+     "syllables": [
+      {
+       "text": "ih.n",
+       "phones": [
+        {
+         "p": "IH1",
+         "start": 39.49,
+         "end": 39.69
+        },
+        {
+         "p": "N",
+         "start": 39.69,
+         "end": 39.81
+        }
+       ],
+       "start": 39.49,
+       "end": 39.81,
+       "nucleusStart": 39.49,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "eternal",
+     "start": 39.81,
+     "end": 40.44,
+     "syllables": [
+      {
+       "text": "iy",
+       "phones": [
+        {
+         "p": "IY0",
+         "start": 39.81,
+         "end": 39.94
+        }
+       ],
+       "start": 39.81,
+       "end": 39.94,
+       "nucleusStart": 39.81,
+       "lexicalStress": 0,
+       "metricalStress": false
+      },
+      {
+       "text": "t.er",
+       "phones": [
+        {
+         "p": "T",
+         "start": 39.94,
+         "end": 40.12
+        },
+        {
+         "p": "ER1",
+         "start": 40.12,
+         "end": 40.2
+        }
+       ],
+       "start": 39.94,
+       "end": 40.2,
+       "nucleusStart": 40.12,
+       "lexicalStress": 1,
+       "metricalStress": true
+      },
+      {
+       "text": "n.ah.l",
+       "phones": [
+        {
+         "p": "N",
+         "start": 40.2,
+         "end": 40.28
+        },
+        {
+         "p": "AH0",
+         "start": 40.28,
+         "end": 40.36
+        },
+        {
+         "p": "L",
+         "start": 40.36,
+         "end": 40.44
+        }
+       ],
+       "start": 40.2,
+       "end": 40.44,
+       "nucleusStart": 40.28,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "lines",
+     "start": 40.44,
+     "end": 41.01,
+     "syllables": [
+      {
+       "text": "l.ay.n.z",
+       "phones": [
+        {
+         "p": "L",
+         "start": 40.44,
+         "end": 40.5
+        },
+        {
+         "p": "AY1",
+         "start": 40.5,
+         "end": 40.81
+        },
+        {
+         "p": "N",
+         "start": 40.81,
+         "end": 40.91
+        },
+        {
+         "p": "Z",
+         "start": 40.91,
+         "end": 41.01
+        }
+       ],
+       "start": 40.44,
+       "end": 41.01,
+       "nucleusStart": 40.5,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "to",
+     "start": 41.01,
+     "end": 41.11,
+     "syllables": [
+      {
+       "text": "t.ah",
+       "phones": [
+        {
+         "p": "T",
+         "start": 41.01,
+         "end": 41.07
+        },
+        {
+         "p": "AH0",
+         "start": 41.07,
+         "end": 41.11
+        }
+       ],
+       "start": 41.01,
+       "end": 41.11,
+       "nucleusStart": 41.07,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "time",
+     "start": 41.11,
+     "end": 41.74,
+     "syllables": [
+      {
+       "text": "t.ay.m",
+       "phones": [
+        {
+         "p": "T",
+         "start": 41.11,
+         "end": 41.33
+        },
+        {
+         "p": "AY1",
+         "start": 41.33,
+         "end": 41.62
+        },
+        {
+         "p": "M",
+         "start": 41.62,
+         "end": 41.74
+        }
+       ],
+       "start": 41.11,
+       "end": 41.74,
+       "nucleusStart": 41.33,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "thou",
+     "start": 41.74,
+     "end": 41.94,
+     "syllables": [
+      {
+       "text": "dh.aw",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 41.74,
+         "end": 41.78
+        },
+        {
+         "p": "AW1",
+         "start": 41.78,
+         "end": 41.94
+        }
+       ],
+       "start": 41.74,
+       "end": 41.94,
+       "nucleusStart": 41.78,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "grow'st:",
+     "start": 41.94,
+     "end": 42.61,
+     "syllables": [
+      {
+       "text": "g.r.ow.s.t",
+       "phones": [
+        {
+         "p": "G",
+         "start": 41.94,
+         "end": 42.06
+        },
+        {
+         "p": "R",
+         "start": 42.06,
+         "end": 42.16
+        },
+        {
+         "p": "OW1",
+         "start": 42.16,
+         "end": 42.36
+        },
+        {
+         "p": "S",
+         "start": 42.36,
+         "end": 42.53
+        },
+        {
+         "p": "T",
+         "start": 42.53,
+         "end": 42.61
+        }
+       ],
+       "start": 41.94,
+       "end": 42.61,
+       "nucleusStart": 42.16,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "So long as men can breathe or eyes can see,",
+   "start": 43.44,
+   "end": 46.91,
+   "words": [
+    {
+     "text": "So",
+     "start": 43.44,
+     "end": 43.8,
+     "syllables": [
+      {
+       "text": "s.ow",
+       "phones": [
+        {
+         "p": "S",
+         "start": 43.44,
+         "end": 43.62
+        },
+        {
+         "p": "OW1",
+         "start": 43.62,
+         "end": 43.8
+        }
+       ],
+       "start": 43.44,
+       "end": 43.8,
+       "nucleusStart": 43.62,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "long",
+     "start": 43.8,
+     "end": 44.19,
+     "syllables": [
+      {
+       "text": "l.ao.ng",
+       "phones": [
+        {
+         "p": "L",
+         "start": 43.8,
+         "end": 43.9
+        },
+        {
+         "p": "AO1",
+         "start": 43.9,
+         "end": 44.09
+        },
+        {
+         "p": "NG",
+         "start": 44.09,
+         "end": 44.19
+        }
+       ],
+       "start": 43.8,
+       "end": 44.19,
+       "nucleusStart": 43.9,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "as",
+     "start": 44.19,
+     "end": 44.36,
+     "syllables": [
+      {
+       "text": "ae.z",
+       "phones": [
+        {
+         "p": "AE1",
+         "start": 44.19,
+         "end": 44.26
+        },
+        {
+         "p": "Z",
+         "start": 44.26,
+         "end": 44.36
+        }
+       ],
+       "start": 44.19,
+       "end": 44.36,
+       "nucleusStart": 44.19,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "men",
+     "start": 44.36,
+     "end": 44.67,
+     "syllables": [
+      {
+       "text": "m.eh.n",
+       "phones": [
+        {
+         "p": "M",
+         "start": 44.36,
+         "end": 44.48
+        },
+        {
+         "p": "EH1",
+         "start": 44.48,
+         "end": 44.56
+        },
+        {
+         "p": "N",
+         "start": 44.56,
+         "end": 44.67
+        }
+       ],
+       "start": 44.36,
+       "end": 44.67,
+       "nucleusStart": 44.48,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "can",
+     "start": 44.67,
+     "end": 44.89,
+     "syllables": [
+      {
+       "text": "k.ah.n",
+       "phones": [
+        {
+         "p": "K",
+         "start": 44.67,
+         "end": 44.75
+        },
+        {
+         "p": "AH0",
+         "start": 44.75,
+         "end": 44.79
+        },
+        {
+         "p": "N",
+         "start": 44.79,
+         "end": 44.89
+        }
+       ],
+       "start": 44.67,
+       "end": 44.89,
+       "nucleusStart": 44.75,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "breathe",
+     "start": 44.89,
+     "end": 45.39,
+     "syllables": [
+      {
+       "text": "b.r.iy.dh",
+       "phones": [
+        {
+         "p": "B",
+         "start": 44.89,
+         "end": 44.94
+        },
+        {
+         "p": "R",
+         "start": 44.94,
+         "end": 45.04
+        },
+        {
+         "p": "IY1",
+         "start": 45.04,
+         "end": 45.34
+        },
+        {
+         "p": "DH",
+         "start": 45.34,
+         "end": 45.39
+        }
+       ],
+       "start": 44.89,
+       "end": 45.39,
+       "nucleusStart": 45.04,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "or",
+     "start": 45.39,
+     "end": 45.6,
+     "syllables": [
+      {
+       "text": "ao.r",
+       "phones": [
+        {
+         "p": "AO1",
+         "start": 45.39,
+         "end": 45.49
+        },
+        {
+         "p": "R",
+         "start": 45.49,
+         "end": 45.6
+        }
+       ],
+       "start": 45.39,
+       "end": 45.6,
+       "nucleusStart": 45.39,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "eyes",
+     "start": 45.64,
+     "end": 46.13,
+     "syllables": [
+      {
+       "text": "ay.z",
+       "phones": [
+        {
+         "p": "AY1",
+         "start": 45.64,
+         "end": 46.03
+        },
+        {
+         "p": "Z",
+         "start": 46.03,
+         "end": 46.13
+        }
+       ],
+       "start": 45.64,
+       "end": 46.13,
+       "nucleusStart": 45.64,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "can",
+     "start": 46.13,
+     "end": 46.37,
+     "syllables": [
+      {
+       "text": "k.ah.n",
+       "phones": [
+        {
+         "p": "K",
+         "start": 46.13,
+         "end": 46.23
+        },
+        {
+         "p": "AH0",
+         "start": 46.23,
+         "end": 46.28
+        },
+        {
+         "p": "N",
+         "start": 46.28,
+         "end": 46.37
+        }
+       ],
+       "start": 46.13,
+       "end": 46.37,
+       "nucleusStart": 46.23,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "see,",
+     "start": 46.37,
+     "end": 46.91,
+     "syllables": [
+      {
+       "text": "s.iy",
+       "phones": [
+        {
+         "p": "S",
+         "start": 46.37,
+         "end": 46.56
+        },
+        {
+         "p": "IY1",
+         "start": 46.56,
+         "end": 46.91
+        }
+       ],
+       "start": 46.37,
+       "end": 46.91,
+       "nucleusStart": 46.56,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  },
+  {
+   "text": "So long lives this, and this gives life to thee.",
+   "start": 47.4,
+   "end": 52.15,
+   "words": [
+    {
+     "text": "So",
+     "start": 47.4,
+     "end": 47.88,
+     "syllables": [
+      {
+       "text": "s.ow",
+       "phones": [
+        {
+         "p": "S",
+         "start": 47.4,
+         "end": 47.64
+        },
+        {
+         "p": "OW1",
+         "start": 47.64,
+         "end": 47.88
+        }
+       ],
+       "start": 47.4,
+       "end": 47.88,
+       "nucleusStart": 47.64,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "long",
+     "start": 47.88,
+     "end": 48.45,
+     "syllables": [
+      {
+       "text": "l.ao.ng",
+       "phones": [
+        {
+         "p": "L",
+         "start": 47.88,
+         "end": 48.07
+        },
+        {
+         "p": "AO1",
+         "start": 48.07,
+         "end": 48.29
+        },
+        {
+         "p": "NG",
+         "start": 48.29,
+         "end": 48.45
+        }
+       ],
+       "start": 47.88,
+       "end": 48.45,
+       "nucleusStart": 48.07,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "lives",
+     "start": 48.45,
+     "end": 48.71,
+     "syllables": [
+      {
+       "text": "l.ih.v.z",
+       "phones": [
+        {
+         "p": "L",
+         "start": 48.45,
+         "end": 48.49
+        },
+        {
+         "p": "IH1",
+         "start": 48.49,
+         "end": 48.58
+        },
+        {
+         "p": "V",
+         "start": 48.58,
+         "end": 48.63
+        },
+        {
+         "p": "Z",
+         "start": 48.63,
+         "end": 48.71
+        }
+       ],
+       "start": 48.45,
+       "end": 48.71,
+       "nucleusStart": 48.49,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "this,",
+     "start": 48.71,
+     "end": 49.19,
+     "syllables": [
+      {
+       "text": "dh.ih.s",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 48.71,
+         "end": 48.8
+        },
+        {
+         "p": "IH0",
+         "start": 48.8,
+         "end": 48.95
+        },
+        {
+         "p": "S",
+         "start": 48.95,
+         "end": 49.19
+        }
+       ],
+       "start": 48.71,
+       "end": 49.19,
+       "nucleusStart": 48.8,
+       "lexicalStress": 0,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "and",
+     "start": 49.69,
+     "end": 49.92,
+     "syllables": [
+      {
+       "text": "ae.n.d",
+       "phones": [
+        {
+         "p": "AE1",
+         "start": 49.69,
+         "end": 49.84
+        },
+        {
+         "p": "N",
+         "start": 49.84,
+         "end": 49.89
+        },
+        {
+         "p": "D",
+         "start": 49.89,
+         "end": 49.92
+        }
+       ],
+       "start": 49.69,
+       "end": 49.92,
+       "nucleusStart": 49.69,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "this",
+     "start": 49.92,
+     "end": 50.36,
+     "syllables": [
+      {
+       "text": "dh.ih.s",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 49.92,
+         "end": 50.03
+        },
+        {
+         "p": "IH0",
+         "start": 50.03,
+         "end": 50.18
+        },
+        {
+         "p": "S",
+         "start": 50.18,
+         "end": 50.36
+        }
+       ],
+       "start": 49.92,
+       "end": 50.36,
+       "nucleusStart": 50.03,
+       "lexicalStress": 0,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "gives",
+     "start": 50.45,
+     "end": 50.79,
+     "syllables": [
+      {
+       "text": "g.ih.v.z",
+       "phones": [
+        {
+         "p": "G",
+         "start": 50.45,
+         "end": 50.52
+        },
+        {
+         "p": "IH1",
+         "start": 50.52,
+         "end": 50.63
+        },
+        {
+         "p": "V",
+         "start": 50.63,
+         "end": 50.7
+        },
+        {
+         "p": "Z",
+         "start": 50.7,
+         "end": 50.79
+        }
+       ],
+       "start": 50.45,
+       "end": 50.79,
+       "nucleusStart": 50.52,
+       "lexicalStress": 1,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "life",
+     "start": 50.79,
+     "end": 51.39,
+     "syllables": [
+      {
+       "text": "l.ay.f",
+       "phones": [
+        {
+         "p": "L",
+         "start": 50.79,
+         "end": 50.94
+        },
+        {
+         "p": "AY1",
+         "start": 50.94,
+         "end": 51.15
+        },
+        {
+         "p": "F",
+         "start": 51.15,
+         "end": 51.39
+        }
+       ],
+       "start": 50.79,
+       "end": 51.39,
+       "nucleusStart": 50.94,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    },
+    {
+     "text": "to",
+     "start": 51.54,
+     "end": 51.69,
+     "syllables": [
+      {
+       "text": "t.ih",
+       "phones": [
+        {
+         "p": "T",
+         "start": 51.54,
+         "end": 51.62
+        },
+        {
+         "p": "IH0",
+         "start": 51.62,
+         "end": 51.69
+        }
+       ],
+       "start": 51.54,
+       "end": 51.69,
+       "nucleusStart": 51.62,
+       "lexicalStress": 0,
+       "metricalStress": false
+      }
+     ]
+    },
+    {
+     "text": "thee.",
+     "start": 51.69,
+     "end": 52.15,
+     "syllables": [
+      {
+       "text": "dh.iy",
+       "phones": [
+        {
+         "p": "DH",
+         "start": 51.69,
+         "end": 51.78
+        },
+        {
+         "p": "IY1",
+         "start": 51.78,
+         "end": 52.15
+        }
+       ],
+       "start": 51.69,
+       "end": 52.15,
+       "nucleusStart": 51.78,
+       "lexicalStress": 1,
+       "metricalStress": true
+      }
+     ]
+    }
+   ],
+   "syllableCount": 10,
+   "stressMismatches": []
+  }
+ ]
+}

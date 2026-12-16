@@ -199,6 +199,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
   - Montreal Forced Aligner gives timings for individual speech sounds, including vowel onsets.
   - WhisperX gives word-level timings.
 - **Text-to-speech with timestamps** as a fallback; also the robot's voice.
+- **Choice made (M0):** Sonnet 18 read by Elizabeth Klett for LibriVox (public domain), cut to one ~52 s clip under `public/reference/sonnet-18/`, forced-aligned with the Montreal Forced Aligner (`english_us_arpa`, CC BY 4.0 models) into word, syllable and phone timings, with lexical and metrical stress. M0 can time Sonnet 18 from it ("Timing: reference reading") and has a Listen button. Reference audio in the repo is limited to that clip; see [CREDITS.md](CREDITS.md), [scripts/reference/README.md](scripts/reference/README.md) and the survey of free readings, aligners and TTS in [docs/research/reference-audio.md](docs/research/reference-audio.md).
 - **Later:** drama students or hobbyist voice actors under a simple written release with a flat fee. Never commercial recordings.
 
 ## 14. Scene format and pipeline

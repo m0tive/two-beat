@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { DEFAULT_SETTINGS, NUMERIC_RANGES, type M0Settings, type PromptMode } from './settings.ts';
 import BuildTag from '../../BuildTag.tsx';
+import { PIECES, pieceById } from '../pieces.ts';
 
 type NumKey = keyof typeof NUMERIC_RANGES;
 
@@ -69,6 +70,7 @@ export function SettingsDrawer({
   const sl = (label: string, k: NumKey, unit: string) => (
     <Slider label={label} k={k} unit={unit} value={settings[k]} onChange={num} />
   );
+  const hasReference = pieceById(settings.piece).reference !== null;
   const modes: PromptMode[] = ['word', 'phrase', 'line'];
   return (
     <div className="m0-drawer-back" onClick={onClose}>
@@ -84,6 +86,42 @@ export function SettingsDrawer({
             Close
           </button>
         </header>
+
+        <h3>Piece</h3>
+        <div className="choices pace">
+          {PIECES.map((p) => (
+            <button
+              key={p.id}
+              className={`btn${settings.piece === p.id ? ' chosen' : ''}`}
+              onClick={() => onChange({ ...settings, piece: p.id })}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <h3>Timing</h3>
+        <div className="choices pace">
+          {(
+            [
+              ['beat-grid', 'Beat grid'],
+              ['reference', 'Reference reading'],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              className={`btn${(hasReference ? settings.timingSource : 'beat-grid') === m ? ' chosen' : ''}`}
+              disabled={m === 'reference' && !hasReference}
+              onClick={() => onChange({ ...settings, timingSource: m })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="muted m0-hold">
+          {hasReference
+            ? 'Beat grid: a steady metronome. Reference reading: the words land when a recorded reader says them (use Listen first), and the pulse follows her stressed syllables.'
+            : 'This piece has no recorded reading, so it runs on the beat grid.'}
+        </p>
 
         <h3>Pacing</h3>
         <div className="choices pace">

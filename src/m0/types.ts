@@ -44,6 +44,11 @@ export interface ChartLine {
   words: ChartWord[];
   /** = last word's end. */
   duration: number;
+  /**
+   * Reference reading only: where this line sits in the reading's audio clip (seconds from the clip
+   * start) and which clip time is line time 0 (the first syllable's vowel start).
+   */
+  refAudio?: { from: number; to: number; t0: number };
 }
 
 export interface TimingOptions {
@@ -231,6 +236,8 @@ export interface TakeLog {
   chartId: string;
   lineIndex: number;
   timing: TimingOptions;
+  /** Where the word times came from. Absent in old logs: 'beat-grid'. */
+  timingSource?: 'beat-grid' | 'reference';
   line: ChartLine;
   t0: number;
   calibration: Calibration;

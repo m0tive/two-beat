@@ -1,0 +1,15 @@
+# Credits
+
+Public-domain material needs no credit, but we give it anyway.
+
+## Reference reading (Sonnet 18)
+- **Reading:** Sonnet 18, from *Shakespeare's Sonnets (version 4)*, read by Elizabeth Klett for LibriVox, public domain. LibriVox catalogue page: https://librivox.org/2101 (section 02, "Sonnets 11-20"). The clip in `public/reference/sonnet-18/sonnet-18-klett.mp3` is a trimmed, mono, re-encoded cut of that recording (about 52 s); the rest of the recording is not in this repository. LibriVox recordings are released into the public domain: https://librivox.org/pages/public-domain/
+- **Text:** William Shakespeare, Sonnet 18 (1609 Quarto, modern spelling). Public domain.
+- **Alignment:** word and phone timings in `public/reference/sonnet-18/sonnet-18-klett.json` were made with the [Montreal Forced Aligner](https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner) (MIT licence, McAuliffe et al.), using the `english_us_arpa` acoustic model and pronunciation dictionary (v3.0.0), which are licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): "english_us_arpa acoustic model v3.0.0 and english_us_arpa dictionary v3.0.0, Montreal Corpus Tools, https://github.com/MontrealCorpusTools/mfa-models, CC BY 4.0". The dictionary derives from CMUdict (BSD-style licence, Carnegie Mellon University). The models are only used offline to make the JSON; they are not shipped. Syllables and stress were derived by our own scripts (`scripts/reference/`). The JSON is a derived work of the models' output; the credit above applies to it.
+
+## Fonts
+- **Permanent Marker**, Copyright 2010 Font Diner, Inc., [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), via [`@fontsource/permanent-marker`](https://fontsource.org/fonts/permanent-marker).
+- **Kalam**, Copyright 2014 Indian Type Foundry, [SIL Open Font License 1.1](https://openfontlicense.org/), via [`@fontsource/kalam`](https://fontsource.org/fonts/kalam).
+
+## Texts
+- *Hamlet* (Shakespeare), the "To be, or not to be" speech. Public domain.

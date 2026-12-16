@@ -1246,3 +1246,18 @@ textarea.mono {
 .talking.on {
   color: var(--bad-text);
 }
+
+/* Reference reading: Listen buttons and credit above the Cue row. */
+.m0-listen {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 16px 0;
+}
+.m0-credit {
+  flex: 1 1 100%;
+  font-size: 0.8rem;
+  color: var(--muted);
+}

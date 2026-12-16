@@ -1,6 +1,7 @@
 // Rehearsal settings and calibration persistence (localStorage), plus mapping to engine params.
 import type { DetectorParams } from '../../audio/api.ts';
 import { DEFAULT_TIMING } from '../chart.ts';
+import { DEFAULT_PIECE, isPieceId, type PieceId } from '../pieces.ts';
 import { DEFAULT_SCORE_PARAMS } from '../score.ts';
 import type { Calibration, MicMode, Pacing, ScoreParams, TimingOptions } from '../types.ts';
 
@@ -14,7 +15,14 @@ export const EMPHASIS_WEIGHTS: Record<EmphasisSetting, number> = {
   normal: 0.2,
 };
 
+/** Where word times come from: the metronome beat grid, or a recorded reading's alignment. */
+export type TimingSource = 'beat-grid' | 'reference';
+
 export interface M0Settings {
+  /** Which piece to rehearse. */
+  piece: PieceId;
+  /** Reference needs a piece with a reading (Sonnet 18); other pieces always use the beat grid. */
+  timingSource: TimingSource;
   bpm: number;
   /** patient: words wait for you; manic: runs on the clock after a count-in. */
   pacing: Pacing;
@@ -46,6 +54,8 @@ export interface M0Settings {
 }
 
 export const DEFAULT_SETTINGS: M0Settings = {
+  piece: DEFAULT_PIECE,
+  timingSource: 'beat-grid',
   bpm: DEFAULT_TIMING.bpm,
   pacing: 'patient',
   maxWaitBeats: 2,
@@ -115,6 +125,9 @@ export function sanitizeSettings(raw: unknown): M0Settings {
   if (typeof r.promptMode === 'string' && (MODES as readonly string[]).includes(r.promptMode)) {
     out.promptMode = r.promptMode as PromptMode;
   }
+  if (isPieceId(r.piece)) out.piece = r.piece;
+  if (r.timingSource === 'beat-grid' || r.timingSource === 'reference')
+    out.timingSource = r.timingSource;
   if (r.pacing === 'patient' || r.pacing === 'manic') out.pacing = r.pacing;
   if (r.mic === 'open' || r.mic === 'hold') out.mic = r.mic;
   if (typeof r.waitNever === 'boolean') out.waitNever = r.waitNever;

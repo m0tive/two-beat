@@ -31,6 +31,14 @@ function memStore(
 }
 
 describe('settings', () => {
+  it('stores the piece and timing source, dropping unknown values', () => {
+    const s = memStore();
+    saveSettings({ ...DEFAULT_SETTINGS, piece: 'sonnet-18', timingSource: 'reference' }, s);
+    expect(loadSettings(s)).toMatchObject({ piece: 'sonnet-18', timingSource: 'reference' });
+    const bad = sanitizeSettings({ piece: 'macbeth', timingSource: 'tap' });
+    expect(bad.piece).toBe(DEFAULT_SETTINGS.piece);
+    expect(bad.timingSource).toBe('beat-grid');
+  });
   it('returns defaults when nothing or garbage is stored', () => {
     expect(loadSettings(memStore())).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memStore({ [SETTINGS_KEY]: '{nope' }))).toEqual(DEFAULT_SETTINGS);

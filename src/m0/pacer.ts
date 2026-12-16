@@ -29,6 +29,7 @@
 //   move on exactly as if it had been hit at that moment (same re-anchoring). A later onset is not
 //   given to it.
 // - End: after the last word is hit/prompted, its remainder plays out; that moment is endAt.
+import { stressPulsePhase } from './chart.ts';
 import { anchorSyllable } from './score.ts';
 import type { ChartLine, PacedTiming } from './types.ts';
 
@@ -45,6 +46,11 @@ export interface PacerParams {
   armedAt?: number;
   /** Open mic: events count whether or not Speak is held. */
   openMic?: boolean;
+  /**
+   * Reference timing: the pulse follows these line times (stressed syllables) instead of the
+   * metronome beat grid.
+   */
+  pulseTimes?: number[];
 }
 
 export const DEFAULT_PACER: Omit<PacerParams, 'bpm' | 'micOffsetMs'> = {
@@ -213,7 +219,12 @@ export class Pacer {
       shownAt: s.shownAt[s.cur] ?? null,
       waitedS: s.frozenSince !== null ? Math.max(0, now - s.frozenSince) : 0,
       chartT: s.chartT,
-      beatPhase: s.chartT === null ? null : ((((s.chartT - this.phaseS) / this.beat) % 1) + 1) % 1,
+      beatPhase:
+        s.chartT === null
+          ? null
+          : this.p.pulseTimes
+            ? (stressPulsePhase(this.p.pulseTimes, s.chartT) ?? 1)
+            : ((((s.chartT - this.phaseS) / this.beat) % 1) + 1) % 1,
       endAt: s.endAt,
       lastPrompt,
     };

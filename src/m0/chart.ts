@@ -174,3 +174,113 @@ export const HAMLET: Chart = {
     },
   ],
 };
+
+const S = 'SONNET 18';
+/**
+ * Sonnet 18 (1609 Quarto text, modern spelling). Stress is the verse template (x / x / x / x / x /),
+ * i.e. the METRICAL stress, not the dictionary's: "SOME-time" is "some-TIME", "temperate" is
+ * "TEM-per-ATE" (promoted last syllable). The same stress is stored in the reference reading.
+ */
+export const SONNET_18: Chart = {
+  id: 'sonnet-18',
+  title: 'Sonnet 18: Shall I compare thee',
+  lines: [
+    {
+      speaker: S,
+      text: "Shall I compare thee to a summer's day?",
+      syllables: "shall I com-PARE thee TO a SUM-mer's DAY",
+    },
+    {
+      speaker: S,
+      text: 'Thou art more lovely and more temperate:',
+      syllables: 'thou ART more LOVE-ly AND more TEM-per-ATE',
+    },
+    {
+      speaker: S,
+      text: 'Rough winds do shake the darling buds of May,',
+      syllables: 'rough WINDS do SHAKE the DAR-ling BUDS of MAY',
+    },
+    {
+      speaker: S,
+      text: "And summer's lease hath all too short a date;",
+      syllables: "and SUM-mer's LEASE hath ALL too SHORT a DATE",
+    },
+    {
+      speaker: S,
+      text: 'Sometime too hot the eye of heaven shines,',
+      syllables: 'some-TIME too HOT the EYE of HEAV-en SHINES',
+    },
+    {
+      speaker: S,
+      text: "And often is his gold complexion dimm'd;",
+      syllables: "and OF-ten IS his GOLD com-PLEX-ion DIMM'D",
+    },
+    {
+      speaker: S,
+      text: 'And every fair from fair sometime declines,',
+      syllables: 'and EV-ery FAIR from FAIR some-TIME de-CLINES',
+    },
+    {
+      speaker: S,
+      text: "By chance or nature's changing course untrimm'd;",
+      syllables: "by CHANCE or NA-ture's CHANG-ing COURSE un-TRIMM'D",
+    },
+    {
+      speaker: S,
+      text: 'But thy eternal summer shall not fade,',
+      syllables: 'but THY e-TER-nal SUM-mer SHALL not FADE',
+    },
+    {
+      speaker: S,
+      text: "Nor lose possession of that fair thou ow'st;",
+      syllables: "nor LOSE pos-SES-sion OF that FAIR thou OW'ST",
+    },
+    {
+      speaker: S,
+      text: "Nor shall death brag thou wander'st in his shade,",
+      syllables: "nor SHALL death BRAG thou WAN-der'st IN his SHADE",
+    },
+    {
+      speaker: S,
+      text: "When in eternal lines to time thou grow'st:",
+      syllables: "when IN e-TER-nal LINES to TIME thou GROW'ST",
+    },
+    {
+      speaker: S,
+      text: 'So long as men can breathe or eyes can see,',
+      syllables: 'so LONG as MEN can BREATHE or EYES can SEE',
+    },
+    {
+      speaker: S,
+      text: 'So long lives this, and this gives life to thee.',
+      syllables: 'so LONG lives THIS and THIS gives LIFE to THEE',
+    },
+  ],
+};
+
+/** Line times of the stressed syllables: the "beats" of a reference reading. */
+export function stressTimes(line: ChartLine): number[] {
+  const out: number[] = [];
+  for (const w of line.words) for (const s of w.syllables) if (s.stressed) out.push(s.t);
+  return out;
+}
+
+/** How long a stress pulse takes to fade (s), at most. */
+export const STRESS_PULSE_S = 0.5;
+
+/**
+ * Pulse phase 0..1 at line time `t` for the reference timing: 0 at a stressed syllable, rising to 1
+ * over STRESS_PULSE_S or until the next stressed syllable, then resting at 1. null before the first.
+ */
+export function stressPulsePhase(times: number[], t: number): number | null {
+  let k = -1;
+  for (let i = 0; i < times.length; i++) {
+    if ((times[i] as number) <= t) k = i;
+    else break;
+  }
+  if (k < 0) return null;
+  const at = times[k] as number;
+  const next = times[k + 1];
+  const span = next === undefined ? STRESS_PULSE_S : Math.min(STRESS_PULSE_S, next - at);
+  return Math.min(1, (t - at) / Math.max(0.05, span));
+}

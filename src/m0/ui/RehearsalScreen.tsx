@@ -13,9 +13,11 @@ import { useMicState } from '../../diagnostics/engine.ts';
 import { downloadBlob } from '../../report/actions.ts';
 import { errorMessage } from '../../diagnostics/util.ts';
 import { micErrorText } from './micError.ts';
-import { buildLine, HAMLET } from '../chart.ts';
+import { buildLine, stressTimes } from '../chart.ts';
 import { LiveGrader } from '../liveGrade.ts';
 import { DEFAULT_PACER, Pacer } from '../pacer.ts';
+import { pieceById, publicUrl } from '../pieces.ts';
+import { defaultSpan, referenceToChartLines } from '../reference.ts';
 import { scoreTake } from '../score.ts';
 import type { Calibration, ChartLine, Grade, PacedTiming, TakeLog } from '../types.ts';
 import { CanvasView } from './CanvasView.tsx';
@@ -31,12 +33,14 @@ import {
   timingFromBpm,
   type M0Settings,
 } from './settings.ts';
+import { playSpan, type ListenHandle } from './listen.ts';
 import { SettingsDrawer } from './SettingsDrawer.tsx';
 import { SpeakButton } from './SpeakButton.tsx';
 import { pulseLevel } from './pulse.ts';
 import { drawStage } from './stageDraw.ts';
 import { beatPhaseS, clickSchedule, runTiming, TAIL_S } from './stageLayout.ts';
 import { SummaryPanel, type RunResult } from './SummaryPanel.tsx';
+import { useReading } from './useReading.ts';
 
 interface Seg {
   line: ChartLine;
@@ -48,6 +52,8 @@ interface Seg {
   pacer: Pacer | null;
   /** Live per-word grades for the edge pulse; null when Live feedback is off. */
   grader: LiveGrader | null;
+  /** Reference timing: line times of the stressed syllables the pulse flares on. */
+  pulseTimes: number[] | null;
   /** Manic only. */
   t0: number;
   countInStart: number;
@@ -59,6 +65,8 @@ interface Seg {
 }
 
 interface Run {
+  chartId: string;
+  reference: boolean;
   continuous: boolean;
   patient: boolean;
   openMic: boolean;
@@ -135,14 +143,45 @@ export function RehearsalScreen({
 
   const bpm = settings.bpm;
   const timing = useMemo(() => timingFromBpm(bpm), [bpm]);
+  const piece = pieceById(settings.piece);
+  const readingState = useReading(piece);
+  const reading = readingState.reading;
+  // Reference timing needs a piece with a reading; until it has loaded the beat grid is not used
+  // (the screen says it is loading) and if it fails the beat grid takes over.
+  const wantReference = piece.reference !== null && settings.timingSource === 'reference';
+  const useReference = wantReference && reading !== null;
   const chart = useMemo(() => {
     try {
-      const lines = HAMLET.lines.map((src) => buildLine(src, timing));
-      return { lines, error: lines.length === 0 ? 'The chart has no lines yet.' : null };
+      if (wantReference && readingState.loading) {
+        return { lines: [] as ChartLine[], error: 'Loading the reading…' };
+      }
+      if (useReference && reading) {
+        const speaker = piece.chart.lines[0]?.speaker ?? '';
+        const lines = referenceToChartLines(reading, speaker);
+        return { lines, error: null };
+      }
+      const lines = piece.chart.lines.map((src) => buildLine(src, timing));
+      return {
+        lines,
+        error:
+          lines.length === 0
+            ? 'The chart has no lines yet.'
+            : wantReference
+              ? `${readingState.error ?? 'No reading.'} Using the beat grid.`
+              : null,
+      };
     } catch (e) {
       return { lines: [] as ChartLine[], error: `Could not build the chart: ${errorMessage(e)}` };
     }
-  }, [timing]);
+  }, [
+    timing,
+    piece,
+    reading,
+    readingState.loading,
+    readingState.error,
+    useReference,
+    wantReference,
+  ]);
   const lines = chart.lines;
   const idx = Math.min(lineIndex, Math.max(0, lines.length - 1));
   const line = lines[idx] ?? null;
@@ -159,16 +198,51 @@ export function RehearsalScreen({
   const reducedMotionRef = useRef(false);
   /** Resolves when the previous run's recording has been closed (one recorder at a time). */
   const recBusy = useRef<Promise<unknown>>(Promise.resolve());
-  const live = useRef({ settings, line, lines, idx, floorDb });
+  const live = useRef({
+    settings,
+    line,
+    lines,
+    idx,
+    floorDb,
+    chartId: piece.chart.id,
+    reference: useReference,
+  });
   useEffect(() => {
-    live.current = { settings, line, lines, idx, floorDb };
+    live.current = {
+      settings,
+      line,
+      lines,
+      idx,
+      floorDb,
+      chartId: piece.chart.id,
+      reference: useReference,
+    };
     phaseRef.current = phase;
   });
 
   const updateSettings = useCallback((s: M0Settings) => {
-    setSettingsState(s);
+    setSettingsState((prev) => {
+      if (prev.piece !== s.piece) {
+        setLineIndex(0);
+        setResult(null);
+        setRunResult(null);
+        setPhase('idle');
+      }
+      return s;
+    });
     saveSettings(s);
   }, []);
+
+  // ---- Listen: play the reference reading (mic closed) --------------------------------------------
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const listenRef = useRef<ListenHandle | null>(null);
+  const [listening, setListening] = useState<'line' | 'all' | null>(null);
+  const [listenError, setListenError] = useState<string | null>(null);
+  const stopListen = useCallback(() => {
+    listenRef.current?.stop();
+    listenRef.current = null;
+  }, []);
+  useEffect(() => stopListen, [stopListen]);
 
   // Detector params follow the settings and this session's floor.
   useEffect(() => {
@@ -328,6 +402,7 @@ export function RehearsalScreen({
       pacer = new Pacer(ln, {
         ...DEFAULT_PACER,
         bpm: run.bpm,
+        ...(run.reference ? { pulseTimes: stressTimes(ln) } : {}),
         micOffsetMs: run.micOffsetMs,
         maxWaitBeats: run.maxWaitBeats,
         armedAt: p.startsAt,
@@ -356,6 +431,7 @@ export function RehearsalScreen({
       startsAt: p.startsAt,
       pacer,
       grader,
+      pulseTimes: run.reference ? stressTimes(ln) : null,
       t0: p.t0 ?? 0,
       countInStart: p.countInStart ?? 0,
       countIn: p.countIn ?? false,
@@ -437,9 +513,10 @@ export function RehearsalScreen({
             build: { commit: __COMMIT__, builtAt: __BUILD_TIME__ },
             browser,
             userAgent: navigator.userAgent,
-            chartId: HAMLET.id,
+            chartId: run.chartId,
             lineIndex: seg.lineIndex,
             timing: timingFromBpm(run.bpm),
+            timingSource: run.reference ? 'reference' : 'beat-grid',
             line: seg.line,
             t0,
             calibration: { ...calibration, floorDb: fl },
@@ -497,6 +574,7 @@ export function RehearsalScreen({
       if (ls.length === 0 || runRef.current || startingRef.current) return;
       if (engine.state === 'released') return; // the "Mic paused" prompt is showing
       startingRef.current = true;
+      stopListen();
       setRunError(null);
       setResult(null);
       setRunResult(null);
@@ -535,6 +613,8 @@ export function RehearsalScreen({
         }
         const tm = runTiming(cueT, s.bpm, first.duration, beatPhaseS(first, s.bpm));
         const run = {
+          chartId: live.current.chartId,
+          reference: live.current.reference,
           continuous,
           patient,
           openMic,
@@ -636,7 +716,7 @@ export function RehearsalScreen({
     },
     // finishRun/makeSeg read refs and stable props only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [engine, calibration],
+    [engine, calibration, stopListen],
   );
 
   const end = async () => {
@@ -704,6 +784,7 @@ export function RehearsalScreen({
         patient: seg?.pacer ? { view: seg.pacer.update(now), startsAt: seg.startsAt } : null,
         hint: idleHint(s),
         bpm: s.bpm,
+        pulseTimes: seg?.pulseTimes ?? null,
         mode: s.promptMode,
         ghost: s.ghost,
         levelDb: levelRef.current,
@@ -717,7 +798,29 @@ export function RehearsalScreen({
     [engine],
   );
 
+  const listen = async (what: 'line' | 'all') => {
+    const ref = piece.reference;
+    if (!ref || !reading) return;
+    if (listenRef.current) {
+      stopListen();
+      return;
+    }
+    setListenError(null);
+    if (engine.state === 'live') engine.stop(); // the mic is closed while the reading plays
+    const rl = reading.lines[idx];
+    const span = what === 'all' || !rl ? { from: 0, to: reading.durationS } : defaultSpan(rl);
+    const audio = (audioRef.current ??= new Audio());
+    setListening(what);
+    const handle = await playSpan(audio, publicUrl(ref.audioPath), span.from, span.to, (error) => {
+      listenRef.current = null;
+      setListening(null);
+      if (error) setListenError(error);
+    });
+    listenRef.current = handle;
+  };
+
   const go = (delta: number) => {
+    stopListen();
     if (lines.length === 0) return;
     setLineIndex((i) => (Math.min(i, lines.length - 1) + delta + lines.length) % lines.length);
     setResult(null);
@@ -803,6 +906,28 @@ export function RehearsalScreen({
         )}
       </div>
 
+      {phase === 'idle' && piece.reference && (
+        <div className="m0-listen">
+          <button
+            className="btn"
+            disabled={!reading || micPaused}
+            onClick={() => void listen('line')}
+          >
+            {listening === 'line' ? 'Stop' : 'Listen: this line'}
+          </button>
+          <button
+            className="btn"
+            disabled={!reading || micPaused}
+            onClick={() => void listen('all')}
+          >
+            {listening === 'all' ? 'Stop' : 'Listen: whole sonnet'}
+          </button>
+          <span className="m0-credit">
+            {piece.reference.credit}
+            {listenError ? ` (${listenError})` : ''}
+          </span>
+        </div>
+      )}
       {phase !== 'results' && (
         <div className="m0-controls">
           {speakVisible && (
