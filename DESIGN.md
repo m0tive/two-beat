@@ -118,7 +118,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 - **Musical scenes (later):** a backing track leaks into the mic. Require headphones for these scenes; maybe subtract the known track later.
 - **Known risks to test early on real iPhones:**
   - iOS may ignore the requested mic settings.
-  - iOS may route playback to the earpiece while the mic is open.
+  - iOS may route playback to the earpiece while the mic is open. **Confirmed** on an iPhone with Safari 27.2: with the mic open and echo cancellation off, all sound plays quietly from the earpiece, whatever `navigator.audioSession` type is set (`playback`/`ambient` are refused during capture). It matches an open WebKit bug (326286, iOS 26.2 onwards); echo cancellation on reportedly gives the loudspeaker but crackly, processed sound. For now we accept quieter iPhone audio while the mic is open, and keep the mic closed whenever it isn't needed. Details, sources and other iOS pitfalls (silent switch, Bluetooth call mode, interruptions, sample-rate changes, permission persistence): [docs/research/ios-audio.md](docs/research/ios-audio.md).
   - The audio context must be resumed from a tap.
   - Recovering after switching apps.
   - Keeping the screen awake with the Wake Lock API.
