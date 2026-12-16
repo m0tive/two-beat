@@ -6,14 +6,15 @@ import { errorMessage, flashElement, fmt } from '../../diagnostics/util.ts';
 import type { Calibration } from '../types.ts';
 import { micErrorText } from './micError.ts';
 
-export function StartStep({
-  engine,
-  onStarted,
-}: {
-  /** Already-running engine (e.g. from the phone check), if any. */
-  engine: AudioEngine | null;
-  onStarted: (e: AudioEngine) => void;
-}) {
+/**
+ * Close the mic after a measurement. A mic that was released because the page was hidden stays in
+ * that state so the "Mic paused" prompt shows (stop() would hide it).
+ */
+function closeUnlessPaused(engine: AudioEngine): void {
+  if (engine.state !== 'released') engine.stop();
+}
+
+export function StartStep({ onStarted }: { onStarted: (e: AudioEngine) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -21,6 +22,7 @@ export function StartStep({
   }, []);
 
   // No await before getUserMedia: getEngine() is already resolved by preloadEngine().
+  // The mic is only open while it is used: this tap opens it for the noise-floor measurement.
   const start = () => {
     setBusy(true);
     setError(null);
@@ -42,17 +44,12 @@ export function StartStep({
       <h2>Rehearsal</h2>
       <p>
         Words flash up one at a time on a steady beat. Hold <b>Speak</b> while you say them, and the
-        mic scores your timing. We need the microphone first. Use a quiet room.
+        mic scores your timing. Use a quiet room. The mic is only on while you are reading a line or
+        measuring, and off while you look at results.
       </p>
-      {engine ? (
-        <button className="btn big primary" onClick={() => onStarted(engine)}>
-          Microphone is on: continue
-        </button>
-      ) : (
-        <button className="btn big primary" disabled={busy} onClick={start}>
-          {busy ? 'Starting…' : 'Start microphone'}
-        </button>
-      )}
+      <button className="btn big primary" disabled={busy} onClick={start}>
+        {busy ? 'Starting…' : 'Start microphone'}
+      </button>
       {error && <p className="summary m0-error">{error}</p>}
     </section>
   );
@@ -76,9 +73,11 @@ export function QuietStep({
     engine
       .measureNoiseFloor(2)
       .then(({ floorDb }) => {
+        closeUnlessPaused(engine); // measurement over: close the mic
         if (!cancelled) onDoneRef.current(floorDb);
       })
       .catch((e: unknown) => {
+        closeUnlessPaused(engine);
         if (!cancelled) setError(errorMessage(e));
       });
     return () => {
@@ -97,7 +96,11 @@ export function QuietStep({
             className="btn big"
             onClick={() => {
               setError(null);
-              setAttempt((a) => a + 1);
+              // Reopen the mic inside this tap, then measure again.
+              engine.start().then(
+                () => setAttempt((a) => a + 1),
+                (e: unknown) => setError(micErrorText(e)),
+              );
             }}
           >
             Try again
@@ -133,10 +136,13 @@ export function CalibrationStep({
     setError(null);
     setPhase('loopback');
     try {
+      await engine.start(); // from the tap
       setLoop(await engine.measureLoopbackLatency());
     } catch (e) {
-      setError(errorMessage(e));
+      setError(micErrorText(e));
       setLoop(null);
+    } finally {
+      closeUnlessPaused(engine);
     }
     setPhase('clap-intro');
   };
@@ -146,6 +152,7 @@ export function CalibrationStep({
     setPhase('clap');
     setStatus('Get ready… 4');
     try {
+      await engine.start(); // from the tap
       const res = await engine.runClapCalibration({
         count: 8,
         countIn: 4,
@@ -160,9 +167,10 @@ export function CalibrationStep({
       setClap(res);
       setPhase('clap-result');
     } catch (e) {
-      setError(errorMessage(e));
+      setError(micErrorText(e));
       setPhase('clap-intro');
     } finally {
+      closeUnlessPaused(engine);
       setStatus('');
     }
   };

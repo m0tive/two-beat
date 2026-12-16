@@ -13,6 +13,8 @@ export async function runTest(id: string, body: () => Promise<void>): Promise<vo
   try {
     await body();
   } catch (e) {
+    // A test skipped while it was running keeps its "skipped" status.
+    if (reportStore.getState().tests[id]?.status === 'skipped') return;
     reportStore.update(id, {
       status: 'fail',
       summary: errorMessage(e),

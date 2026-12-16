@@ -1,3 +1,5 @@
+import type { MicState } from './micState.ts';
+
 // Shared contract between the audio engine (src/audio/**) and the diagnostics UI.
 // Changes here must be agreed by both sides.
 
@@ -98,7 +100,29 @@ export interface AudioEngine {
   readonly context: AudioContext;
   /** getUserMedia (AEC/NS/AGC off) + worklets + band-pass chain. Must be called from a user gesture. */
   start(): Promise<MicSettingsReport>;
+  /**
+   * Closes the mic and suspends the context. The context and the loaded worklet modules are kept,
+   * so the next start() only re-acquires the MediaStream and rebuilds the source side of the graph.
+   * The app opens the mic only while something uses it and calls this when that finishes.
+   */
   stop(): void;
+  /**
+   * Resumes the context and samples the clock without opening the mic (for tests that only need
+   * tap-to-audio-time mapping). Call from a tap; stop() ends it.
+   */
+  startClock(): Promise<void>;
+  /**
+   * Gives the mic back (page hidden): discards any recording, stops the mic tracks, disconnects
+   * the graph and suspends the context. Does nothing when the engine is 'off'. start() (from a tap)
+   * brings it back; nothing reopens it on its own.
+   */
+  release(reason?: string): void;
+  /** 'off' | 'starting' | 'live' | 'released' (released = paused because the page was hidden). */
+  readonly state: MicState;
+  /** Called after every state change. Returns an unsubscribe function. */
+  onStateChange(cb: (state: MicState, prev: MicState, reason?: string) => void): () => void;
+  /** The report from the most recent successful start(), if any. */
+  readonly lastReport: MicSettingsReport | null;
   /** The live mic track, if started (for lifecycle event logging). */
   readonly track: MediaStreamTrack | null;
   /** ~100 Hz frames. Returns an unsubscribe function. */
@@ -137,7 +161,4 @@ export interface AudioEngine {
   /** Map performance.now()/event.timeStamp (ms) to AudioContext time (s). */
   perfToAudioTime(perfMs: number): number;
   clockMappingStats(): ClockMappingStats;
-  /** Re-acquire the mic / resume the context after backgrounding. */
-  /** contextState may be the non-standard 'interrupted' on iOS, hence string. */
-  recover(): Promise<{ contextState: string; trackState: string }>;
 }

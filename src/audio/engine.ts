@@ -15,6 +15,7 @@ import { DEFAULT_DETECTOR_PARAMS, OnsetDetector } from './detector.ts';
 import { clapWindow, LOOPBACK_WINDOW, matchOnsets } from './latency.ts';
 import { median } from './stats.ts';
 import { encodeWav } from './wav.ts';
+import { micReducer, RELEASED_DURING_START, type MicEvent, type MicState } from './micState.ts';
 import { ChunkCollector, clampMaxSeconds } from './recording.ts';
 // `?worker&url` makes Vite compile the TS worklet to a standalone JS asset and
 // give us its URL (a plain `new URL('./x.ts', import.meta.url)` would inline raw TS).
@@ -29,6 +30,18 @@ async function permissionState(): Promise<string> {
     return s.state;
   } catch {
     return 'unsupported';
+  }
+}
+
+/** WebKit workaround: playback quality can stay degraded after the mic closes. */
+function resetAudioSession() {
+  const session = audioSession();
+  if (!session) return;
+  try {
+    session.type = 'playback';
+    session.type = 'auto';
+  } catch {
+    /* ignore */
   }
 }
 
@@ -52,6 +65,17 @@ export function createAudioEngine(): AudioEngine {
   let stage: MicStage = 'audio-context';
   let permissionBefore = 'unsupported';
   let permissionAfter = 'unsupported';
+
+  let micState: MicState = 'off';
+  let lastReport: MicSettingsReport | null = null;
+  /** Bumped by release()/stop(): a start() that sees it change was overtaken and must back out. */
+  let epoch = 0;
+  const stateListeners = new Set<(s: MicState, prev: MicState, reason?: string) => void>();
+  const dispatch = (ev: MicEvent, reason?: string) => {
+    const prev = micState;
+    micState = micReducer(prev, ev);
+    if (micState !== prev) for (const cb of [...stateListeners]) cb(micState, prev, reason);
+  };
 
   const detector = new OnsetDetector(DEFAULT_DETECTOR_PARAMS);
   const levelListeners = new Set<(f: LevelFrame) => void>();
@@ -181,8 +205,10 @@ export function createAudioEngine(): AudioEngine {
   /** Resolve when ctx.currentTime >= t (wall-clock guarded). */
   async function waitUntilContextTime(t: number): Promise<void> {
     const c = getCtx();
+    const myEpoch = epoch;
     const deadline = performance.now() + Math.max(0, t - c.currentTime) * 1000 + 3000;
     while (c.currentTime < t) {
+      if (epoch !== myEpoch) throw new Error('Interrupted: the mic was turned off');
       if (performance.now() > deadline) throw new Error('AudioContext clock is not advancing');
       await sleep(20);
     }
@@ -226,8 +252,28 @@ export function createAudioEngine(): AudioEngine {
       return trackRef;
     },
 
+    get state() {
+      return micState;
+    },
+    get lastReport() {
+      return lastReport;
+    },
+    onStateChange(cb) {
+      stateListeners.add(cb);
+      return () => stateListeners.delete(cb);
+    },
+
     async start() {
       stage = 'audio-context';
+      const myEpoch = epoch;
+      const stateBefore = micState;
+      dispatch({ type: 'start' });
+      const overtaken = () => {
+        if (epoch === myEpoch) return;
+        // release()/stop() ran while we were waiting for the browser: do not keep a mic they closed.
+        teardownGraph();
+        throw new Error(RELEASED_DURING_START);
+      };
       // Nothing is awaited before getUserMedia: Firefox needs the user gesture to show the prompt.
       const before = permissionState();
       try {
@@ -247,16 +293,25 @@ export function createAudioEngine(): AudioEngine {
           const mic = acquireMic();
           void before.then((s) => (permissionBefore = s));
           const s = await mic;
+          if (epoch !== myEpoch) {
+            for (const t of s.getTracks()) t.stop();
+            overtaken();
+          }
           stage = 'audio-context';
           await buildGraph(s);
+          overtaken();
         }
         permissionBefore = await before;
         await resumed.catch(() => undefined);
         await c.resume().catch(() => undefined);
         startClockSampling();
         permissionAfter = await permissionState();
-        return buildReport();
+        overtaken();
+        lastReport = buildReport();
+        dispatch({ type: 'started' });
+        return lastReport;
       } catch (e) {
+        dispatch({ type: 'failed', before: stateBefore });
         const err = e instanceof Error ? e : new Error(String(e));
         permissionBefore = await before;
         permissionAfter = await permissionState();
@@ -273,21 +328,34 @@ export function createAudioEngine(): AudioEngine {
       }
     },
 
+    async startClock() {
+      const c = getCtx();
+      const resumed = c.resume(); // begins inside the tap
+      startClockSampling();
+      await resumed;
+    },
+
+    release(reason = 'hidden') {
+      if (micState === 'off') return;
+      epoch++;
+      if (clockTimer) clearInterval(clockTimer);
+      clockTimer = null;
+      // Throw the recording away first: teardownGraph would otherwise close it out with its audio.
+      activeRecording?.discard();
+      teardownGraph();
+      resetAudioSession();
+      void ctx?.suspend().catch(() => undefined);
+      dispatch({ type: 'release' }, reason);
+    },
+
     stop() {
+      epoch++;
       if (clockTimer) clearInterval(clockTimer);
       clockTimer = null;
       teardownGraph();
-      const session = audioSession();
-      if (session) {
-        // WebKit workaround: playback quality can stay degraded after the mic closes.
-        try {
-          session.type = 'playback';
-          session.type = 'auto';
-        } catch {
-          /* ignore */
-        }
-      }
+      resetAudioSession();
       void ctx?.suspend().catch(() => undefined);
+      dispatch({ type: 'stop' });
     },
 
     onLevel(cb) {
@@ -483,40 +551,6 @@ export function createAudioEngine(): AudioEngine {
 
     clockMappingStats(): ClockMappingStats {
       return mapper.stats();
-    },
-
-    async recover() {
-      const c = getCtx();
-      try {
-        await c.resume();
-      } catch {
-        /* reported via state */
-      }
-      let t = trackRef;
-      if (!t || t.readyState === 'ended') {
-        teardownGraph();
-        try {
-          await buildGraph(await acquireMic());
-        } catch {
-          /* trackState reports 'none' */
-        }
-      } else if (t.muted) {
-        await sleep(500);
-        if (t.muted) {
-          teardownGraph();
-          try {
-            await buildGraph(await acquireMic());
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-      t = trackRef;
-      startClockSampling();
-      return {
-        contextState: c.state,
-        trackState: t ? `${t.readyState}${t.muted ? '+muted' : ''}` : 'none',
-      };
     },
   };
   return engine;

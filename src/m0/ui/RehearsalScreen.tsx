@@ -8,8 +8,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { AudioEngine, LevelFrame, Onset, WavRecording } from '../../audio/api.ts';
+import { MicResumePrompt } from '../../diagnostics/MicResumePrompt.tsx';
+import { useMicState } from '../../diagnostics/engine.ts';
 import { downloadBlob } from '../../report/actions.ts';
 import { errorMessage } from '../../diagnostics/util.ts';
+import { micErrorText } from './micError.ts';
 import { buildLine, HAMLET } from '../chart.ts';
 import { LiveGrader } from '../liveGrade.ts';
 import { DEFAULT_PACER, Pacer } from '../pacer.ts';
@@ -86,6 +89,12 @@ type Phase = 'idle' | 'running' | 'scoring' | 'results';
 /** Recording continues this long after the run ends so the last word is not clipped. */
 const WAV_TAIL_S = 0.5;
 
+/** Read through a function so TypeScript does not narrow the state across awaits. */
+const isPaused = (e: AudioEngine) => e.state === 'released';
+
+/** A WAV with no samples is just this header. */
+const WAV_HEADER_BYTES = 44;
+
 const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function idleHint(s: M0Settings): [string, string] {
@@ -121,6 +130,8 @@ export function RehearsalScreen({
   const [takeCount, setTakeCount] = useState(0);
   const [runError, setRunError] = useState<string | null>(null);
   const browser = calibration.browser;
+  const micState = useMicState(engine);
+  const micPaused = micState === 'released';
 
   const bpm = settings.bpm;
   const timing = useMemo(() => timingFromBpm(bpm), [bpm]);
@@ -212,38 +223,64 @@ export function RehearsalScreen({
     return () => mq.removeEventListener('change', on);
   }, []);
 
-  // Wake lock while here; re-acquire and recover the mic when the page comes back.
+  // Wake lock while the page is visible. Hiding releases it (the browser does too); coming back
+  // takes it again. The mic itself is NOT reopened here: see the released handler below.
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;
     let dead = false;
+    const release = () => {
+      const l = lock;
+      lock = null;
+      void l?.release().catch(() => undefined);
+    };
     const acquire = async () => {
+      if (document.visibilityState !== 'visible' || lock) return;
       try {
         const l = await navigator.wakeLock.request('screen');
-        if (dead) await l.release();
+        if (dead || document.visibilityState !== 'visible') await l.release();
         else lock = l;
       } catch {
         /* unsupported or refused: not essential */
       }
     };
     void acquire();
-    const onVis = () => {
-      if (document.visibilityState !== 'visible') return;
-      void acquire();
-      void engine
-        .recover()
-        .then(() => {
-          const { settings: s, floorDb: f } = live.current;
-          engine.setDetectorParams(detectorFromSettings(s, f));
-        })
-        .catch(() => undefined);
-    };
+    const onVis = () => (document.visibilityState === 'visible' ? void acquire() : release());
     document.addEventListener('visibilitychange', onVis);
     return () => {
       dead = true;
       document.removeEventListener('visibilitychange', onVis);
-      void lock?.release().catch(() => undefined);
+      release();
     };
-  }, [engine]);
+  }, []);
+
+  // The mic is released when the page is hidden (see diagnostics/engine.ts). A run in flight is
+  // abandoned cleanly: the drivers stop, the recording is discarded and the partial take is not
+  // scored. Takes already completed stay in the session. When the user turns the mic back on,
+  // the detector gets this screen's settings again.
+  useEffect(
+    () =>
+      engine.onStateChange((s, prev) => {
+        if (s !== 'live') levelRef.current = -120; // no stale meter while the mic is off
+        if (s === 'released') {
+          const r = runRef.current;
+          if (r) {
+            r.cancelled = true;
+            r.rec?.discard();
+            runRef.current = null;
+            holdingRef.current = false;
+            pulseRef.current = null;
+            setRunError('Run abandoned: you left the page, so the mic was turned off. Not scored.');
+          }
+          // A finished take's WAV may still be closing; it is gone with the mic.
+          setWavReadyAt(null);
+          setPhase((p) => (p === 'running' || p === 'scoring' ? 'idle' : p));
+        } else if (s === 'live' && prev !== 'live') {
+          const { settings: st, floorDb: f } = live.current;
+          engine.setDetectorParams(detectorFromSettings(st, f));
+        }
+      }),
+    [engine],
+  );
 
   // Abandon any run on unmount.
   useEffect(
@@ -253,7 +290,9 @@ export function RehearsalScreen({
         runRef.current.rec?.discard();
       }
       runRef.current = null;
+      engine.stop(); // leaving the screen: the mic goes off
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -328,10 +367,19 @@ export function RehearsalScreen({
   const finishRun = (run: Run, stopAt: number | null) => {
     // Stop the recording a short tail after the run ends; the WAV is ready right after that.
     const rec = run.rec;
+    // The mic is only open while a run is in progress: close it once the recording has its tail,
+    // unless a new run has already started.
+    const closeMic = () => {
+      if (!runRef.current && !startingRef.current && engine.state === 'live') engine.stop();
+    };
+    if (!rec) queueMicrotask(closeMic);
     if (rec) {
       run.wavReadyAt = engine.context.currentTime + WAV_TAIL_S + 0.1;
       run.wav = sleepMs(WAV_TAIL_S * 1000)
         .then(() => rec.stop())
+        .finally(closeMic)
+        // A recording the engine discarded (mic released) comes back as a header-only WAV.
+        .then((b) => (b.size > WAV_HEADER_BYTES ? b : null))
         .catch(() => null);
       recBusy.current = run.wav;
     }
@@ -447,12 +495,15 @@ export function RehearsalScreen({
     async (startDown: number | null) => {
       const { settings: s, lines: ls, idx: startIdx, floorDb: fl } = live.current;
       if (ls.length === 0 || runRef.current || startingRef.current) return;
+      if (engine.state === 'released') return; // the "Mic paused" prompt is showing
       startingRef.current = true;
       setRunError(null);
       setResult(null);
       setRunResult(null);
       try {
-        await engine.context.resume();
+        // The mic is only open while a run needs it: this tap opens it (and resumes the audio
+        // context inside the gesture, which iOS requires). finishRun closes it again.
+        await engine.start();
         await recBusy.current;
         // One WAV for the whole run, stopped by finishRun. Started before the cue so that
         // wavStartT <= cueT; wavStartT is the recorder's own first-sample time.
@@ -461,6 +512,10 @@ export function RehearsalScreen({
           rec = await engine.startRecording();
         } catch {
           /* no WAV this run (recorder busy or unavailable) */
+        }
+        if (engine.state !== 'live') {
+          rec?.discard();
+          return; // the page was hidden while we were getting ready
         }
         // Fresh detector settings. setDetectorParams does NOT reset the detector state.
         engine.setDetectorParams(detectorFromSettings(s, fl));
@@ -572,7 +627,8 @@ export function RehearsalScreen({
       } catch (e) {
         runRef.current?.rec?.discard();
         runRef.current = null;
-        setRunError(errorMessage(e));
+        if (!isPaused(engine)) engine.stop();
+        setRunError(micErrorText(e));
         setPhase('idle');
       } finally {
         startingRef.current = false;
@@ -598,6 +654,7 @@ export function RehearsalScreen({
       runRef.current.rec?.discard();
     }
     runRef.current = null;
+    if (!isPaused(engine)) engine.stop();
     setPhase('idle');
   };
 
@@ -687,7 +744,7 @@ export function RehearsalScreen({
 
   const busy = phase === 'running' || phase === 'scoring';
   const err = chart.error ?? runError;
-  const tapToStart = phase === 'idle' && settings.mic === 'open' && line !== null;
+  const tapToStart = phase === 'idle' && settings.mic === 'open' && line !== null && !micPaused;
 
   return (
     <div className="m0">
@@ -720,6 +777,13 @@ export function RehearsalScreen({
       <div className="m0-stage" onClick={tapToStart ? () => void begin(null) : undefined}>
         <CanvasView className="m0-canvas" animate draw={draw} label="Stage" noGestures />
         {err && <p className="summary m0-error m0-stage-error">{err}</p>}
+        <MicResumePrompt
+          engine={engine}
+          overlay
+          actionLabel="Continue"
+          // The next Cue opens the mic itself; continuing just clears the pause.
+          onResume={() => engine.stop()}
+        />
         {phase === 'results' && runResult && (
           <SummaryPanel
             result={{ ...runResult, wavInS: wavPending ? wavInS : null }}
@@ -746,7 +810,7 @@ export function RehearsalScreen({
           )}
           <button
             className={`m0-cue${speakVisible ? '' : ' wide'}`}
-            disabled={!line || phase === 'scoring'}
+            disabled={!line || phase === 'scoring' || micPaused}
             onClick={() => (phase === 'running' ? void end() : void begin(null))}
           >
             {phase === 'running' ? 'End' : 'Cue'}

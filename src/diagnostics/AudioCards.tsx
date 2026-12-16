@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClapResult, LoopbackResult, MicSettingsReport } from '../audio/api.ts';
 import { downloadBlob } from '../report/actions.ts';
 import { reportStore } from '../report/store.ts';
-import { getEngine, requireMic, setMicStarted } from './engine.ts';
+import { getEngine } from './engine.ts';
+import { openMic, withMic } from './withMic.ts';
 import { wavInfo } from './wavInfo.ts';
 import { BeatCircle, Card, Question, RunButton } from './ui.tsx';
-import { micErrorAdvice, micErrorInfo } from './verdicts.ts';
 import { onsetsInWindow } from './onsets.ts';
 import { PACES, takesSummary, type Pace, type Take } from './takes.ts';
 import { browserName, fmt, flashElement, sleep, useCountdown } from './util.ts';
@@ -36,25 +36,8 @@ async function startMic(id: string): Promise<{
   rep: MicSettingsReport;
   verdict: ReturnType<typeof micVerdict>;
 } | null> {
-  const engine = await getEngine();
-  try {
-    const rep = await engine.start();
-    setMicStarted(engine);
-    return { rep, verdict: micVerdict(rep) };
-  } catch (e) {
-    const info = micErrorInfo(e);
-    if (!info) throw e;
-    const advice = micErrorAdvice(info);
-    reportStore.update(id, {
-      status: 'fail',
-      summary:
-        `Failed at ${info.stage}: ${info.name}${info.message ? ` (${info.message})` : ''}. ` +
-        `Mic permission was "${info.permissionBefore}" before, "${info.permissionAfter}" after.` +
-        (advice ? ` ${advice}` : ''),
-      data: { ...info },
-    });
-    return null;
-  }
+  const opened = await openMic(id);
+  return opened ? { rep: opened.report, verdict: micVerdict(opened.report) } : null;
 }
 
 export function MicCard() {
@@ -63,7 +46,7 @@ export function MicCard() {
       id="mic-start"
       n={2}
       title="Microphone"
-      instruction="Tap the button and allow the microphone. Say something and watch the line at the top move."
+      instruction="Tap the button and allow the microphone. Say something for a few seconds and watch the line at the top move. The mic switches itself off again; each test turns it on only while it needs it."
       skippable={false}
     >
       <RunButton
@@ -71,7 +54,14 @@ export function MicCard() {
         label="Allow microphone"
         onRun={async () => {
           const r = await startMic('mic-start');
-          if (r) reportStore.update('mic-start', { ...r.verdict, data: r.rep });
+          if (!r) return;
+          try {
+            // Keep it open a few seconds so the level line at the top can be watched.
+            await sleep(4000);
+            reportStore.update('mic-start', { ...r.verdict, data: r.rep });
+          } finally {
+            (await getEngine()).stop();
+          }
         }}
       />
     </Card>
@@ -89,17 +79,18 @@ export function NoiseFloorCard() {
     >
       <RunButton
         id="noise-floor"
-        onRun={async () => {
-          const engine = requireMic();
-          void cd.run(3);
-          const { floorDb } = await engine.measureNoiseFloor(3);
-          const gate = engine.getDetectorParams().gateDb;
-          reportStore.update('noise-floor', {
-            status: floorDb <= -40 ? 'pass' : floorDb <= -30 ? 'warn' : 'fail',
-            summary: `Background level ${fmt(floorDb, 1, ' dB')}. Detection threshold ${fmt(gate, 1, ' dB')}.`,
-            data: { floorDb, gateDb: gate },
-          });
-        }}
+        onRun={() =>
+          withMic('noise-floor', async (engine) => {
+            void cd.run(3);
+            const { floorDb } = await engine.measureNoiseFloor(3);
+            const gate = engine.getDetectorParams().gateDb;
+            reportStore.update('noise-floor', {
+              status: floorDb <= -40 ? 'pass' : floorDb <= -30 ? 'warn' : 'fail',
+              summary: `Background level ${fmt(floorDb, 1, ' dB')}. Detection threshold ${fmt(gate, 1, ' dB')}.`,
+              data: { floorDb, gateDb: gate },
+            });
+          })
+        }
       />
       {cd.value !== null && <p className="countdown">Quiet… {cd.value}</p>}
     </Card>
@@ -116,26 +107,27 @@ export function SpeakerCard() {
     >
       <RunButton
         id="speaker-routing"
-        onRun={async () => {
-          const engine = requireMic();
-          let before = -120;
-          let during = -120;
-          let playing = false;
-          const off = engine.onLevel((f) => {
-            if (playing) during = Math.max(during, f.db);
-            else before = Math.max(before, f.db);
-          });
-          await sleep(300);
-          playing = true;
-          await engine.playTone({ freq: 440, seconds: 1, gain: 0.3 });
-          playing = false;
-          off();
-          reportStore.update('speaker-routing', {
-            status: 'warn',
-            summary: `Mic heard ${fmt(during, 1, ' dB')} during the beep (${fmt(before, 1, ' dB')} before). Please answer below.`,
-            data: { micPeakBeforeDb: before, micPeakDuringToneDb: during },
-          });
-        }}
+        onRun={() =>
+          withMic('speaker-routing', async (engine) => {
+            let before = -120;
+            let during = -120;
+            let playing = false;
+            const off = engine.onLevel((f) => {
+              if (playing) during = Math.max(during, f.db);
+              else before = Math.max(before, f.db);
+            });
+            await sleep(300);
+            playing = true;
+            await engine.playTone({ freq: 440, seconds: 1, gain: 0.3 });
+            playing = false;
+            off();
+            reportStore.update('speaker-routing', {
+              status: 'warn',
+              summary: `Mic heard ${fmt(during, 1, ' dB')} during the beep (${fmt(before, 1, ' dB')} before). Please answer below.`,
+              data: { micPeakBeforeDb: before, micPeakDuringToneDb: during },
+            });
+          })
+        }
       />
       <Question
         id="speaker-routing"
@@ -170,11 +162,12 @@ export function LoopbackCard() {
     >
       <RunButton
         id="loopback-latency"
-        onRun={async () => {
-          const engine = requireMic();
-          const res = await engine.measureLoopbackLatency({ clicks: 8 });
-          reportStore.update('loopback-latency', loopbackResult(res));
-        }}
+        onRun={() =>
+          withMic('loopback-latency', async (engine) => {
+            const res = await engine.measureLoopbackLatency({ clicks: 8 });
+            reportStore.update('loopback-latency', loopbackResult(res));
+          })
+        }
       />
     </Card>
   );
@@ -210,39 +203,40 @@ export function ClapCard() {
       {status && <p className="countdown">{status}</p>}
       <RunButton
         id="clap-calibration"
-        onRun={async () => {
-          const engine = requireMic();
-          setStatus('Get ready… 4 3 2 1');
-          try {
-            const res: ClapResult = await engine.runClapCalibration({
-              count: SCORED,
-              countIn: COUNT_IN,
-              intervalS: BEAT_INTERVAL_S,
-              // Never audible: the mic would hear the speaker and count it as a clap.
-              audibleClick: false,
-              onBeat: (i) => {
-                flashElement(beat.current);
-                setStatus(
-                  i < COUNT_IN
-                    ? `Get ready… ${COUNT_IN - i}`
-                    : `Beat ${i - COUNT_IN + 1} of ${SCORED}`,
-                );
-              },
-            });
-            reportStore.update('clap-calibration', {
-              status: res.detected >= 5 ? 'pass' : 'warn',
-              summary: `Heard ${res.detected} of ${res.expected} claps. You clapped ${fmt(res.medianMs, 0, ' ms')} after the beat (spread ${fmt(res.spreadMs, 0, ' ms')}).`,
-              data: {
-                ...res,
+        onRun={() =>
+          withMic('clap-calibration', async (engine) => {
+            setStatus('Get ready… 4 3 2 1');
+            try {
+              const res: ClapResult = await engine.runClapCalibration({
+                count: SCORED,
                 countIn: COUNT_IN,
-                bpm: 60,
+                intervalS: BEAT_INTERVAL_S,
+                // Never audible: the mic would hear the speaker and count it as a clap.
                 audibleClick: false,
-              },
-            });
-          } finally {
-            setStatus('');
-          }
-        }}
+                onBeat: (i) => {
+                  flashElement(beat.current);
+                  setStatus(
+                    i < COUNT_IN
+                      ? `Get ready… ${COUNT_IN - i}`
+                      : `Beat ${i - COUNT_IN + 1} of ${SCORED}`,
+                  );
+                },
+              });
+              reportStore.update('clap-calibration', {
+                status: res.detected >= 5 ? 'pass' : 'warn',
+                summary: `Heard ${res.detected} of ${res.expected} claps. You clapped ${fmt(res.medianMs, 0, ' ms')} after the beat (spread ${fmt(res.spreadMs, 0, ' ms')}).`,
+                data: {
+                  ...res,
+                  countIn: COUNT_IN,
+                  bpm: 60,
+                  audibleClick: false,
+                },
+              });
+            } finally {
+              setStatus('');
+            }
+          })
+        }
       />
     </Card>
   );
@@ -281,40 +275,41 @@ export function SyllableCard() {
       </div>
       <RunButton
         id="syllable-read"
-        onRun={async () => {
-          const engine = requireMic();
-          const runPace = pace;
-          await cd.run(3);
-          const raw: number[] = [];
-          const t0 = engine.context.currentTime;
-          const off = engine.onOnset((o) => raw.push(o.t));
-          const rec = engine.recordWav(SYLLABLE_WINDOW_S + 0.5);
-          await sleep(SYLLABLE_WINDOW_S * 1000 + SYLLABLE_GRACE_MS);
-          off();
-          const blob = await rec;
-          const info = wavInfo(await blob.arrayBuffer());
-          setWav({
-            blob,
-            name: `syllables-11-${browserName(navigator.userAgent)}-${runPace}-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
-          });
-          const times = onsetsInWindow(raw, t0, t0 + SYLLABLE_WINDOW_S);
-          const recording = info ? { durationS: info.durationS, peakDb: info.peakDb } : null;
-          const prev = reportStore.getState().tests['syllable-read']?.data as
-            { takes?: Take[] } | undefined;
-          const take: Take = {
-            pace: runPace,
-            detected: times.length,
-            expected: SYLLABLE_EXPECTED,
-            onsetTimesS: times,
-            recording,
-          };
-          const takes = [...(prev?.takes ?? []), take];
-          reportStore.update('syllable-read', {
-            status: 'pass',
-            summary: takesSummary(takes),
-            data: { ...take, takes },
-          });
-        }}
+        onRun={() =>
+          withMic('syllable-read', async (engine) => {
+            const runPace = pace;
+            await cd.run(3);
+            const raw: number[] = [];
+            const t0 = engine.context.currentTime;
+            const off = engine.onOnset((o) => raw.push(o.t));
+            const rec = engine.recordWav(SYLLABLE_WINDOW_S + 0.5);
+            await sleep(SYLLABLE_WINDOW_S * 1000 + SYLLABLE_GRACE_MS);
+            off();
+            const blob = await rec;
+            const info = wavInfo(await blob.arrayBuffer());
+            setWav({
+              blob,
+              name: `syllables-11-${browserName(navigator.userAgent)}-${runPace}-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
+            });
+            const times = onsetsInWindow(raw, t0, t0 + SYLLABLE_WINDOW_S);
+            const recording = info ? { durationS: info.durationS, peakDb: info.peakDb } : null;
+            const prev = reportStore.getState().tests['syllable-read']?.data as
+              { takes?: Take[] } | undefined;
+            const take: Take = {
+              pace: runPace,
+              detected: times.length,
+              expected: SYLLABLE_EXPECTED,
+              onsetTimesS: times,
+              recording,
+            };
+            const takes = [...(prev?.takes ?? []), take];
+            reportStore.update('syllable-read', {
+              status: 'pass',
+              summary: takesSummary(takes),
+              data: { ...take, takes },
+            });
+          })
+        }
       />
       {cd.value !== null && <p className="countdown">{cd.value}</p>}
       {wav && <WavActions blob={wav.blob} filename={wav.name} />}
@@ -383,21 +378,22 @@ export function RecordCard() {
       </blockquote>
       <RunButton
         id="record-wav"
-        onRun={async () => {
-          const engine = requireMic();
-          const p = engine.recordWav(10);
-          void cd.run(10);
-          const b = await p;
-          const info = wavInfo(await b.arrayBuffer());
-          setBlob(b);
-          reportStore.update('record-wav', {
-            status: info && info.peakDb !== null && info.peakDb > -60 ? 'pass' : 'warn',
-            summary: info
-              ? `${fmt(info.durationS, 1, ' s')} at ${info.sampleRate} Hz, loudest point ${fmt(info.peakDb, 1, ' dB')}.`
-              : 'Recorded, but could not read the file.',
-            data: info ? { ...info, bytes: b.size } : { bytes: b.size },
-          });
-        }}
+        onRun={() =>
+          withMic('record-wav', async (engine) => {
+            const p = engine.recordWav(10);
+            void cd.run(10);
+            const b = await p;
+            const info = wavInfo(await b.arrayBuffer());
+            setBlob(b);
+            reportStore.update('record-wav', {
+              status: info && info.peakDb !== null && info.peakDb > -60 ? 'pass' : 'warn',
+              summary: info
+                ? `${fmt(info.durationS, 1, ' s')} at ${info.sampleRate} Hz, loudest point ${fmt(info.peakDb, 1, ' dB')}.`
+                : 'Recorded, but could not read the file.',
+              data: info ? { ...info, bytes: b.size } : { bytes: b.size },
+            });
+          })
+        }
       />
       {cd.value !== null && <p className="countdown">Reading… {cd.value}</p>}
       {blob && <WavActions blob={blob} filename="two-beat.wav" />}
@@ -435,11 +431,15 @@ export function HeadsetCard() {
         onRun={async () => {
           const engine = await getEngine();
           engine.stop();
-          setMicStarted(null);
           const r = await startMic('headset');
           if (!r) return;
           const { rep, verdict } = r;
-          const loop = await engine.measureLoopbackLatency({ clicks: 8 });
+          let loop;
+          try {
+            loop = await engine.measureLoopbackLatency({ clicks: 8 });
+          } finally {
+            engine.stop();
+          }
           const key = `headset-${type}`;
           const lb = loopbackResult(loop);
           reportStore.update(key, {

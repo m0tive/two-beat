@@ -27,6 +27,7 @@ export function TouchClockCard() {
   const finish = async () => {
     const engine = await getEngine();
     const stats = engine.clockMappingStats();
+    engine.stop(); // the clock was running without the mic; let the audio hardware go
     const t = taps.current;
     // Compare spacing in perf time vs mapped audio time: should match.
     const drift: number[] = [];
@@ -58,7 +59,7 @@ export function TouchClockCard() {
             if (count >= 10) return;
             const delayMs = performance.now() - e.timeStamp;
             const engine = await getEngine();
-            void engine.context.resume().catch(() => undefined);
+            void engine.startClock().catch(() => undefined);
             taps.current.push({
               perfMs: round(e.timeStamp, 2) ?? 0,
               audioS: round(engine.perfToAudioTime(e.timeStamp), 5) ?? 0,

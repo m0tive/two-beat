@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import { closeMic } from './engine.ts';
 import { runTest } from './util.ts';
 import { reportStore, useTestResult, type TestResult, type TestStatus } from '../report/store.ts';
 
@@ -39,7 +40,10 @@ export function Card(props: {
         <button
           type="button"
           className="link"
-          onClick={() => reportStore.update(props.id, { status: 'skipped', summary: 'Skipped' })}
+          onClick={() => {
+            reportStore.update(props.id, { status: 'skipped', summary: 'Skipped' });
+            closeMic();
+          }}
         >
           Skip this test
         </button>

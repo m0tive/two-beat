@@ -1,6 +1,6 @@
 import type { AudioEngine } from '../audio/api.ts';
 import { getAudioSession } from './engine.ts';
-import type { Candidate, SettingResult } from './speakerExperiment.ts';
+import { audioConstraintsFor, type Candidate, type SettingResult } from './speakerExperiment.ts';
 import { sleep } from './util.ts';
 
 const peakDb = (peak: number) => (peak > 0 ? Math.round(20 * Math.log10(peak) * 10) / 10 : -120);
@@ -15,9 +15,9 @@ const peakDb = (peak: number) => (peak > 0 ? Math.round(20 * Math.log10(peak) * 
  *     the setting under test is not confounded by the engine's earlier 'play-and-record'.
  *  2. Applies `candidate.before` (nothing for "untouched"), then getUserMedia with the engine's
  *     constraints (no echo cancellation, noise suppression or AGC), then `candidate.afterMic`.
- *  3. Reads back audioSession.type, mic track state and context state, plays the tone,
+ *  3. Reads back audioSession.type, the track's settings, context state and latencies, plays the tone,
  *     measures mic peak dB before and during it.
- *  4. Tears down its own stream/context and, if the engine's mic was running, starts it again
+ *  4. Tears down its own stream/context and, if the engine's mic was live, starts it again
  *     (engine.start() sets the engine's normal session type).
  */
 export async function runSpeakerCandidate(
@@ -33,14 +33,20 @@ export async function runSpeakerCandidate(
     typeDuring: null,
     micTrack: null,
     contextState: 'unknown',
+    requested: null,
+    trackSettings: null,
+    outputLatency: null,
+    baseLatency: null,
     micBeforeDb: null,
     micDuringDb: null,
   };
   let stream: MediaStream | null = null;
   let ctx: AudioContext | null = null;
   let timer: number | undefined;
+  let wasLive = false;
   try {
     // ---- synchronous part, inside the user gesture ----
+    wasLive = engine?.state === 'live';
     engine?.stop();
     result.typeBefore = read();
     ctx = new AudioContext();
@@ -50,13 +56,14 @@ export async function runSpeakerCandidate(
       try {
         session.type = t;
       } catch (e) {
+        result.threw = true; // the browser refused this setting: record it as an error
         result.error = `could not set type "${t}": ${String(e)}`;
       }
     };
     setType(candidate.before);
-    const gum = navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    const audio = audioConstraintsFor(candidate);
+    result.requested = audio;
+    const gum = navigator.mediaDevices.getUserMedia({ audio });
     // ---- async part ----
     stream = await Promise.race([
       gum,
@@ -97,6 +104,9 @@ export async function runSpeakerCandidate(
     phase = 'during';
     result.typeDuring = read();
     const track = stream.getAudioTracks()[0];
+    result.trackSettings = track ? track.getSettings() : null;
+    result.outputLatency = Number.isFinite(ctx.outputLatency) ? ctx.outputLatency : null;
+    result.baseLatency = Number.isFinite(ctx.baseLatency) ? ctx.baseLatency : null;
     result.micTrack = track
       ? { readyState: track.readyState, muted: track.muted, enabled: track.enabled }
       : null;
@@ -105,6 +115,7 @@ export async function runSpeakerCandidate(
     result.micBeforeDb = peakDb(peaks.before);
     result.micDuringDb = peakDb(peaks.during);
   } catch (e) {
+    result.threw = true;
     result.error = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     if (ctx) result.contextState = ctx.state;
   } finally {
@@ -112,13 +123,13 @@ export async function runSpeakerCandidate(
     stream?.getTracks().forEach((t) => t.stop());
     await ctx?.close().catch(() => undefined);
     // Restore the engine's normal behaviour.
-    if (engine) {
+    if (engine && wasLive) {
       try {
         await engine.start();
       } catch (e) {
         result.error = `${result.error ?? ''} engine restart failed: ${String(e)}`.trim();
       }
-    } else if (session) {
+    } else if (session && !engine) {
       try {
         session.type = 'auto';
       } catch {

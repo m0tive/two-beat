@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { decodeWav } from '../audio/wav.ts';
 import { reportStore } from '../report/store.ts';
 import { WavActions } from './AudioCards.tsx';
-import { getEngine, requireMic } from './engine.ts';
+import { requireMic } from './engine.ts';
+import { withMic } from './withMic.ts';
 import { Card, RunButton } from './ui.tsx';
 import {
   analyseTake,
@@ -140,71 +141,71 @@ export function StressCard() {
       {prompt && <p className="stress-prompt">{prompt}</p>}
       <RunButton
         id="stress-check"
-        onRun={async () => {
-          const engine = await getEngine();
-          requireMic();
-          setShown(null);
-          setWavs({});
-          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-          const browser = browserName(navigator.userAgent);
-          const feeling = await recordTake('feeling');
-          setWavs((w) => ({
-            ...w,
-            feeling: { blob: feeling.blob, name: `stress-feeling-${browser}-${stamp}.wav` },
-          }));
-          const flat = await recordTake('flat');
-          setWavs((w) => ({
-            ...w,
-            flat: { blob: flat.blob, name: `stress-flat-${browser}-${stamp}.wav` },
-          }));
-          setPrompt('');
+        onRun={() =>
+          withMic('stress-check', async (engine) => {
+            setShown(null);
+            setWavs({});
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+            const browser = browserName(navigator.userAgent);
+            const feeling = await recordTake('feeling');
+            setWavs((w) => ({
+              ...w,
+              feeling: { blob: feeling.blob, name: `stress-feeling-${browser}-${stamp}.wav` },
+            }));
+            const flat = await recordTake('flat');
+            setWavs((w) => ({
+              ...w,
+              flat: { blob: flat.blob, name: `stress-flat-${browser}-${stamp}.wav` },
+            }));
+            setPrompt('');
 
-          const judgements = judgeCues(feeling.analysis.diffs, flat.analysis.diffs);
-          setShown({ analysis: { feeling: feeling.analysis, flat: flat.analysis }, judgements });
-          const heard = feeling.analysis.syllables.filter((s) => s.detected).length;
-          const clear = judgements.filter((j) => j.verdict === 'clear');
-          const lagMs = feeling.analysis.lagMs;
-          const lagNote =
-            lagMs !== null && lagMs > STRESS_SETTINGS.reportLagMs
-              ? `You spoke about ${(lagMs / 1000).toFixed(1)} s after each flash; that's fine for this check. `
-              : '';
-          const sentences = lagNote + judgementSummary(judgements);
-          const take = (t: typeof feeling) => ({
-            floorDb: t.analysis.floorDb,
-            sampleRate: t.sampleRate,
-            firstBeatS: t.firstBeatS,
-            onsetsS: t.onsetsS,
-            syllables: t.analysis.syllables,
-            diffs: t.analysis.diffs,
-            segmentsFound: t.analysis.segmentsFound,
-            segmentsDropped: t.analysis.segmentsDropped,
-            segmentsExtra: t.analysis.segmentsExtra,
-            lagMs: t.analysis.lagMs,
-          });
-          reportStore.update('stress-check', {
-            status: heard >= 4 && clear.length > 0 ? 'pass' : 'warn',
-            summary:
-              heard < 4
-                ? `Heard only ${heard} of ${SYLLABLES.length} syllables in the feeling take. Try a bit louder, with the phone closer. ${sentences}`
-                : `${sentences} ${clear.length > 0 ? 'At least one cue is clear.' : 'No cue is clear yet.'}`,
-            data: {
-              line: SYLLABLES,
-              stressed: STRESSED,
-              bpm: BPM,
-              beatS: BEAT_S,
-              countIn: COUNT_IN,
-              thresholds: CUE_THRESHOLDS,
-              verdictRule:
-                'clear: feeling >= threshold and feeling-minus-flat >= threshold/2 and > max(flat,0); ' +
-                'weak: feeling >= threshold/2 and feeling > max(flat,0); else not detected',
-              settings: STRESS_SETTINGS,
-              detector: engine.getDetectorParams(),
-              storedFloorDb: storedFloorDb(),
-              verdicts: judgements,
-              takes: { feeling: take(feeling), flat: take(flat) },
-            },
-          });
-        }}
+            const judgements = judgeCues(feeling.analysis.diffs, flat.analysis.diffs);
+            setShown({ analysis: { feeling: feeling.analysis, flat: flat.analysis }, judgements });
+            const heard = feeling.analysis.syllables.filter((s) => s.detected).length;
+            const clear = judgements.filter((j) => j.verdict === 'clear');
+            const lagMs = feeling.analysis.lagMs;
+            const lagNote =
+              lagMs !== null && lagMs > STRESS_SETTINGS.reportLagMs
+                ? `You spoke about ${(lagMs / 1000).toFixed(1)} s after each flash; that's fine for this check. `
+                : '';
+            const sentences = lagNote + judgementSummary(judgements);
+            const take = (t: typeof feeling) => ({
+              floorDb: t.analysis.floorDb,
+              sampleRate: t.sampleRate,
+              firstBeatS: t.firstBeatS,
+              onsetsS: t.onsetsS,
+              syllables: t.analysis.syllables,
+              diffs: t.analysis.diffs,
+              segmentsFound: t.analysis.segmentsFound,
+              segmentsDropped: t.analysis.segmentsDropped,
+              segmentsExtra: t.analysis.segmentsExtra,
+              lagMs: t.analysis.lagMs,
+            });
+            reportStore.update('stress-check', {
+              status: heard >= 4 && clear.length > 0 ? 'pass' : 'warn',
+              summary:
+                heard < 4
+                  ? `Heard only ${heard} of ${SYLLABLES.length} syllables in the feeling take. Try a bit louder, with the phone closer. ${sentences}`
+                  : `${sentences} ${clear.length > 0 ? 'At least one cue is clear.' : 'No cue is clear yet.'}`,
+              data: {
+                line: SYLLABLES,
+                stressed: STRESSED,
+                bpm: BPM,
+                beatS: BEAT_S,
+                countIn: COUNT_IN,
+                thresholds: CUE_THRESHOLDS,
+                verdictRule:
+                  'clear: feeling >= threshold and feeling-minus-flat >= threshold/2 and > max(flat,0); ' +
+                  'weak: feeling >= threshold/2 and feeling > max(flat,0); else not detected',
+                settings: STRESS_SETTINGS,
+                detector: engine.getDetectorParams(),
+                storedFloorDb: storedFloorDb(),
+                verdicts: judgements,
+                takes: { feeling: take(feeling), flat: take(flat) },
+              },
+            });
+          })
+        }
       />
       {shown && (
         <>

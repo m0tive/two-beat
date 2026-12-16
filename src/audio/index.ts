@@ -10,3 +10,10 @@ export type {
   WavRecording,
 } from './api.ts';
 export { createAudioEngine } from './engine.ts';
+export {
+  isReleasedDuringStart,
+  micReducer,
+  needsResume,
+  type MicEvent,
+  type MicState,
+} from './micState.ts';

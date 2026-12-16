@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import BuildTag from '../BuildTag.tsx';
 import type { AudioEngine } from '../audio/api.ts';
-import { useMicEngine } from '../diagnostics/engine.ts';
+import { MicResumePrompt } from '../diagnostics/MicResumePrompt.tsx';
 import { browserName } from '../diagnostics/util.ts';
 import type { Calibration } from '../m0/types.ts';
 import { RehearsalScreen } from '../m0/ui/RehearsalScreen.tsx';
@@ -16,9 +16,23 @@ type Step =
   | { name: 'play'; engine: AudioEngine; floorDb: number; calibration: Calibration };
 
 export default function Rehearsal() {
-  const micEngine = useMicEngine();
   const [step, setStep] = useState<Step>({ name: 'start' });
   const browser = browserName(navigator.userAgent);
+  const stepEngine = step.name === 'start' ? null : step.engine;
+  // Bumped each time the mic comes back after being released, so a setup step that was cut short
+  // (noise floor, clap test) starts over instead of waiting on a dead mic.
+  const [resumes, setResumes] = useState(0);
+  useEffect(() => {
+    if (!stepEngine) return;
+    let paused = false;
+    return stepEngine.onStateChange((st) => {
+      if (st === 'released') paused = true;
+      else if (paused && (st === 'live' || st === 'off')) {
+        paused = false;
+        setResumes((n) => n + 1);
+      }
+    });
+  }, [stepEngine]);
 
   if (step.name === 'play') {
     return (
@@ -48,13 +62,11 @@ export default function Rehearsal() {
       </header>
       <BuildTag />
       {step.name === 'start' && (
-        <StartStep
-          engine={micEngine}
-          onStarted={(engine) => setStep({ name: 'quiet', engine, recalibrate: false })}
-        />
+        <StartStep onStarted={(engine) => setStep({ name: 'quiet', engine, recalibrate: false })} />
       )}
       {step.name === 'quiet' && (
         <QuietStep
+          key={resumes}
           engine={step.engine}
           onDone={(floorDb) => {
             const stored = loadCalibration(browser);
@@ -73,6 +85,7 @@ export default function Rehearsal() {
       )}
       {step.name === 'calibrate' && (
         <CalibrationStep
+          key={resumes}
           engine={step.engine}
           floorDb={step.floorDb}
           browser={browser}
@@ -85,6 +98,15 @@ export default function Rehearsal() {
               calibration,
             });
           }}
+        />
+      )}
+      {step.name === 'quiet' && <MicResumePrompt engine={step.engine} actionLabel="Continue" />}
+      {step.name === 'calibrate' && (
+        // The calibration buttons open the mic themselves, so continuing just clears the pause.
+        <MicResumePrompt
+          engine={step.engine}
+          actionLabel="Continue"
+          onResume={() => step.engine.stop()}
         />
       )}
     </main>

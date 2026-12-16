@@ -11,6 +11,24 @@ export interface Candidate {
   label: string;
   before: string | null;
   afterMic: string | null;
+  /**
+   * What to ask getUserMedia for. 'raw' = the engine's own (echo cancellation, noise suppression
+   * and auto gain all off). 'aec' = only echoCancellation: true, the rest left to the browser
+   * (voice processing on: Safari may route the output differently). 'bare' = `{audio: true}`.
+   */
+  audio?: 'raw' | 'aec' | 'bare';
+}
+
+/** The getUserMedia audio constraints a candidate asks for. */
+export function audioConstraintsFor(c: Candidate): MediaTrackConstraints | true {
+  switch (c.audio ?? 'raw') {
+    case 'aec':
+      return { echoCancellation: true };
+    case 'bare':
+      return true;
+    case 'raw':
+      return { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  }
 }
 
 export const CANDIDATES: readonly Candidate[] = [
@@ -24,9 +42,33 @@ export const CANDIDATES: readonly Candidate[] = [
     before: 'play-and-record',
     afterMic: 'auto',
   },
+  // Voice-processing experiments: does Safari route differently when echo cancellation is on?
+  {
+    id: 'aec-auto',
+    label: 'Echo cancellation on, untouched (auto)',
+    before: null,
+    afterMic: null,
+    audio: 'aec',
+  },
+  {
+    id: 'aec-play-and-record',
+    label: 'Echo cancellation on, play-and-record',
+    before: 'play-and-record',
+    afterMic: null,
+    audio: 'aec',
+  },
+  {
+    id: 'bare-audio',
+    label: 'No audio constraints at all (audio: true)',
+    before: null,
+    afterMic: null,
+    audio: 'bare',
+  },
 ];
 
 export const ANSWERS = ['Loud speaker', 'Quiet earpiece', "Didn't hear it"] as const;
+/** Recorded instead of an answer when the trial threw (the question is skipped). */
+export const ERROR_ANSWER = 'Error: the trial failed';
 export const answerKey = (id: string) => `heard-${id}`;
 
 export interface SettingResult {
@@ -39,9 +81,17 @@ export interface SettingResult {
   typeDuring: string | null;
   micTrack: { readyState: string; muted: boolean; enabled: boolean } | null;
   contextState: string;
+  /** The constraints asked for, and what track.getSettings() returned. */
+  requested: MediaTrackConstraints | boolean | null;
+  trackSettings: MediaTrackSettings | null;
+  /** AudioContext latencies (s) read while the tone played; earpiece and speaker may differ. */
+  outputLatency: number | null;
+  baseLatency: number | null;
   micBeforeDb: number | null;
   micDuringDb: number | null;
   error?: string;
+  /** The trial threw (getUserMedia, session type, context...): no question is asked. */
+  threw?: boolean;
   /** Filled in from the tester's answer. */
   answer?: string;
 }
@@ -55,7 +105,7 @@ export function buildExperimentResult(
 ): { status: TestStatus; summary: string; results: Record<string, SettingResult> } {
   const merged: Record<string, SettingResult> = {};
   for (const [id, r] of Object.entries(results)) {
-    const answer = answers[answerKey(id)];
+    const answer = r.threw ? ERROR_ANSWER : answers[answerKey(id)];
     merged[id] = answer ? { ...r, answer } : r;
   }
   const tried = CANDIDATES.filter((c) => merged[c.id]);
@@ -68,8 +118,12 @@ export function buildExperimentResult(
     const r = merged[c.id];
     return r && r.answer === 'Loud speaker' && !isMicLive(r);
   });
-  const answered = tried.filter((c) => merged[c.id]?.answer).length;
+  const errored = tried.filter((c) => merged[c.id]?.threw);
+  const answered = tried.filter((c) => merged[c.id]?.answer && !merged[c.id]?.threw).length;
   const parts = [`Tried ${tried.length} of ${CANDIDATES.length}, answered ${answered}.`];
+  if (errored.length > 0) {
+    parts.push(`Errored: ${errored.map((c) => name(c.id)).join(', ')}.`);
+  }
   if (loud.length > 0) {
     parts.push(`Loud speaker with the mic still live: ${loud.map((c) => name(c.id)).join(', ')}.`);
   } else if (answered > 0) {

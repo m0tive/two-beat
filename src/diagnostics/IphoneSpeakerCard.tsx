@@ -28,12 +28,18 @@ function refresh(): void {
 }
 
 function resultLine(r: SettingResult): string {
-  if (r.error && !r.micTrack) return `Failed: ${r.error}`;
+  if (r.error && !r.micTrack)
+    return `Failed: ${r.error}. Settings asked for: ${JSON.stringify(r.requested)}.`;
   const mic = r.micTrack
     ? `mic ${r.micTrack.readyState}${r.micTrack.muted ? ', muted' : ''}`
     : 'no mic track';
+  const st = r.trackSettings;
+  const settings = st
+    ? `echoCancellation ${String(st.echoCancellation)}, noiseSuppression ${String(st.noiseSuppression)}, autoGainControl ${String(st.autoGainControl)}`
+    : 'no settings';
+  const lat = `output latency ${fmt(r.outputLatency === null ? null : r.outputLatency * 1000, 0, ' ms')}, base ${fmt(r.baseLatency === null ? null : r.baseLatency * 1000, 0, ' ms')}`;
   return (
-    `Type ${r.typeBefore ?? '?'} → ${r.typeDuring ?? '?'}; ${mic}; context ${r.contextState}; ` +
+    `Type ${r.typeBefore ?? '?'} → ${r.typeDuring ?? '?'}; ${mic}; (${settings}); ${lat}; context ${r.contextState}; ` +
     `mic heard ${fmt(r.micDuringDb, 1, ' dB')} during (${fmt(r.micBeforeDb, 1, ' dB')} before)` +
     (isMicLive(r) ? '.' : '. Mic not live.') +
     (r.error ? ` ${r.error}` : '')
@@ -64,7 +70,7 @@ export function IphoneSpeakerCard() {
       title="Speaker on iPhone"
       instruction={
         supported
-          ? 'iPhone only. Turn the volume up. Tap each button in turn: it sets the phone’s audio mode, opens the mic and plays a 1 second tone. Then say where you heard it. The mic from test 2 is closed and reopened each time.'
+          ? 'iPhone only. Turn the volume up. Tap each button in turn: it sets the phone’s audio mode, opens the mic and plays a 1 second tone. Then say where you heard it. Each tap opens the mic by itself and closes it afterwards.'
           : 'Not needed on this browser: it has no audio session setting.'
       }
     >
@@ -94,23 +100,28 @@ export function IphoneSpeakerCard() {
               {r && (
                 <>
                   <p className="spk-line">{resultLine(r)}</p>
-                  <Question
-                    id={ID}
-                    qkey={answerKey(c.id)}
-                    text="Where did you hear it?"
-                    options={[...ANSWERS]}
-                    judge={() => {
-                      const rr = buildExperimentResult(
-                        storedResults(),
-                        reportStore.getState().tests[ID]?.answers ?? {},
-                      );
-                      return {
-                        status: rr.status,
-                        summary: rr.summary,
-                        data: { results: rr.results },
-                      };
-                    }}
-                  />
+                  {r.threw && (
+                    <p className="spk-line">Recorded as an error. No question to answer.</p>
+                  )}
+                  {!r.threw && (
+                    <Question
+                      id={ID}
+                      qkey={answerKey(c.id)}
+                      text="Where did you hear it?"
+                      options={[...ANSWERS]}
+                      judge={() => {
+                        const rr = buildExperimentResult(
+                          storedResults(),
+                          reportStore.getState().tests[ID]?.answers ?? {},
+                        );
+                        return {
+                          status: rr.status,
+                          summary: rr.summary,
+                          data: { results: rr.results },
+                        };
+                      }}
+                    />
+                  )}
                 </>
               )}
             </div>

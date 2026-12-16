@@ -1,6 +1,7 @@
 // The ONLY place the UI couples to the audio implementation (src/audio/index.ts).
 import { useSyncExternalStore } from 'react';
 import type { AudioEngine } from '../audio/api.ts';
+import type { MicState } from '../audio/micState.ts';
 
 let engine: AudioEngine | null = null;
 let loading: Promise<AudioEngine> | null = null;
@@ -13,8 +14,16 @@ export function preloadEngine(): void {
 export function getEngine(): Promise<AudioEngine> {
   if (engine) return Promise.resolve(engine);
   loading ??= import('../audio/index.ts').then((m) => {
-    engine = m.createAudioEngine();
-    return engine;
+    const e = m.createAudioEngine();
+    // Privacy and battery: the moment the page is hidden the mic is released, whichever page or
+    // card is showing. Coming back never reopens it; the user taps (see MicResumePrompt).
+    const release = () => e.release('hidden');
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') release();
+    });
+    window.addEventListener('pagehide', release);
+    engine = e;
+    return e;
   });
   return loading;
 }
@@ -40,10 +49,25 @@ export function useMicEngine(): AudioEngine | null {
   );
 }
 
-/** Engine with the mic running, or a friendly error telling the tester what to do first. */
+/** The engine while its mic is open (inside a test run by withMic), or a friendly error. */
 export function requireMic(): AudioEngine {
-  if (!started) throw new Error('Please run "Microphone" (test 2) first.');
+  if (started?.state !== 'live') {
+    throw new Error('The mic is off. Each test opens it from its own Run button.');
+  }
   return started;
+}
+
+/** Close the mic if a test has it open (e.g. the tester skipped the running test). */
+export function closeMic(): void {
+  started?.stop();
+}
+
+/** The engine's mic state, live. 'off' when there is no engine yet. */
+export function useMicState(e: AudioEngine | null): MicState {
+  return useSyncExternalStore(
+    (cb) => (e ? e.onStateChange(cb) : () => undefined),
+    () => e?.state ?? 'off',
+  );
 }
 
 // Audio-session helpers (dependency-free, so safe to import eagerly).
