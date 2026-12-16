@@ -1,6 +1,14 @@
 /** The two-phone link report: one JSON per phone. Pure; the page fills in the pieces. */
 import { beatVerdict, type FlashRecord, type Misalignment } from './beat.ts';
 import { type OffsetEstimate, type RttStats, type StabilityReport } from './clockSync.ts';
+import {
+  diagnose,
+  mergeSigs,
+  type Attempt,
+  type CandidateSeen,
+  type MicWarmup,
+  type PairSnapshot,
+} from './diagnose.ts';
 import { pathKind, PATH_TEXT, type PathKind, type SelectedPair } from './iceStats.ts';
 
 export interface LogEvent {
@@ -82,6 +90,12 @@ export interface LinkReportInput {
   };
   paths: PathSummary[];
   iceTimeline: LogEvent[];
+  /** Every local and remote candidate seen, as type/protocol/address class only (never an address). */
+  candidates: CandidateSeen[];
+  /** Candidate-pair states sampled while checking and on failure. */
+  pairSnapshots: PairSnapshot[];
+  micWarmup: MicWarmup | null;
+  attempts: Attempt[];
   failures: LogEvent[];
   clock: ClockSummary;
   beats: BeatRun[];
@@ -93,7 +107,7 @@ export interface LinkReportInput {
 }
 
 export interface LinkReport extends Omit<LinkReportInput, 'build' | 'now'> {
-  schemaVersion: 1;
+  schemaVersion: 2;
   app: 'two-beat-link';
   commit: string;
   buildTime: string;
@@ -116,6 +130,30 @@ export function verdictsFor(i: LinkReportInput): Record<string, string> {
   v['beatsMeasured'] = lastBeat ? lastBeat.verdict : 'not run';
   const pushed = i.ptt.filter((p) => p.direction === 'sent');
   const heard = pushed.filter((p) => typeof p.heardAfterMs === 'number');
+  const data = i.pairSnapshots.filter((p) => p.channel === 'data');
+  const last = data[data.length - 1];
+  const fromEvents = (side: 'local' | 'remote') =>
+    i.candidates.filter((c) => c.channel === 'data' && c.side === side);
+  const connected = i.timings.dataOpenMs !== null;
+  v['diagnosis'] = diagnose({
+    connected,
+    iceMode: typeof i.options['iceMode'] === 'string' ? i.options['iceMode'] : 'stun',
+    local: mergeSigs(fromEvents('local'), last?.localCandidates ?? []),
+    remote: mergeSigs(fromEvents('remote'), last?.remoteCandidates ?? []),
+    pairs: last?.pairs ?? [],
+    mic: i.micWarmup,
+  });
+  const winner = [...i.attempts].reverse().find((a) => a.outcome === 'connected');
+  v['connectedMode'] = !winner
+    ? 'none'
+    : winner.iceMode === 'peerjs'
+      ? 'relay allowed (PeerJS TURN)'
+      : winner.iceMode === 'none'
+        ? 'host candidates only'
+        : 'STUN only';
+  v['micWarmup'] = i.micWarmup
+    ? `${i.micWarmup.result}${i.micWarmup.released ? ', released' : ''}`
+    : 'n/a';
   v['pttHeard'] = pushed.length === 0 ? 'not run' : `${heard.length} of ${pushed.length}`;
   return v;
 }
@@ -123,7 +161,7 @@ export function verdictsFor(i: LinkReportInput): Record<string, string> {
 export function buildLinkReport(i: LinkReportInput): LinkReport {
   const { build, now, ...rest } = i;
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     app: 'two-beat-link',
     commit: build.commit,
     buildTime: build.buildTime,

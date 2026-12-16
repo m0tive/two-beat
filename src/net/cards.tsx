@@ -76,6 +76,15 @@ export function StartCard({
         />
       </label>
       <Choice qkey="network" text="Which network is THIS phone on?" options={NETWORK_ANSWERS} />
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={s.shareMic}
+          onChange={(e) => link.setShareMic(e.target.checked)}
+        />
+        Share mic before connecting (helps phones on the same Wi-Fi find each other; the mic is
+        released at once)
+      </label>
       {joinCode ? (
         <p className="instruction">You were invited. Tap Join when you are both ready.</p>
       ) : (
@@ -244,10 +253,26 @@ export function ConnectionCard({ params }: { params: URLSearchParams }) {
           cannot connect in that case.
         </p>
       )}
+      {s.diagnosis && s.stage !== 'connected' && (
+        <p className="summary">Likely reason: {s.diagnosis}.</p>
+      )}
       {(s.stage === 'failed' || s.stage === 'closed') && s.room && (
-        <button type="button" className="btn primary" onClick={() => link.reconnect()}>
-          Reconnect
-        </button>
+        <div className="report-buttons">
+          <button type="button" className="btn primary" onClick={() => link.reconnect()}>
+            {s.stage === 'failed' ? 'Try again' : 'Reconnect'}
+          </button>
+          {s.stage === 'failed' && s.iceMode !== 'peerjs' && (
+            <button type="button" className="btn" onClick={() => link.retryWithRelay()}>
+              Try again with relay (TURN)
+            </button>
+          )}
+        </div>
+      )}
+      {s.stage === 'failed' && s.iceMode !== 'peerjs' && (
+        <p className="instruction">
+          Relay mode sends the connection through a free public server if no direct route exists.
+          Both phones should tap it.
+        </p>
       )}
       <Choice qkey="network" text="Which network is THIS phone on?" options={NETWORK_ANSWERS} />
       {s.peerAnswers['network'] && (

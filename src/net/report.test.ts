@@ -29,6 +29,10 @@ function input(extra: Partial<LinkReportInput> = {}): LinkReportInput {
       },
     ],
     iceTimeline: [],
+    candidates: [],
+    pairSnapshots: [],
+    micWarmup: null,
+    attempts: [],
     failures: [],
     clock: {
       rtt: { n: 50, minMs: 20, medianMs: 30.5, p95Ms: 60, maxMs: 90 },
@@ -54,13 +58,16 @@ describe('link report', () => {
   it('has schema fields, verdicts and survives JSON', () => {
     const r = buildLinkReport(input());
     expect(r).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       app: 'two-beat-link',
       commit: 'abc1234',
       createdAt: '2026-02-03T04:05:06.000Z',
     });
     expect(r.verdicts).toEqual({
       connected: 'yes',
+      connectedMode: 'none',
+      diagnosis: 'connected',
+      micWarmup: 'n/a',
       dataPath: 'direct-via-nat',
       audioPath: 'none',
       clockSync: 'good',

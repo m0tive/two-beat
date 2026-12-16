@@ -26,6 +26,17 @@ import {
   type TimedSample,
 } from './clockSync.ts';
 import {
+  diagnose,
+  mergeSigs,
+  micResultFromError,
+  sigFromLine,
+  snapshotStats,
+  type Attempt,
+  type CandidateSeen,
+  type MicWarmup,
+  type PairSnapshot,
+} from './diagnose.ts';
+import {
   gatheredCandidates,
   pathKind,
   PATH_TEXT,
@@ -38,7 +49,9 @@ import {
   newRoom,
   normaliseRoom,
   parseOptions,
+  PEERJS_DEFAULT_ICE,
   peerIdFor,
+  type IceMode,
   type LinkOptions,
 } from './options.ts';
 import { armThreshold, baselineDb, prune, type LevelReading } from './levels.ts';
@@ -118,6 +131,12 @@ export interface LinkState {
   };
   paths: PathSummary[];
   iceStates: Record<string, { ice?: string; connection?: string; gathering?: string }>;
+  /** Option: ask for the mic once (and release it) before connecting, to unhide local IPs. */
+  shareMic: boolean;
+  /** ICE mode in use right now (may be switched to 'peerjs' by the relay retry). */
+  iceMode: IceMode;
+  /** Latest plain-language reason the link did or did not come up. */
+  diagnosis: string | null;
   clock: ClockView;
   beat: BeatView;
   ptt: PttView;
@@ -146,6 +165,9 @@ function initialState(): LinkState {
     timings: { signallingOpenMs: null, dataOpenMs: null, audioCallOpenMs: null },
     paths: [],
     iceStates: {},
+    shareMic: true,
+    iceMode: 'stun',
+    diagnosis: null,
     clock: { phase: 'idle', sent: 0, total: 0, summary: EMPTY_CLOCK, ready: false },
     beat: { active: null, runs: [], beep: true },
     ptt: {
@@ -195,6 +217,14 @@ export class LinkSession {
   private peerInfo: { name?: string; ua?: string; build?: string } | null = null;
   private iceTimeline: LogEvent[] = [];
   private failures: LogEvent[] = [];
+  private candidates: CandidateSeen[] = [];
+  private snapshots: PairSnapshot[] = [];
+  private micWarmup: MicWarmup | null = null;
+  private attempts: Attempt[] = [];
+  private snapTimers = new Map<RTCPeerConnection, ReturnType<typeof setInterval>>();
+  private startToken = 0;
+  /** Shared with PeerJS (same object), so the relay retry can swap servers without a new Peer. */
+  private rtcConfig: RTCConfiguration = {};
   private monitored = new WeakSet<RTCPeerConnection>();
   private pcLabels = new Map<RTCPeerConnection, 'data' | 'audio'>();
   private pings = new Map<number, { t0: number; done: (s: TimedSample | null) => void }>();
@@ -260,6 +290,12 @@ export class LinkSession {
     this.failures = [...this.failures, e];
     this.log(`FAIL ${name}`, detail);
     if (stage) this.set({ stage, error: typeof detail === 'string' ? detail : errText(detail) });
+    if (stage === 'failed') this.endAttempt('failed');
+  }
+
+  private endAttempt(outcome: 'connected' | 'failed'): void {
+    const a = this.attempts[this.attempts.length - 1];
+    if (a && a.outcome === 'pending') a.outcome = outcome;
   }
 
   // ---- start ---------------------------------------------------------------------------------
@@ -268,7 +304,8 @@ export class LinkSession {
   host(params: URLSearchParams): void {
     this.begin('host', params);
     const room = newRoom();
-    this.startPeer(room);
+    // getUserMedia must be called inside the tap, before anything is awaited.
+    void this.warmMic().then((ok) => ok && this.startPeer(room));
   }
 
   join(room: string, params: URLSearchParams): void {
@@ -279,7 +316,64 @@ export class LinkSession {
       return;
     }
     this.set({ room: code, stage: 'starting' });
-    this.startPeer(null, code);
+    void this.warmMic().then((ok) => ok && this.startPeer(null, code));
+  }
+
+  setShareMic(on: boolean): void {
+    this.set({ shareMic: on });
+  }
+
+  /**
+   * Browsers hide local IPs behind mDNS names until the page has mic permission. Ask once, stop the
+   * tracks at once (the mic is only open while used). Resolves false if a newer start replaced us.
+   */
+  private async warmMic(): Promise<boolean> {
+    const token = ++this.startToken;
+    const t0 = this.now();
+    const w: MicWarmup = {
+      requested: this.state.shareMic,
+      result: 'skipped',
+      ms: null,
+      released: true,
+    };
+    this.micWarmup = w;
+    if (!w.requested) return true;
+    const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!md?.getUserMedia) {
+      w.result = 'unsupported';
+      this.log('mic warm-up unsupported');
+      return true;
+    }
+    const stop = (st: MediaStream): void => st.getTracks().forEach((t) => t.stop());
+    const pending = md.getUserMedia({ audio: true });
+    const outcome = await Promise.race([
+      pending.then(
+        (st) => ({ st }) as const,
+        (e: unknown) => ({ e }) as const,
+      ),
+      sleep(12000).then(() => 'timeout' as const),
+    ]);
+    w.ms = Math.round(this.now() - t0);
+    if (outcome === 'timeout') {
+      w.result = 'timeout';
+      w.released = false;
+      // The prompt is still open: release the stream whenever it arrives.
+      void pending.then(
+        (st) => {
+          stop(st);
+          w.released = true;
+        },
+        () => undefined,
+      );
+    } else if ('st' in outcome) {
+      stop(outcome.st);
+      w.result = 'granted';
+    } else {
+      w.result = micResultFromError((outcome.e as { name?: string } | null)?.name);
+      if (w.result === 'error') w.error = errText(outcome.e);
+    }
+    this.log('mic warm-up', { result: w.result, ms: w.ms, released: w.released });
+    return token === this.startToken;
   }
 
   private begin(role: 'host' | 'guest', params: URLSearchParams): void {
@@ -288,6 +382,10 @@ export class LinkSession {
     this.opts = parseOptions(params);
     this.iceTimeline = [];
     this.failures = [];
+    this.candidates = [];
+    this.snapshots = [];
+    this.micWarmup = null;
+    this.attempts = [];
     this.presses = [];
     this.ptt = initialPtt(this.ptt.strategy);
     this.offsetMs = 0;
@@ -300,9 +398,16 @@ export class LinkSession {
       role,
       stage: 'starting',
       answers: this.state.answers,
+      shareMic: this.state.shareMic,
+      iceMode: this.opts.iceMode,
       ptt: { ...initialState().ptt, machine: this.ptt, processing: this.state.ptt.processing },
       beat: { ...initialState().beat, beep: this.state.beat.beep },
     };
+    this.rtcConfig = {
+      iceServers: iceServers(this.opts),
+      sdpSemantics: 'unified-plan',
+    } as RTCConfiguration;
+    this.attempts = [{ n: 1, iceMode: this.opts.iceMode, startedAtMs: 0, outcome: 'pending' }];
     this.audio = new AudioLink();
     void this.audio.resume();
     this.levelTimer = setInterval(() => this.levelTick(), 20);
@@ -319,7 +424,7 @@ export class LinkSession {
   private peerOptions(): PeerOptions {
     const o: PeerOptions = {
       debug: 0,
-      config: { iceServers: iceServers(this.opts), sdpSemantics: 'unified-plan' },
+      config: this.rtcConfig,
     };
     if (this.opts.broker) {
       o.host = this.opts.broker.host;
@@ -395,6 +500,7 @@ export class LinkSession {
           'failed',
         );
         void this.refreshPaths();
+        void this.snapshotPcs('connect timeout');
       }
     }, CONNECT_TIMEOUT_MS);
   }
@@ -419,6 +525,7 @@ export class LinkSession {
     this.monitorSoon(c, 'data');
     c.on('open', () => {
       clearTimeout(this.connectTimer);
+      this.endAttempt('connected');
       const ms = this.now() - this.dataStartedAt;
       this.set({
         stage: 'connected',
@@ -542,11 +649,22 @@ export class LinkSession {
         },
       });
     };
+    // Remote candidates arrive through PeerJS calling addIceCandidate on this pc.
+    const add = pc.addIceCandidate.bind(pc);
+    pc.addIceCandidate = (c?: RTCIceCandidateInit | null) => {
+      if (c?.candidate) this.noteCandidate(label, 'remote', c.candidate);
+      return add(c);
+    };
     mark('pc created', { ice: pc.iceConnectionState, gathering: pc.iceGatheringState });
     states();
     pc.addEventListener('iceconnectionstatechange', () => {
       mark(`ice ${pc.iceConnectionState}`);
       states();
+      if (pc.iceConnectionState === 'checking') this.startSnapshots(pc, label);
+      else if (pc.iceConnectionState !== 'new') {
+        this.stopSnapshots(pc);
+        void this.snapshotPc(pc, label, `ice ${pc.iceConnectionState}`);
+      }
       if (pc.iceConnectionState === 'failed') {
         this.fail(
           `${label} ICE failed`,
@@ -566,12 +684,101 @@ export class LinkSession {
     });
     pc.addEventListener('icecandidate', (ev) => {
       const line = ev.candidate?.candidate;
-      if (line) mark('candidate', { typ: typFromCandidateLine(line) });
-      else mark('candidates done');
+      if (line) {
+        mark('candidate', { typ: typFromCandidateLine(line) });
+        this.noteCandidate(label, 'local', line);
+      } else mark('candidates done');
     });
     pc.addEventListener('icecandidateerror', (e) => {
       mark('candidate error', { code: e.errorCode, text: e.errorText, url: e.url });
     });
+  }
+
+  private noteCandidate(channel: 'data' | 'audio', side: 'local' | 'remote', line: string): void {
+    if (this.candidates.length >= 80) return;
+    this.candidates = [
+      ...this.candidates,
+      { channel, side, t: Math.round(this.now() - this.base), ...sigFromLine(line) },
+    ];
+  }
+
+  private startSnapshots(pc: RTCPeerConnection, label: 'data' | 'audio'): void {
+    if (this.snapTimers.has(pc)) return;
+    void this.snapshotPc(pc, label, 'checking');
+    this.snapTimers.set(
+      pc,
+      setInterval(() => void this.snapshotPc(pc, label, 'checking'), 2000),
+    );
+  }
+
+  private stopSnapshots(pc: RTCPeerConnection): void {
+    const t = this.snapTimers.get(pc);
+    if (t !== undefined) clearInterval(t);
+    this.snapTimers.delete(pc);
+  }
+
+  private async snapshotPcs(why: string): Promise<void> {
+    if (this.conn?.peerConnection) await this.snapshotPc(this.conn.peerConnection, 'data', why);
+  }
+
+  private async snapshotPc(
+    pc: RTCPeerConnection,
+    channel: 'data' | 'audio',
+    why: string,
+  ): Promise<void> {
+    try {
+      const snap = snapshotStats(await pc.getStats());
+      const entry: PairSnapshot = {
+        channel,
+        t: Math.round(this.now() - this.base),
+        iceState: pc.iceConnectionState,
+        why,
+        ...snap,
+      };
+      // Keep the report small: the newest 30.
+      this.snapshots = [...this.snapshots, entry].slice(-30);
+      this.updateDiagnosis();
+    } catch (e) {
+      this.log(`${channel} snapshot failed`, errText(e));
+    }
+  }
+
+  private updateDiagnosis(): void {
+    const data = this.snapshots.filter((p) => p.channel === 'data');
+    const last = data[data.length - 1];
+    if (!last) return;
+    const side = (s: 'local' | 'remote') =>
+      this.candidates.filter((c) => c.channel === 'data' && c.side === s);
+    const diagnosis = diagnose({
+      connected: this.state.timings.dataOpenMs !== null,
+      iceMode: this.state.iceMode,
+      local: mergeSigs(side('local'), last.localCandidates),
+      remote: mergeSigs(side('remote'), last.remoteCandidates),
+      pairs: last.pairs,
+      mic: this.micWarmup,
+    });
+    if (diagnosis !== this.state.diagnosis) this.set({ diagnosis });
+  }
+
+  /**
+   * Switch to the PeerJS TURN servers and try again, with no reload: PeerJS reads the same config
+   * object for every new RTCPeerConnection, so swapping its servers affects the next attempt.
+   */
+  retryWithRelay(): void {
+    this.rtcConfig.iceServers = PEERJS_DEFAULT_ICE;
+    this.opts = { ...this.opts, iceMode: 'peerjs' };
+    this.attempts = [
+      ...this.attempts,
+      {
+        n: this.attempts.length + 1,
+        iceMode: 'peerjs',
+        startedAtMs: Math.round(this.now() - this.base),
+        outcome: 'pending',
+      },
+    ];
+    this.set({ iceMode: 'peerjs' });
+    this.log('retry with relay (TURN)');
+    this.reconnect();
   }
 
   async refreshPaths(): Promise<void> {
@@ -1235,6 +1442,18 @@ export class LinkSession {
   reconnect(): void {
     const peer = this.peer;
     this.log('reconnect', this.describe());
+    const last = this.attempts[this.attempts.length - 1];
+    if (last && last.outcome !== 'pending') {
+      this.attempts = [
+        ...this.attempts,
+        {
+          n: this.attempts.length + 1,
+          iceMode: this.opts.iceMode,
+          startedAtMs: Math.round(this.now() - this.base),
+          outcome: 'pending',
+        },
+      ];
+    }
     clearTimeout(this.connectTimer);
     this.clockToken++;
     try {
@@ -1297,6 +1516,7 @@ export class LinkSession {
       options: {
         ...describeOptions(this.opts),
         pttStrategy: this.ptt.strategy,
+        shareMic: s.shareMic,
         micProcessing: s.ptt.processing,
         micSettings: s.ptt.micSettings,
         lifecycle: s.life,
@@ -1305,6 +1525,10 @@ export class LinkSession {
       timings: s.timings,
       paths: s.paths,
       iceTimeline: this.iceTimeline,
+      candidates: this.candidates,
+      pairSnapshots: this.snapshots,
+      micWarmup: this.micWarmup,
+      attempts: this.attempts,
       failures: this.failures,
       clock: s.clock.summary,
       beats: s.beat.runs,
@@ -1325,6 +1549,9 @@ export class LinkSession {
     clearTimeout(this.connectTimer);
     clearInterval(this.statsTimer);
     clearInterval(this.levelTimer);
+    this.snapTimers.forEach((t) => clearInterval(t));
+    this.snapTimers.clear();
+    this.startToken++;
     this.send({ t: 'bye', reason: 'page left' });
     try {
       this.call?.close();
@@ -1341,7 +1568,12 @@ export class LinkSession {
     this.pings.forEach((p) => p.done(null));
     this.pings.clear();
     if (notify)
-      this.state = { ...initialState(), answers: this.state.answers, name: this.state.name };
+      this.state = {
+        ...initialState(),
+        answers: this.state.answers,
+        name: this.state.name,
+        shareMic: this.state.shareMic,
+      };
     if (notify) this.listeners.forEach((l) => l());
   }
 }
