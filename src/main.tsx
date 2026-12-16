@@ -2,6 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router';
 import { routes } from './routes.tsx';
+import '@fontsource/permanent-marker/400.css';
+import '@fontsource/kalam/400.css';
+import '@fontsource/kalam/700.css';
 import './styles.css';
 
 const root = document.getElementById('root');

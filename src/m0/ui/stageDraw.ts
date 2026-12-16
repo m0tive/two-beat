@@ -14,22 +14,13 @@ import {
   type TimelineModel,
 } from './stageLayout.ts';
 import type { PromptMode } from './settings.ts';
+import { FONT_BODY, FONT_MARKER, handRing, PAL, tornRect } from './palette.ts';
 
-export const COLORS = {
-  bg: '#1a0b0d',
-  panel: '#2a0f12',
-  cream: '#f5e6c8',
-  dim: '#7d6a55',
-  muted: '#c9b48a',
-  gold: '#f0b43c',
-  ok: '#7fd17f',
-  bad: '#ff6a5a',
-  curtain: '#b3262f',
-} as const;
-
-const SERIF = 'Georgia, "Times New Roman", serif';
-const METER_W = 14;
-const METER_PAD = 8;
+const METER_W = 30;
+/** Width reserved on the right for the paper meter strip. */
+const METER_COL = 46;
+const CARD_X = 10;
+const CARD_Y = 8;
 
 export interface PatientDraw {
   view: PacerView;
@@ -79,18 +70,37 @@ interface Cursor {
   promptedThis: boolean;
 }
 
+/** Kalam for body text (bold = weight 700). Permanent Marker has one weight, so it is never bolded. */
 function fontFor(px: number, bold: boolean): string {
-  return `${bold ? 'bold ' : ''}${Math.round(px)}px ${SERIF}`;
+  return `${bold ? 'bold ' : ''}${Math.round(px)}px ${FONT_BODY}`;
+}
+function markerFor(px: number): string {
+  return `${Math.round(px)}px ${FONT_MARKER}`;
 }
 
 export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: StageSnapshot) {
   g.clearRect(0, 0, w, h);
-  g.fillStyle = COLORS.bg;
-  g.fillRect(0, 0, w, h);
-  const contentW = w - METER_W - METER_PAD * 3;
-  const cx = contentW / 2 + METER_PAD;
-
+  const cw = Math.max(40, w - CARD_X - METER_COL);
+  const ch = Math.max(40, h - CARD_Y * 2);
+  // The stage is a sheet of paper sitting a degree off straight.
+  g.save();
+  g.translate(CARD_X + cw / 2, CARD_Y + ch / 2);
+  g.rotate(-0.012);
+  g.translate(-cw / 2, -ch / 2);
+  g.fillStyle = 'rgba(30,27,24,0.16)';
+  tornRect(g, 0, 7, cw, ch, 2.5, 3);
+  g.fill();
+  g.fillStyle = PAL.paper;
+  tornRect(g, 0, 0, cw, ch, 2.5, 3);
+  g.fill();
+  drawStageBody(g, cw, ch, s);
+  g.restore();
   drawMeter(g, w, h, s);
+}
+
+function drawStageBody(g: CanvasRenderingContext2D, w: number, h: number, s: StageSnapshot) {
+  const contentW = w - 20;
+  const cx = w / 2;
 
   const { manic, patient } = s;
   const running = (manic !== null || patient !== null) && s.line !== null;
@@ -99,15 +109,16 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
   if (patient) {
     const v = patient.view;
     const live = v.started && !v.waiting && v.beatPhase !== null;
-    drawPulse(g, cx, 40, live ? (v.beatPhase as number) : 0, live, true);
+    drawPulse(g, cx, 48, live ? (v.beatPhase as number) : 0, live, true);
   } else {
-    drawPulse(g, cx, 40, beat?.phase ?? 0, beat !== null && beat.beat >= 0, running);
+    drawPulse(g, cx, 48, beat?.phase ?? 0, beat !== null && beat.beat >= 0, running);
   }
 
   if (s.holding && s.showHold) {
-    g.strokeStyle = COLORS.ok;
-    g.lineWidth = 4;
-    g.strokeRect(2, 2, w - 4, h - 4);
+    g.strokeStyle = PAL.green;
+    g.lineWidth = 5;
+    tornRect(g, 3, 3, w - 6, h - 6, 2, 9);
+    g.stroke();
   }
 
   const line = s.line;
@@ -115,8 +126,8 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   if (!running) {
-    g.fillStyle = COLORS.muted;
-    g.font = fontFor(18, false);
+    g.fillStyle = PAL.muted;
+    g.font = fontFor(19, false);
     g.fillText(s.hint[0], cx, h * 0.22);
     g.fillText(s.hint[1], cx, h * 0.22 + 26);
     drawWrapped(g, line, cx, h * 0.55, contentW - 16, 26, -1, true);
@@ -146,8 +157,8 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
         promptedThis: false,
       };
     } else if (v.done) {
-      g.fillStyle = COLORS.muted;
-      g.font = fontFor(26, true);
+      g.fillStyle = PAL.muted;
+      g.font = markerFor(28);
       g.fillText('Listening…', cx, h * 0.5);
       return;
     } else {
@@ -169,18 +180,18 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
       g.save();
       g.translate(cx, big ? h * 0.42 : h * 0.26);
       g.scale(pop, pop);
-      g.fillStyle = COLORS.gold;
-      g.font = fontFor(Math.min(h * 0.4, 180), true);
+      g.fillStyle = PAL.red;
+      g.font = markerFor(Math.min(h * 0.4, 180));
       g.fillText(String(beat.countNumber), 0, 0);
       g.restore();
-      g.fillStyle = COLORS.dim;
-      g.font = fontFor(18, false);
+      g.fillStyle = PAL.dim;
+      g.font = fontFor(19, false);
       g.fillText('Get ready…', cx, big ? h * 0.7 : h * 0.1 + 40);
       if (big) {
         const first = words[0];
         if (first && s.ghost) {
-          g.fillStyle = COLORS.dim;
-          g.font = fontFor(30, true);
+          g.fillStyle = PAL.faint;
+          g.font = markerFor(32);
           g.fillText(first.text, cx, h * 0.8);
         }
       } else {
@@ -195,8 +206,8 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
     const idx = currentWordIndex(line, lineT);
     if (idx === null) {
       if (lineT >= line.duration) {
-        g.fillStyle = COLORS.muted;
-        g.font = fontFor(26, true);
+        g.fillStyle = PAL.muted;
+        g.font = markerFor(28);
         g.fillText('Listening…', cx, h * 0.5);
       }
       return;
@@ -232,33 +243,35 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
       h * 0.26,
       pop * (1 + 0.035 * breathe),
       {
-        tint: cur.promptedThis && flash > 0 ? COLORS.bad : undefined,
-        glow: cur.waiting ? 8 + 14 * breathe : 0,
+        tint: cur.promptedThis && flash > 0 ? PAL.red : undefined,
+        glow: cur.waiting ? 0.55 + 0.45 * breathe : 0,
       },
     );
     const next = words[cur.idx + 1];
     if (s.ghost && next) {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillStyle = 'rgba(245,230,200,0.28)';
-      g.font = fontFor(28, true);
+      g.fillStyle = PAL.faint;
+      g.font = markerFor(30);
       g.fillText(next.text, cx, h * 0.45 + h * 0.25);
     }
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     if (patient && !patient.view.started) {
-      g.fillStyle = COLORS.gold;
-      g.font = fontFor(20, true);
+      g.fillStyle = PAL.muted;
+      g.font = fontFor(21, true);
       g.fillText('Say it to start', cx, h * 0.72);
     } else if (cur.waiting && cur.waitedS > 0.4) {
-      g.fillStyle = COLORS.gold;
-      g.font = fontFor(18, true);
+      g.fillStyle = PAL.muted;
+      g.font = fontFor(20, true);
       g.fillText('Say it…', cx, h * 0.72);
     }
     if (cur.promptAge !== null && cur.promptAge < 1) {
-      g.fillStyle = `rgba(255,106,90,${(1 - cur.promptAge).toFixed(2)})`;
-      g.font = fontFor(20, true);
+      g.globalAlpha = 0.25 + 0.75 * (1 - cur.promptAge);
+      g.fillStyle = PAL.red;
+      g.font = fontFor(21, true);
       g.fillText('prompted', cx, h * 0.8);
+      g.globalAlpha = 1;
     }
   } else if (s.mode === 'phrase') {
     const [from, to] = phraseRange(line, cur.idx);
@@ -280,8 +293,8 @@ function drawPatientNote(
   if (!patient) return;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillStyle = cur.promptAge !== null && cur.promptAge < 1 ? COLORS.bad : COLORS.gold;
-  g.font = fontFor(20, true);
+  g.fillStyle = cur.promptAge !== null && cur.promptAge < 1 ? PAL.red : PAL.muted;
+  g.font = fontFor(21, true);
   const note = !patient.view.started
     ? 'Say it to start'
     : cur.promptAge !== null && cur.promptAge < 1
@@ -306,21 +319,22 @@ function drawBreath(
   const total = Math.max(0.2, (60 / bpm) * 2);
   const f = Math.min(1, Math.max(0, 1 - (until - now) / total));
   g.save();
-  g.strokeStyle = COLORS.muted;
-  g.globalAlpha = 0.6;
+  g.strokeStyle = PAL.muted;
+  g.globalAlpha = 0.7;
   g.lineWidth = 3;
-  g.beginPath();
-  g.arc(cx, h * 0.24, 14 + 22 * f, 0, Math.PI * 2);
+  g.lineCap = 'round';
+  handRing(g, cx, h * 0.24, 14 + 22 * f, 5);
   g.stroke();
   g.restore();
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillStyle = COLORS.dim;
-  g.font = fontFor(20, false);
+  g.fillStyle = PAL.dim;
+  g.font = fontFor(21, false);
   g.fillText('Breathe…', cx, h * 0.36);
   drawWrapped(g, line, cx, h * 0.6, contentW - 16, 26, -1, true);
 }
 
+/** The beat: a hand-drawn ring with a red dot that flares on each beat. */
 function drawPulse(
   g: CanvasRenderingContext2D,
   cx: number,
@@ -331,50 +345,72 @@ function drawPulse(
 ) {
   g.save();
   g.lineWidth = 3;
-  g.strokeStyle = running ? COLORS.muted : COLORS.dim;
-  g.beginPath();
-  g.arc(cx, cy, 16, 0, Math.PI * 2);
+  g.lineCap = 'round';
+  g.strokeStyle = running ? PAL.ink : PAL.faint;
+  handRing(g, cx, cy, 17, 2);
   g.stroke();
-  if (active) {
-    const a = 1 - phase;
-    g.fillStyle = `rgba(240,180,60,${(0.9 * a * a).toFixed(3)})`;
+  const a = active ? 1 - phase : 0;
+  if (running) {
+    g.fillStyle = PAL.redMark;
+    g.globalAlpha = 0.3 + 0.7 * a * a;
     g.beginPath();
-    g.arc(cx, cy, 16, 0, Math.PI * 2);
+    g.arc(cx, cy, 6 + 4 * a * a, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = `rgba(240,180,60,${(0.7 * a).toFixed(3)})`;
-    g.beginPath();
-    g.arc(cx, cy, 16 + 22 * phase, 0, Math.PI * 2);
+  }
+  if (active) {
+    g.globalAlpha = 0.7 * a;
+    g.strokeStyle = PAL.redMark;
+    handRing(g, cx, cy, 17 + 22 * phase, 4);
     g.stroke();
   }
   g.restore();
 }
 
+/** The projection meter: a paper strip with a felt-tip fill and a dashed "voice" line. */
 function drawMeter(g: CanvasRenderingContext2D, w: number, h: number, s: StageSnapshot) {
-  const x = w - METER_W - METER_PAD;
-  const top = 10;
-  const bottom = h - 10;
+  const sw = METER_W;
+  const x = w - sw - 8;
+  const top = 12;
+  const bottom = h - 12;
   const H = bottom - top;
-  g.fillStyle = COLORS.panel;
-  g.fillRect(x, top, METER_W, H);
+  g.save();
+  g.translate(x + sw / 2, top + H / 2);
+  g.rotate(0.026);
+  g.translate(-sw / 2, -H / 2);
+  g.fillStyle = 'rgba(30,27,24,0.16)';
+  tornRect(g, 0, 5, sw, H, 1.5, 7);
+  g.fill();
+  g.fillStyle = PAL.paper;
+  tornRect(g, 0, 0, sw, H, 1.5, 7);
+  g.fill();
+  const pad = 6;
+  const inner = H - pad * 2;
   const f = dbToFrac(s.levelDb);
-  g.fillStyle = s.levelDb >= s.voicedDb ? COLORS.ok : COLORS.muted;
-  g.fillRect(x, bottom - f * H, METER_W, f * H);
-  const mark = (db: number, color: string, label: string) => {
-    const y = bottom - dbToFrac(db) * H;
-    g.strokeStyle = color;
-    g.lineWidth = 2;
+  g.fillStyle = s.levelDb >= s.voicedDb ? PAL.redMark : '#8c7f6c';
+  if (f > 0) {
+    const fh = Math.max(2, f * inner);
     g.beginPath();
-    g.moveTo(x - 6, y);
-    g.lineTo(x + METER_W, y);
-    g.stroke();
-    g.fillStyle = color;
-    g.font = '10px system-ui, sans-serif';
-    g.textAlign = 'right';
-    g.textBaseline = 'middle';
-    g.fillText(label, x - 8, y);
-  };
-  mark(s.floorDb, COLORS.dim, 'floor');
-  mark(s.voicedDb, COLORS.gold, 'voice');
+    g.roundRect(pad, H - pad - fh, sw - pad * 2, fh, [7, 3, 2, 3]);
+    g.fill();
+  }
+  // floor: a faint dotted tick; voice: the dashed line the voice has to cross
+  const yOf = (db: number) => H - pad - dbToFrac(db) * inner;
+  g.strokeStyle = PAL.faint;
+  g.lineWidth = 2;
+  g.setLineDash([2, 4]);
+  g.beginPath();
+  g.moveTo(1, yOf(s.floorDb));
+  g.lineTo(sw - 1, yOf(s.floorDb));
+  g.stroke();
+  g.strokeStyle = PAL.ink;
+  g.lineWidth = 3;
+  g.setLineDash([6, 4]);
+  g.beginPath();
+  g.moveTo(-3, yOf(s.voicedDb));
+  g.lineTo(sw + 3, yOf(s.voicedDb));
+  g.stroke();
+  g.setLineDash([]);
+  g.restore();
 }
 
 /** One big word, syllable by syllable: stressed parts large and bold, unstressed smaller. */
@@ -388,6 +424,7 @@ function drawBigWord(
   maxW: number,
   baseSize: number,
   pop: number,
+  /** glow: highlighter opacity while waiting for the word (0 = off). */
   opts: { tint?: string; glow?: number } = {},
 ) {
   const parts = splitWord(text, syllables);
@@ -395,7 +432,7 @@ function drawBigWord(
   const size = (stressed: boolean) => (stressed || !hasStress ? 1 : 0.62);
   const measure = (px: number) =>
     parts.map((p) => {
-      g.font = fontFor(px * size(p.stressed), p.stressed);
+      g.font = markerFor(px * size(p.stressed));
       return g.measureText(p.text).width;
     });
   let px = Math.min(baseSize, 130);
@@ -411,22 +448,33 @@ function drawBigWord(
   g.scale(pop, pop);
   g.textAlign = 'left';
   g.textBaseline = 'alphabetic';
-  let x = -totalW / 2;
   const baseline = px * 0.35;
+  // Highlighter swipe behind the stressed part(s), drawn first so it never covers a neighbour.
+  let x = -totalW / 2;
+  parts.forEach((p, i) => {
+    const wi = widths[i] as number;
+    if (p.stressed) {
+      const reached = lineT >= p.t - 0.02;
+      g.fillStyle = PAL.highlighter;
+      g.globalAlpha = opts.glow ? opts.glow : reached ? 1 : 0.5;
+      g.beginPath();
+      g.roundRect(x - px * 0.06, baseline - px * 0.46, wi + px * 0.12, px * 0.62, [
+        px * 0.04,
+        px * 0.14,
+        px * 0.06,
+        px * 0.12,
+      ]);
+      g.fill();
+      g.globalAlpha = 1;
+    }
+    x += wi;
+  });
+  x = -totalW / 2;
   parts.forEach((p, i) => {
     const reached = lineT >= p.t - 0.02;
-    g.font = fontFor(px * size(p.stressed), p.stressed);
-    g.fillStyle = opts.tint ?? (reached ? (p.stressed ? COLORS.cream : COLORS.muted) : COLORS.dim);
-    if (opts.glow) {
-      g.shadowColor = COLORS.gold;
-      g.shadowBlur = opts.glow;
-    }
+    g.font = markerFor(px * size(p.stressed));
+    g.fillStyle = opts.tint ?? (reached ? (p.stressed ? PAL.ink : PAL.muted) : PAL.faint);
     g.fillText(p.text, x, baseline);
-    g.shadowBlur = 0;
-    if (p.stressed) {
-      g.fillStyle = reached ? COLORS.gold : COLORS.dim;
-      g.fillRect(x, baseline + px * 0.07, widths[i] as number, Math.max(3, px * 0.05));
-    }
     x += widths[i] as number;
   });
   g.restore();
@@ -462,15 +510,21 @@ function drawWrapped(
       const isCur = i === curIdx;
       const past = curIdx >= 0 && i < curIdx;
       g.font = fontFor(px, isCur);
+      if (isCur && !dimAll) {
+        g.fillStyle = PAL.highlighter;
+        g.beginPath();
+        g.roundRect(x - 4, y - px * 0.5, (widths[i] as number) + 8, px * 0.95, [3, 9, 4, 8]);
+        g.fill();
+      }
       g.fillStyle = dimAll
-        ? COLORS.dim
+        ? PAL.dim
         : isCur
-          ? COLORS.gold
+          ? PAL.ink
           : past
-            ? COLORS.cream
+            ? PAL.ink
             : mode === 'phrase'
-              ? COLORS.muted
-              : COLORS.dim;
+              ? PAL.muted
+              : PAL.dim;
       g.fillText((line.words[i] as { text: string }).text, x, y);
       x += (widths[i] as number) + spaceW;
     }
@@ -482,8 +536,9 @@ function drawWrapped(
 
 export function drawTimeline(g: CanvasRenderingContext2D, w: number, h: number, m: TimelineModel) {
   g.clearRect(0, 0, w, h);
-  g.fillStyle = COLORS.bg;
-  g.fillRect(0, 0, w, h);
+  g.fillStyle = PAL.paper;
+  tornRect(g, 1, 1, w - 2, h - 2, 2, 11);
+  g.fill();
   const X = (t: number) => timeToX(t, m.tMin, m.tMax, w);
   const top = 16;
   const axisY = h - 18;
@@ -491,19 +546,24 @@ export function drawTimeline(g: CanvasRenderingContext2D, w: number, h: number, 
 
   // word windows, coloured by grade
   for (const wd of m.words) {
-    g.fillStyle = wd.grade ? GRADE_FILL[wd.grade] : 'rgba(255,255,255,0.08)';
+    g.fillStyle = wd.grade ? GRADE_FILL[wd.grade] : 'rgba(30,27,24,0.12)';
     g.fillRect(X(wd.t0) + 1, 2, Math.max(1, X(wd.t1) - X(wd.t0) - 2), 8);
   }
   // voiced shading
-  g.fillStyle = 'rgba(127,209,127,0.22)';
+  g.fillStyle = 'rgba(46,125,58,0.2)';
   for (const v of m.voiced) g.fillRect(X(v.t0), top, Math.max(1.5, X(v.t1) - X(v.t0)), axisY - top);
   // hold span
   if (m.hold) {
-    g.fillStyle = COLORS.curtain;
-    g.fillRect(X(m.hold.t0), axisY - 7, Math.max(2, X(m.hold.t1) - X(m.hold.t0)), 6);
+    g.fillStyle = PAL.highlighter;
+    g.strokeStyle = PAL.ink;
+    g.lineWidth = 1;
+    const hx = X(m.hold.t0);
+    const hw = Math.max(2, X(m.hold.t1) - X(m.hold.t0));
+    g.fillRect(hx, axisY - 8, hw, 7);
+    g.strokeRect(hx + 0.5, axisY - 7.5, hw - 1, 6);
   }
   // t = 0 and axis
-  g.strokeStyle = '#4a1a1e';
+  g.strokeStyle = 'rgba(30,27,24,0.35)';
   g.lineWidth = 1;
   g.beginPath();
   g.moveTo(0, mid + 0.5);
@@ -512,7 +572,8 @@ export function drawTimeline(g: CanvasRenderingContext2D, w: number, h: number, 
   g.lineTo(X(0) + 0.5, axisY);
   g.stroke();
   // expected syllables above the midline, stressed taller
-  g.strokeStyle = COLORS.cream;
+  g.strokeStyle = PAL.ink;
+  g.lineCap = 'round';
   for (const t of m.ticks) {
     g.lineWidth = t.stressed ? 3 : 2;
     const len = t.stressed ? (mid - top) * 0.95 : (mid - top) * 0.5;
@@ -522,8 +583,8 @@ export function drawTimeline(g: CanvasRenderingContext2D, w: number, h: number, 
     g.stroke();
   }
   // detected onsets below it
-  g.strokeStyle = COLORS.gold;
-  g.lineWidth = 2;
+  g.strokeStyle = PAL.redMark;
+  g.lineWidth = 2.5;
   for (const t of m.onsets) {
     g.beginPath();
     g.moveTo(X(t), mid);
@@ -531,8 +592,8 @@ export function drawTimeline(g: CanvasRenderingContext2D, w: number, h: number, 
     g.stroke();
   }
   // seconds labels
-  g.fillStyle = COLORS.muted;
-  g.font = '10px system-ui, sans-serif';
+  g.fillStyle = PAL.muted;
+  g.font = `12px ${FONT_BODY}`;
   g.textBaseline = 'alphabetic';
   g.textAlign = 'center';
   for (let s = 0; s <= m.tMax; s++) g.fillText(`${s}s`, X(s), h - 3);

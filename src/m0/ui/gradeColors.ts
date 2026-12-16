@@ -1,19 +1,27 @@
 // The one place grade colours are decided: traffic light. Green = perfect, amber = good, red = miss.
-// CSS twin: the .g-perfect / .g-good / .g-miss classes in styles.css use the same variables
-// (--ok, --warn, --bad); use those classes for DOM text, this map for canvas drawing.
+// CSS twin: the .g-perfect / .g-good / .g-miss classes in styles.css (--ok-text, --warn-text,
+// --bad-text, tuned for text on paper); use those classes for DOM text, this map for canvas drawing.
 import type { Grade } from '../types.ts';
 
+/** Marks and fills (felt-tip pen colours). */
 export const GRADE_COLOR: Record<Grade, string> = {
-  perfect: '#7fd17f',
-  good: '#f0b43c',
-  miss: '#ff6a5a',
+  perfect: '#2e7d3a',
+  good: '#d98a0b',
+  miss: '#c8312b',
+};
+
+/** Text colours on paper, 4.5:1 or better. */
+export const GRADE_TEXT: Record<Grade, string> = {
+  perfect: '#22602c',
+  good: '#8a5300',
+  miss: '#a32620',
 };
 
 /** Translucent fills for the results timeline. */
 export const GRADE_FILL: Record<Grade, string> = {
-  perfect: 'rgba(127,209,127,0.45)',
-  good: 'rgba(240,180,60,0.45)',
-  miss: 'rgba(255,106,90,0.45)',
+  perfect: 'rgba(46,125,58,0.55)',
+  good: 'rgba(217,138,11,0.6)',
+  miss: 'rgba(200,49,43,0.55)',
 };
 
 export const GRADE_LABEL: Record<Grade, string> = {

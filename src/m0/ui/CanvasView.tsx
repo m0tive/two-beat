@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { fontsReady } from './palette.ts';
 
 export type DrawFn = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 
@@ -28,7 +29,11 @@ export function CanvasView({
     const g = canvas?.getContext('2d');
     if (!canvas || !g) return;
     let raf = 0;
+    let cancelled = false;
+    // Canvas text must not stick on the fallback face: draw nothing until the web fonts are in.
+    let fontsOk = false;
     const paint = () => {
+      if (!fontsOk) return;
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
@@ -46,13 +51,18 @@ export function CanvasView({
       paint();
       raf = requestAnimationFrame(loop);
     };
-    if (animate) raf = requestAnimationFrame(loop);
-    else paint();
+    void fontsReady().then(() => {
+      if (cancelled) return;
+      fontsOk = true;
+      if (animate) raf = requestAnimationFrame(loop);
+      else paint();
+    });
     const ro = new ResizeObserver(() => {
       if (!animate) paint();
     });
     ro.observe(canvas);
     return () => {
+      cancelled = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
     };

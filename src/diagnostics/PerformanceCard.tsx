@@ -25,9 +25,9 @@ export function PerformanceCard() {
             const loop = (now: number) => {
               stamps.push(now);
               if (c && ctx) {
-                ctx.fillStyle = '#120708';
+                ctx.fillStyle = '#f6f1e6';
                 ctx.fillRect(0, 0, c.width, c.height);
-                ctx.fillStyle = '#f5e6c8';
+                ctx.fillStyle = '#c8312b';
                 for (let i = 0; i < 12; i++) {
                   const x = ((now / 6 + i * 25) % (c.width + 20)) - 10;
                   const y = 40 + Math.sin(now / 200 + i) * 28;

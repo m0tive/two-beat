@@ -58,7 +58,7 @@ export function Trace({ engine }: { engine: AudioEngine }) {
         canvas.height = Math.round(h * dpr);
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = '#120708';
+      ctx.fillStyle = '#f6f1e6';
       ctx.fillRect(0, 0, cssW, cssH);
 
       const plotW = cssW - METER_W - 4;
@@ -66,7 +66,7 @@ export function Trace({ engine }: { engine: AudioEngine }) {
       const xOf = (t: number) => plotW - ((now - t) / WINDOW_S) * plotW;
 
       // grid
-      ctx.strokeStyle = 'rgba(245,230,200,0.12)';
+      ctx.strokeStyle = 'rgba(30,27,24,0.18)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (const db of [-70, -50, -30]) {
@@ -77,7 +77,8 @@ export function Trace({ engine }: { engine: AudioEngine }) {
 
       // gate
       const gate = engine.getDetectorParams().gateDb;
-      ctx.strokeStyle = 'rgba(240,180,60,0.8)';
+      ctx.strokeStyle = '#6b5b45';
+      ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(0, yOf(gate));
@@ -86,8 +87,9 @@ export function Trace({ engine }: { engine: AudioEngine }) {
       ctx.setLineDash([]);
 
       // trace
-      ctx.strokeStyle = '#f5e6c8';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
       let first = true;
       for (const p of levels) {
@@ -100,7 +102,7 @@ export function Trace({ engine }: { engine: AudioEngine }) {
       ctx.stroke();
 
       // onset ticks
-      ctx.strokeStyle = '#ff5a4a';
+      ctx.strokeStyle = '#c8312b';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       for (const t of onsets) {
@@ -113,9 +115,9 @@ export function Trace({ engine }: { engine: AudioEngine }) {
 
       // meter
       const my = yOf(last);
-      ctx.fillStyle = '#3a1a1c';
+      ctx.fillStyle = '#e4dccb';
       ctx.fillRect(cssW - METER_W, 0, METER_W, cssH);
-      ctx.fillStyle = last > gate ? '#7fd17f' : '#c9a86a';
+      ctx.fillStyle = last > gate ? '#c8312b' : '#8c7f6c';
       ctx.fillRect(cssW - METER_W, my, METER_W, cssH - my);
     };
     raf = requestAnimationFrame(draw);
