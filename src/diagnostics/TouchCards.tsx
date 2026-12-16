@@ -40,7 +40,7 @@ export function TouchClockCard() {
   return (
     <Card
       id="touch-clock"
-      n={10}
+      n={11}
       title="Tap timing"
       instruction="Tap the big button 10 times, at any speed."
     >
@@ -160,7 +160,7 @@ export function VisualTapCard() {
   return (
     <Card
       id="visual-tap"
-      n={11}
+      n={12}
       title="Tap on the flash"
       instruction="The circle flashes once a second, a steady beat on purpose. Tap in time, like clapping along to music; it's fine to anticipate. The first 4 flashes are a count-in (just watch), then tap on each of 8 flashes."
     >
@@ -254,7 +254,7 @@ export function TwoThumbCard() {
   return (
     <Card
       id="two-thumb"
-      n={12}
+      n={13}
       title="Two thumbs"
       instruction="Tap Start. Hold the left button with one thumb and drag the circle on the right with the other. Then tap Done."
     >

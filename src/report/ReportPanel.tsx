@@ -16,7 +16,7 @@ export function ReportPanel() {
     <section className="card report" id="report">
       <h2>Send your report</h2>
       <p className="instruction">
-        {done} of 17 tests done. Anything you skipped is fine. Pick one way to send it back.
+        {done} of 18 tests done. Anything you skipped is fine. Pick one way to send it back.
       </p>
       <div className="report-buttons">
         <button

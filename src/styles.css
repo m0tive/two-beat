@@ -993,3 +993,74 @@ textarea.mono {
   color: #6b5b45;
   opacity: 1;
 }
+
+/* ---- Stress check card ---------------------------------------------------------------------- */
+.stress-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px 2px;
+  margin: 8px 0 0;
+  font-family: var(--font-marker);
+}
+.stress-syl {
+  padding: 0 4px;
+  border-radius: var(--wobble);
+  font-size: clamp(0.9rem, 4.4vw, 1.3rem);
+  line-height: 1.3;
+}
+.stress-syl.big {
+  font-size: clamp(1.5rem, 7.5vw, 2.5rem);
+}
+.stress-syl.on {
+  background: var(--hl);
+  box-shadow: 0 0 0 3px var(--ink);
+}
+.stress-count {
+  min-height: 2.4rem;
+  margin: 4px 0;
+  text-align: center;
+  font-family: var(--font-marker);
+  font-size: 1.8rem;
+}
+.stress-prompt {
+  margin: 0 0 10px;
+  font-family: var(--font-marker);
+  font-size: 1.1rem;
+  text-align: center;
+}
+.stress-wavlabel {
+  margin: 12px 0 4px;
+  font-weight: 700;
+}
+.stress-table {
+  width: 100%;
+  margin: 14px 0 0;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.stress-table caption {
+  padding-bottom: 4px;
+  font-family: var(--font-marker);
+  font-size: 1rem;
+  text-align: left;
+}
+.stress-table th,
+.stress-table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid rgba(30, 27, 24, 0.35);
+  text-align: right;
+}
+.stress-table th:first-child {
+  text-align: left;
+}
+.stress-table thead th {
+  font-size: 0.75rem;
+  line-height: 1.15;
+}
+.stress-table tr.stressed {
+  background: #f6ecaa;
+  font-weight: 700;
+}

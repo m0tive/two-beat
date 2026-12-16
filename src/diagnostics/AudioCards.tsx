@@ -329,7 +329,7 @@ const SOLILOQUY = [
   'Or to take arms against a sea of troubles',
 ];
 
-function WavActions({ blob, filename }: { blob: Blob; filename: string }) {
+export function WavActions({ blob, filename }: { blob: Blob; filename: string }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const canShareFile = (() => {
@@ -369,7 +369,7 @@ export function RecordCard() {
   return (
     <Card
       id="record-wav"
-      n={8}
+      n={9}
       title="Record your voice"
       instruction="Tap Run, then read these lines out loud for 10 seconds. The recording stays on your phone unless you share it."
     >
@@ -412,7 +412,7 @@ export function HeadsetCard() {
   return (
     <Card
       id="headset"
-      n={9}
+      n={10}
       title="Headphones (optional)"
       instruction="If you have wired or Bluetooth earphones, plug them in, pick the kind, and tap Run. We will redo the mic and delay checks."
       skippable

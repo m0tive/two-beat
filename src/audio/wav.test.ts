@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeWav, encodeWavBytes } from './wav.ts';
+import { decodeWav, encodeWav, encodeWavBytes } from './wav.ts';
 
 describe('encodeWavBytes', () => {
   const bytes = encodeWavBytes([new Float32Array([0, 0.5]), new Float32Array([-0.5, 1])], 48000);
@@ -44,5 +44,22 @@ describe('encodeWavBytes', () => {
     const blob = encodeWav(new Float32Array(10), 44100);
     expect(blob.type).toBe('audio/wav');
     expect(blob.size).toBe(64);
+  });
+});
+
+describe('decodeWav', () => {
+  it('round-trips encodeWavBytes within 16-bit precision', () => {
+    const src = new Float32Array([0, 0.5, -0.5, 0.25]);
+    const b = encodeWavBytes(src, 44100);
+    const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    const d = decodeWav(ab);
+    expect(d?.sampleRate).toBe(44100);
+    expect(d?.samples.length).toBe(4);
+    src.forEach((x, i) => expect(d!.samples[i]).toBeCloseTo(x, 3));
+  });
+
+  it('rejects junk', () => {
+    expect(decodeWav(new ArrayBuffer(10))).toBeNull();
+    expect(decodeWav(new ArrayBuffer(100))).toBeNull();
   });
 });
