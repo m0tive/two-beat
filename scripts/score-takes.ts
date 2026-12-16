@@ -21,6 +21,7 @@ const PARAM_KEYS: (keyof ScoreParams)[] = [
   'goodMs',
   'holdPerfectMs',
   'holdGoodMs',
+  'emphasisWeight',
 ];
 
 function isTake(x: unknown): x is TakeLog {
@@ -85,6 +86,18 @@ for (const file of files) {
       `  score ${take.score.score} -> ${s.score}   perfect ${s.counts.perfect} good ${s.counts.good} miss ${s.counts.miss}` +
         `   median offset ${s.medianOffsetMs === null ? 'n/a' : `${Math.round(s.medianOffsetMs)} ms`}`,
     );
+    const e = s.emphasis;
+    if (e) {
+      const f = (v: number | null, d: number, u: string) =>
+        v === null ? 'n/a' : `${v > 0 ? '+' : ''}${v.toFixed(d)}${u}`;
+      console.log(
+        e.used && e.score !== null
+          ? `  emphasis ${e.score}: pitch ${f(e.pitchSt, 1, ' st')}, loudness ${f(e.loudnessDb, 1, ' dB')}, ` +
+              `length ${f(e.lengthPct, 0, '%')}  (${e.stressedCount} stressed / ${e.unstressedCount} unstressed syllables, ` +
+              `weight ${e.weight}, timing-only score ${s.timingScore})`
+          : `  emphasis excluded: ${e.reason}`,
+      );
+    }
     const h = s.hold;
     const fmt = (v: number | null) => (v === null ? 'none' : `${Math.round(v)} ms`);
     console.log(
@@ -94,9 +107,10 @@ for (const file of files) {
       const old = take.score.words[wi]?.grade;
       const word = take.line.words[w.index].text.padEnd(14);
       const change = old && old !== w.grade ? `  (was ${old})` : '';
+      const lean = e?.leaned[wi] === true ? '  ★' : '';
       console.log(
         `  ${word} ${w.grade.padEnd(8)} ${w.reason}  voiced ${Math.round(w.voicedFraction * 100)}%` +
-          ` onsets ${w.onsetCount}/${w.expectedSyllables}${change}`,
+          ` onsets ${w.onsetCount}/${w.expectedSyllables}${change}${lean}`,
       );
     });
   });

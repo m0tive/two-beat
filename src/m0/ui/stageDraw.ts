@@ -1,8 +1,8 @@
 // Canvas drawing for the rehearsal stage and the results timeline. Pure draw functions: they take
 // a snapshot and a 2D context already scaled to CSS pixels; no React, no state.
 import type { PacerView } from '../pacer.ts';
-import type { ChartLine } from '../types.ts';
-import { GRADE_FILL } from './gradeColors.ts';
+import type { ChartLine, Grade } from '../types.ts';
+import { GRADE_COLOR, GRADE_FILL, withAlpha } from './gradeColors.ts';
 import {
   beatInfo,
   currentWordIndex,
@@ -55,6 +55,34 @@ export interface StageSnapshot {
   holding: boolean;
   /** Draw the green "Speak is held" frame (hold-to-speak mode only). */
   showHold: boolean;
+  /** Live word-grade tint along the card's side edges (level 0..1 already faded); null/0 = none. */
+  pulse?: { grade: Grade; level: number } | null;
+}
+
+const PULSE_W = 26;
+
+/** Quiet grade-coloured wash down both side edges of the card, clipped to the torn paper shape. */
+function drawEdgePulse(
+  g: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: StageSnapshot['pulse'],
+) {
+  if (!p || p.level <= 0.003) return;
+  g.save();
+  tornRect(g, 0, 0, w, h, 2.5, 3);
+  g.clip();
+  const c = GRADE_COLOR[p.grade];
+  for (const left of [true, false]) {
+    const x0 = left ? 0 : w;
+    const x1 = left ? PULSE_W : w - PULSE_W;
+    const grad = g.createLinearGradient(x0, 0, x1, 0);
+    grad.addColorStop(0, withAlpha(c, p.level));
+    grad.addColorStop(1, withAlpha(c, 0));
+    g.fillStyle = grad;
+    g.fillRect(left ? 0 : w - PULSE_W, 0, PULSE_W, h);
+  }
+  g.restore();
 }
 
 interface Cursor {
@@ -93,6 +121,7 @@ export function drawStage(g: CanvasRenderingContext2D, w: number, h: number, s: 
   g.fillStyle = PAL.paper;
   tornRect(g, 0, 0, cw, ch, 2.5, 3);
   g.fill();
+  drawEdgePulse(g, cw, ch, s.pulse);
   drawStageBody(g, cw, ch, s);
   g.restore();
   drawMeter(g, w, h, s);

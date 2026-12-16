@@ -45,6 +45,7 @@ export function createAudioEngine(): AudioEngine {
   let trackRef: MediaStreamTrack | null = null;
   let nodes: AudioNode[] = [];
   let recorderNode: AudioWorkletNode | null = null;
+  let meterNode: AudioWorkletNode | null = null;
   interface ActiveRecording {
     stop(): Promise<Blob>;
     discard(): void;
@@ -65,6 +66,11 @@ export function createAudioEngine(): AudioEngine {
     ctx ??= new AudioContext({ latencyHint: 'interactive' });
     return ctx;
   };
+
+  /** Pitch is only tracked on frames above the detector's gate (floor + 6 dB), so silence costs nothing. */
+  function pitchGateTo(node: AudioWorkletNode | null, gateDb: number) {
+    node?.port.postMessage({ type: 'pitchGate', db: gateDb });
+  }
 
   const emitLevel = (f: LevelFrame) => {
     for (const cb of levelListeners) cb(f);
@@ -107,6 +113,7 @@ export function createAudioEngine(): AudioEngine {
     // A recording cannot outlive its graph: close it out with what it has.
     void activeRecording?.stop();
     recorderNode = null;
+    meterNode = null;
     if (stream) for (const t of stream.getTracks()) t.stop();
     stream = null;
     trackRef = null;
@@ -133,13 +140,17 @@ export function createAudioEngine(): AudioEngine {
       channelCount: 1,
       channelCountMode: 'explicit' as const,
     };
-    const meter = new AudioWorkletNode(c, 'level-meter', wopts);
+    const meter = new AudioWorkletNode(c, 'level-meter', { ...wopts, numberOfInputs: 2 });
+    meterNode = meter;
     meter.port.onmessage = (e: MessageEvent<LevelFrame>) => emitLevel(e.data);
     const rec = new AudioWorkletNode(c, 'recorder', wopts);
     // Worklets only run reliably when pulled by the destination, so output goes
     // through a zero-gain sink. The mic is never audible.
     const sink = new GainNode(c, { gain: 0 });
-    src.connect(hp).connect(lp).connect(meter).connect(sink);
+    // Input 0: band-passed (loudness). Input 1: raw (pitch; the band-pass removes the fundamental).
+    src.connect(hp).connect(lp).connect(meter, 0, 0).connect(sink);
+    src.connect(meter, 0, 1);
+    pitchGateTo(meter, detector.getParams().gateDb);
     src.connect(rec).connect(sink);
     sink.connect(c.destination);
     nodes = [src, hp, lp, meter, rec, sink];
@@ -293,6 +304,7 @@ export function createAudioEngine(): AudioEngine {
     },
     setDetectorParams(p: Partial<DetectorParams>) {
       detector.setParams(p);
+      if (p.gateDb !== undefined) pitchGateTo(meterNode, p.gateDb);
     },
     getDetectorParams() {
       return detector.getParams();
@@ -316,6 +328,7 @@ export function createAudioEngine(): AudioEngine {
       const floorDb = median(dbs);
       if (floorDb === null) throw new Error('No level frames received (is the mic muted?)');
       detector.setParams({ gateDb: floorDb + 6 });
+      pitchGateTo(meterNode, floorDb + 6);
       return { floorDb };
     },
 

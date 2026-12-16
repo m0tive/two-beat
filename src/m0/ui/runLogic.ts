@@ -27,6 +27,10 @@ export interface RunSummary {
   score: number;
   lines: number;
   counts: { perfect: number; good: number; miss: number };
+  /** Mean emphasis score over the lines that have one, null if none do. */
+  emphasis: number | null;
+  /** How many lines that mean covers. */
+  emphasisLines: number;
 }
 
 export function summarize(logs: readonly TakeLog[]): RunSummary {
@@ -38,5 +42,10 @@ export function summarize(logs: readonly TakeLog[]): RunSummary {
   }
   const score =
     logs.length === 0 ? 0 : Math.round(logs.reduce((s, l) => s + l.score.score, 0) / logs.length);
-  return { score, lines: logs.length, counts };
+  const em = logs.flatMap((l) => {
+    const e = l.score.emphasis;
+    return e?.used && e.score !== null ? [e.score] : [];
+  });
+  const emphasis = em.length === 0 ? null : Math.round(em.reduce((a, b) => a + b, 0) / em.length);
+  return { score, lines: logs.length, counts, emphasis, emphasisLines: em.length };
 }

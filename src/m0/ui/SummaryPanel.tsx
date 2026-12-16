@@ -64,6 +64,12 @@ export function SummaryPanel({
           </div>
         </div>
       </div>
+      {sum.emphasis !== null && (
+        <p className="summary m0-emphasis">
+          <b>Emphasis {sum.emphasis}</b>: how far your stressed syllables stood out (average of{' '}
+          {sum.emphasisLines} line{sum.emphasisLines === 1 ? '' : 's'}).
+        </p>
+      )}
       {logs.length === 0 && (
         <p className="summary">No words were reached, so nothing was scored.</p>
       )}

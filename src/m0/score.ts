@@ -17,6 +17,7 @@
 //   word, and still holding at the end, are perfect; only late presses and early releases are graded
 //   (holdPerfectMs/holdGoodMs). Never pressed is a miss.
 import type { LevelFrame, Onset } from '../audio/api.ts';
+import { EMPHASIS, scoreEmphasis } from './emphasis.ts';
 import type {
   ChartLine,
   ChartWord,
@@ -37,6 +38,7 @@ export const DEFAULT_SCORE_PARAMS: ScoreParams = {
   goodMs: 200,
   holdPerfectMs: 120,
   holdGoodMs: 300,
+  emphasisWeight: EMPHASIS.defaultWeight,
 };
 
 const WORD_WEIGHT = 0.85;
@@ -338,12 +340,34 @@ export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
     reached.length === 0
       ? 0
       : reached.reduce((s, w) => s + GRADE_VALUE[w.grade], 0) / reached.length;
-  const score =
+  const timingFrac =
     reached.length === 0
       ? 0
       : input.openMic
-        ? Math.round(100 * wordPart)
-        : Math.round(100 * (WORD_WEIGHT * wordPart + (1 - WORD_WEIGHT) * GRADE_VALUE[hold.grade]));
+        ? wordPart
+        : WORD_WEIGHT * wordPart + (1 - WORD_WEIGHT) * GRADE_VALUE[hold.grade];
+  const timingScore = Math.round(100 * timingFrac);
+
+  // Emphasis: measured on the words that were said. Left out of the total (and the total renormalised
+  // to timing alone) when the log has no pitch data or too few syllables were said.
+  const weight = Math.max(0, Math.min(1, params.emphasisWeight ?? EMPHASIS.defaultWeight));
+  const said = words.map(
+    (w) => !['not reached', 'prompted', 'not held', 'silent'].includes(w.reason),
+  );
+  const emphasis = scoreEmphasis({
+    line,
+    spans: geos,
+    said,
+    frames,
+    onsets,
+    thresholdDb: threshold,
+    held,
+    weight,
+  });
+  const score =
+    reached.length > 0 && emphasis.used && emphasis.score !== null && weight > 0
+      ? Math.round(100 * ((1 - weight) * timingFrac + (weight * emphasis.score) / 100))
+      : timingScore;
 
   // Informational syllable count over the attempted span.
   const spans = geos.flatMap((g) => (g ? [g] : []));
@@ -361,6 +385,8 @@ export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
     hold,
     counts,
     score,
+    timingScore,
+    emphasis,
     medianOffsetMs: median(words.flatMap((w) => (w.offsetMs === null ? [] : [w.offsetMs]))),
     attempted: reached.length,
     ...(input.openMic ? { holdExcluded: true } : {}),

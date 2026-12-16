@@ -96,6 +96,11 @@ export interface ScoreParams {
   /** |press/release - target| thresholds. */
   holdPerfectMs: number;
   holdGoodMs: number;
+  /**
+   * Share of the take score taken by the emphasis (stress) score, 0..1; timing keeps the rest. 0 =
+   * emphasis is still measured and shown but not counted. Old logs lack it: the default (0.2) applies.
+   */
+  emphasisWeight?: number;
 }
 
 export type Grade = 'perfect' | 'good' | 'miss';
@@ -166,13 +171,37 @@ export interface SyllableCheck {
   label: 'about right' | 'too few' | 'too many';
 }
 
+/** How well stressed syllables stood out from unstressed ones (see emphasis.ts). */
+export interface EmphasisScore {
+  /** Counted in the take score (needs pitch data and enough syllables said). */
+  used: boolean;
+  /** Why it was left out when not used. */
+  reason?: string;
+  /** 0-100, null when not used. */
+  score: number | null;
+  /** Stressed minus unstressed: semitones, dB, and % longer. null = could not be measured. */
+  pitchSt: number | null;
+  loudnessDb: number | null;
+  lengthPct: number | null;
+  stressedCount: number;
+  unstressedCount: number;
+  /** Per word: a stressed word whose stressed syllable was leaned on (true), not (false), or null. */
+  leaned: (boolean | null)[];
+  /** Weight the score was given in the take total (as set; 0 when not counted). */
+  weight: number;
+}
+
 export interface TakeScore {
   /** One per chart word; words never reached (paced run ended early) have reason "not reached". */
   words: WordScore[];
   hold: { pressOffsetMs: number | null; releaseOffsetMs: number | null; grade: Grade };
   counts: Record<Grade, number>;
-  /** 0–100, generous. */
+  /** 0–100, generous. Timing, plus the emphasis score when it is used (see `emphasis.weight`). */
   score: number;
+  /** The timing-only score (= `score` when emphasis is not used). Absent in old logs. */
+  timingScore?: number;
+  /** Absent in old logs. */
+  emphasis?: EmphasisScore;
   /** Median signed word offset (ms), null if none: "you're running 80 ms late". */
   medianOffsetMs: number | null;
   /** Words that count toward counts and score (all of them unless a paced run stopped early). */
@@ -183,6 +212,15 @@ export interface TakeScore {
 }
 
 // ---- Take log (export + offline re-scoring) ----------------------------------------------------
+
+export interface LiveGrade {
+  word: number;
+  grade: Grade;
+  /** Stressed word leaned on, judged against the line so far; null/absent when unknown. */
+  leaned?: boolean | null;
+  /** AudioContext time the grade was shown. */
+  at: number;
+}
 
 export interface TakeLog {
   kind: 'two-beat-m0-take';
@@ -206,6 +244,8 @@ export interface TakeLog {
   mic?: MicMode;
   /** Patient pacing only. */
   paced?: PacedTiming;
+  /** Live edge-feedback grades as shown during the run (for checking live against final). */
+  liveGrades?: LiveGrade[];
   /** AudioContext time of the first sample of the run's WAV, if recorded. */
   wavStartT: number | null;
   score: TakeScore;

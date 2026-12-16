@@ -31,10 +31,14 @@ export interface MicErrorInfo {
   permissionAfter: string;
 }
 
-/** One ~10 ms loudness frame. t = AudioContext time (s), db = band-passed RMS dBFS. */
+/**
+ * One ~10 ms loudness frame. t = AudioContext time (s), db = band-passed RMS dBFS, f0 = pitch (Hz)
+ * from the raw mic: null when unvoiced or too quiet, absent in frames from older take logs.
+ */
 export interface LevelFrame {
   t: number;
   db: number;
+  f0?: number | null;
 }
 
 /** A detected syllable or clap onset, in AudioContext time (s). */

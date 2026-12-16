@@ -810,6 +810,22 @@ textarea.mono {
 .m0-word.sel {
   background: var(--hl);
 }
+.m0-emphasis {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 10px 4px 12px 5px;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+/* A stressed word the player leaned on: a felt-tip star in plain ink, so the grade colour stays timing's. */
+.m0-lean {
+  margin-left: 5px;
+  color: var(--ink);
+  font-size: 0.95em;
+}
 .m0-word.nr {
   border-style: dashed;
   color: #6b5b45;

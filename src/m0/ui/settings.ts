@@ -6,6 +6,14 @@ import type { Calibration, MicMode, Pacing, ScoreParams, TimingOptions } from '.
 
 export type PromptMode = 'word' | 'phrase' | 'line';
 
+/** Share of the take score given to emphasis. */
+export type EmphasisSetting = 'off' | 'light' | 'normal';
+export const EMPHASIS_WEIGHTS: Record<EmphasisSetting, number> = {
+  off: 0,
+  light: 0.1,
+  normal: 0.2,
+};
+
 export interface M0Settings {
   bpm: number;
   /** patient: words wait for you; manic: runs on the clock after a count-in. */
@@ -31,6 +39,10 @@ export interface M0Settings {
   perfectMs: number;
   goodMs: number;
   windowPadMs: number;
+  /** Weight of the emphasis (stress) score in the total. */
+  emphasis: EmphasisSetting;
+  /** Quiet grade tint at the stage edge after each word. */
+  liveFeedback: boolean;
 }
 
 export const DEFAULT_SETTINGS: M0Settings = {
@@ -51,6 +63,8 @@ export const DEFAULT_SETTINGS: M0Settings = {
   perfectMs: DEFAULT_SCORE_PARAMS.perfectMs,
   goodMs: DEFAULT_SCORE_PARAMS.goodMs,
   windowPadMs: DEFAULT_SCORE_PARAMS.windowPadMs,
+  emphasis: 'normal',
+  liveFeedback: true,
 };
 
 export const SETTINGS_KEY = 'two-beat:m0:settings';
@@ -107,6 +121,9 @@ export function sanitizeSettings(raw: unknown): M0Settings {
   if (typeof r.continuous === 'boolean') out.continuous = r.continuous;
   if (typeof r.ghost === 'boolean') out.ghost = r.ghost;
   if (typeof r.clicks === 'boolean') out.clicks = r.clicks;
+  if (r.emphasis === 'off' || r.emphasis === 'light' || r.emphasis === 'normal')
+    out.emphasis = r.emphasis;
+  if (typeof r.liveFeedback === 'boolean') out.liveFeedback = r.liveFeedback;
   return out;
 }
 
@@ -143,6 +160,7 @@ export function scoreParamsFromSettings(s: M0Settings): ScoreParams {
     perfectMs: s.perfectMs,
     goodMs: s.goodMs,
     windowPadMs: s.windowPadMs,
+    emphasisWeight: EMPHASIS_WEIGHTS[s.emphasis],
   };
 }
 

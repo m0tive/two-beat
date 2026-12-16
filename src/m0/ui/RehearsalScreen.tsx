@@ -11,9 +11,10 @@ import type { AudioEngine, LevelFrame, Onset, WavRecording } from '../../audio/a
 import { downloadBlob } from '../../report/actions.ts';
 import { errorMessage } from '../../diagnostics/util.ts';
 import { buildLine, HAMLET } from '../chart.ts';
+import { LiveGrader } from '../liveGrade.ts';
 import { DEFAULT_PACER, Pacer } from '../pacer.ts';
 import { scoreTake } from '../score.ts';
-import type { Calibration, ChartLine, PacedTiming, TakeLog } from '../types.ts';
+import type { Calibration, ChartLine, Grade, PacedTiming, TakeLog } from '../types.ts';
 import { CanvasView } from './CanvasView.tsx';
 import { buildSessionExport, buildTakeLog, jsonBlob, sessionFilename } from './files.ts';
 import { ResultsPanel, type TakeResult } from './ResultsPanel.tsx';
@@ -29,6 +30,7 @@ import {
 } from './settings.ts';
 import { SettingsDrawer } from './SettingsDrawer.tsx';
 import { SpeakButton } from './SpeakButton.tsx';
+import { pulseLevel } from './pulse.ts';
 import { drawStage } from './stageDraw.ts';
 import { beatPhaseS, clickSchedule, runTiming, TAIL_S } from './stageLayout.ts';
 import { SummaryPanel, type RunResult } from './SummaryPanel.tsx';
@@ -41,6 +43,8 @@ interface Seg {
   /** Patient: when the line is armed (a breath is shown before it). Manic: = t0. */
   startsAt: number;
   pacer: Pacer | null;
+  /** Live per-word grades for the edge pulse; null when Live feedback is off. */
+  grader: LiveGrader | null;
   /** Manic only. */
   t0: number;
   countInStart: number;
@@ -139,6 +143,9 @@ export function RehearsalScreen({
   const takesRef = useRef<TakeLog[]>([]);
   const holdingRef = useRef(false);
   const levelRef = useRef(-120);
+  /** The newest live word grade, drawn as a fading tint at the stage edge. */
+  const pulseRef = useRef<{ grade: Grade; leaned: boolean; at: number } | null>(null);
+  const reducedMotionRef = useRef(false);
   /** Resolves when the previous run's recording has been closed (one recorder at a time). */
   const recBusy = useRef<Promise<unknown>>(Promise.resolve());
   const live = useRef({ settings, line, lines, idx, floorDb });
@@ -195,6 +202,15 @@ export function RehearsalScreen({
       offOnset();
     };
   }, [engine]);
+
+  // prefers-reduced-motion: the edge pulse becomes a brief static tint.
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = mq.matches;
+    const on = (e: MediaQueryListEvent) => (reducedMotionRef.current = e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
 
   // Wake lock while here; re-acquire and recover the mic when the page comes back.
   useEffect(() => {
@@ -283,12 +299,24 @@ export function RehearsalScreen({
         if (h.up !== null) pacer.hold(false, h.up);
       }
     }
+    const { settings: s, floorDb: fl } = live.current;
+    const grader = s.liveFeedback
+      ? new LiveGrader({
+          line: ln,
+          openMic: run.openMic,
+          t0: p.t0 ?? 0,
+          from: p.sliceFrom,
+          calibration: { micOffsetMs: run.micOffsetMs, floorDb: fl },
+          params: scoreParamsFromSettings(s),
+        })
+      : null;
     return {
       line: ln,
       lineIndex,
       sliceFrom: p.sliceFrom,
       startsAt: p.startsAt,
       pacer,
+      grader,
       t0: p.t0 ?? 0,
       countInStart: p.countInStart ?? 0,
       countIn: p.countIn ?? false,
@@ -375,6 +403,7 @@ export function RehearsalScreen({
             pacing: run.patient ? 'patient' : 'manic',
             mic: run.openMic ? 'open' : 'hold',
             paced,
+            liveGrades: seg.grader?.grades,
             wavStartT: run.wavStartT,
             score,
             recordedAt: new Date(),
@@ -482,6 +511,7 @@ export function RehearsalScreen({
         run.segs.push(seg0);
         const full = run as Run;
         runRef.current = full;
+        pulseRef.current = null;
         setPhase('running');
         setLineIndex(startIdx);
 
@@ -502,6 +532,21 @@ export function RehearsalScreen({
               const v = seg.pacer.update(now);
               if (v.done && v.endAt !== null) seg.endAt = v.endAt;
             } else seg.endAt = seg.t0 + seg.line.duration;
+          }
+          // The previous line's last word is still being graded while the next line starts.
+          for (const sg of full.segs.slice(-2)) {
+            if (!sg.grader) continue;
+            sg.pacer?.update(now);
+            const fresh = sg.grader.poll(now, {
+              frames: full.frames,
+              onsets: full.onsets,
+              hold: full.openMic
+                ? { down: null, up: null }
+                : holdForWindow(full.holds, sg.sliceFrom, now),
+              ...(sg.pacer ? { paced: sg.pacer.timing() } : {}),
+            });
+            const g = fresh[fresh.length - 1];
+            if (g) pulseRef.current = { grade: g.grade, leaned: g.leaned === true, at: now };
           }
           if (seg.endAt === null || now < seg.endAt + 0.25) continue;
           const nextIdx = seg.lineIndex + 1;
@@ -587,6 +632,11 @@ export function RehearsalScreen({
       const r = runRef.current;
       const seg = r?.cur ?? null;
       const now = engine.context.currentTime;
+      const p = pulseRef.current;
+      const pulse =
+        p && s.liveFeedback && r
+          ? { grade: p.grade, level: pulseLevel(now - p.at, p.leaned, reducedMotionRef.current) }
+          : null;
       drawStage(g, w, h, {
         now,
         line: seg ? seg.line : l,
@@ -604,6 +654,7 @@ export function RehearsalScreen({
         voicedDb: fl + s.voicedAboveFloorDb,
         holding: holdingRef.current,
         showHold: s.mic === 'hold',
+        pulse,
       });
     },
     [engine],

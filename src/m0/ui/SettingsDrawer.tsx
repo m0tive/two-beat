@@ -173,7 +173,31 @@ export function SettingsDrawer({
         {sl('Smoothing', 'smoothingMs', 'ms')}
         {sl('Refractory', 'refractoryMs', 'ms')}
 
+        <h3>Feedback</h3>
+        <Toggle
+          label="Live feedback: a quiet colour at the stage edge after each word"
+          checked={settings.liveFeedback}
+          onChange={(v) => onChange({ ...settings, liveFeedback: v })}
+        />
+        <p className="muted m0-hold">
+          Green perfect, amber good, red miss. Stronger when you lean on a stressed word.
+        </p>
+
         <h3>Scoring</h3>
+        <div className="m0-slider">
+          <span>Emphasis weight (how much stress counts in the score)</span>
+        </div>
+        <div className="choices pace">
+          {(['off', 'light', 'normal'] as const).map((m) => (
+            <button
+              key={m}
+              className={`btn${settings.emphasis === m ? ' chosen' : ''}`}
+              onClick={() => onChange({ ...settings, emphasis: m })}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
         {sl('Voiced above floor', 'voicedAboveFloorDb', 'dB')}
         {sl('Perfect within', 'perfectMs', 'ms')}
         {sl('Good within', 'goodMs', 'ms')}

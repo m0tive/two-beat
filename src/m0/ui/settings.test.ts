@@ -10,6 +10,7 @@ import {
   sanitizeSettings,
   saveCalibration,
   saveSettings,
+  scoreParamsFromSettings,
   type KeyValueStore,
 } from './settings.ts';
 
@@ -80,5 +81,21 @@ describe('calibration storage', () => {
     expect(loadCalibration('firefox', s)).toBeNull();
     s.setItem(calibrationKey('safari'), JSON.stringify({ micOffsetMs: 'x' }));
     expect(loadCalibration('safari', s)).toBeNull();
+  });
+
+  it('emphasis weight and live feedback settings', () => {
+    expect(DEFAULT_SETTINGS.emphasis).toBe('normal');
+    expect(DEFAULT_SETTINGS.liveFeedback).toBe(true);
+    expect(scoreParamsFromSettings(DEFAULT_SETTINGS).emphasisWeight).toBe(0.2);
+    expect(scoreParamsFromSettings({ ...DEFAULT_SETTINGS, emphasis: 'light' }).emphasisWeight).toBe(
+      0.1,
+    );
+    expect(scoreParamsFromSettings({ ...DEFAULT_SETTINGS, emphasis: 'off' }).emphasisWeight).toBe(
+      0,
+    );
+    const s = sanitizeSettings({ emphasis: 'loud', liveFeedback: false });
+    expect(s.emphasis).toBe('normal');
+    expect(s.liveFeedback).toBe(false);
+    expect(sanitizeSettings({ emphasis: 'off' }).emphasis).toBe('off');
   });
 });

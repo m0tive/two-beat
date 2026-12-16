@@ -84,7 +84,13 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
   - A speaker-to-mic loopback test for output latency, used to schedule game audio early.
   - **Calibrate per device *and* per browser; never trust the browser's reported latency.** The same Android phone measured a 175 ms round trip in Chrome and 73 ms in Firefox, while Chrome reported 31 ms. On that phone the mic side was fast and most of the delay was speaker output.
 - **Projection meter:** driven by loudness.
-- **"La la la" cheating is accepted;** social pressure handles it. Stress detection (loudness, pitch, duration), to reward iambic delivery and help line-learners, comes later.
+- **"La la la" cheating is accepted;** social pressure handles it.
+- **Emphasis (M0, on top of timing):** rewards iambic delivery and helps line-learners. A phone mic captures all three stress cues (real voice, stressed vs unstressed: about +8–9 semitones, +11–18 dB, +55–90% voiced length read with feeling; about 0 read flat).
+  - **Pitch** is tracked on the raw mic, since the 300–3000 Hz band-pass removes the fundamental: low-pass and decimate to ~10 kHz, then YIN (70–400 Hz), every 10 ms, merged into the level frames as `f0`. Old take logs have no `f0`: emphasis is simply left out and their scores do not change.
+  - **Per syllable said:** peak dB, median f0 (frames within 15 dB of the peak, octave-guarded), voiced length. A multi-syllable word is split at its onsets when their count matches its syllables, otherwise in proportion to the chart.
+  - **Per line:** each cue's contrast is the mean over stressed syllables minus the mean over unstressed. Full score at +3 semitones, +6 dB, +40% length (0 at or below none), combined 0.45 / 0.35 / 0.2, a missing cue renormalising the rest. Needs 2 stressed and 2 unstressed syllables said.
+  - **Take score:** 0.8 timing + 0.2 emphasis (setting: off / light 0.1 / normal 0.2); left out, with timing alone, when there is no pitch data or too few syllables. A stressed word whose stressed syllable beats the line's unstressed mean by half the full-score amount on pitch or loudness gets a star ("leaned on"); unstressed words are never punished.
+- **Live feedback (M0):** after each word, a quiet tint down both side edges of the stage in its timing grade (green / amber / red), fading in ~0.7 s, a little stronger for a stressed word leaned on; a brief static tint under reduced motion. Graded by the same scoring on the data so far, once the word's window and padding have passed; setting "Live feedback" (default on).
 - **The review vs. the applause:** the machine score is kept separate from the players' vote.
 - **Grades:** Perfect / Good / Miss per word, a summary per line, and an overall review at the end.
 
@@ -291,7 +297,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
 | **M3: Two phones** | PeerJS, host authority, clock sync, lobby with text chat, push-to-talk with mute-while-talking, Together and Apart modes | Does remote play hold up? iOS audio quirks |
 | **M4: Curtain call** | Awards vote, replay with the audience camera, audio swap, video export | |
 | **M5: 3–4 players** | Casting tables, audio between every pair, quick-change gags | |
-| **Later** | Editor phases 3–5, musical mode, stress scoring, TURN, customisation, spectators, gallery | |
+| **Later** | Editor phases 3–5, musical mode, stress scoring beyond M0, TURN, customisation, spectators, gallery | |
 
 ## 18. Risks and open questions
 - **Syllable detection quality** on real speech, at real speed, on phone mics. M0 tests this.

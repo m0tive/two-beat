@@ -4,6 +4,7 @@ import { fmt } from '../../diagnostics/util.ts';
 import type { TakeLog } from '../types.ts';
 import { CanvasView } from './CanvasView.tsx';
 import { canShareFiles, jsonBlob, takeFilename } from './files.ts';
+import { emphasisHeadline, emphasisWeightNote } from './emphasisText.ts';
 import { drawTimeline } from './stageDraw.ts';
 import { buildTimeline } from './stageLayout.ts';
 
@@ -107,10 +108,16 @@ export function ResultsPanel({
           <div>{lateEarly(sc.medianOffsetMs)}</div>
         </div>
       </div>
+      {sc.emphasis && (
+        <p className="summary m0-emphasis">
+          <b>{emphasisHeadline(sc.emphasis)}</b> {emphasisWeightNote(sc.emphasis)}
+        </p>
+      )}
 
       <div className="m0-words" role="list">
         {log.line.words.map((w, i) => {
           const ws = sc.words[i];
+          const leaned = sc.emphasis?.leaned[i] === true;
           return (
             <button
               key={i}
@@ -119,6 +126,11 @@ export function ResultsPanel({
               onClick={() => setPicked(i)}
             >
               {w.text}
+              {leaned && (
+                <span className="m0-lean" role="img" aria-label="leaned on">
+                  ★
+                </span>
+              )}
             </button>
           );
         })}
@@ -136,7 +148,8 @@ export function ResultsPanel({
         <span className="lg-tick" /> expected syllable (tall = stressed, offset{' '}
         {signed(log.calibration.micOffsetMs)}) <span className="lg-onset" /> heard onset (longer =
         louder) <span className="lg-voiced" /> voiced <span className="lg-hold" /> speak button
-        held. Word chips: green perfect, amber good, red miss.
+        held. Word chips: green perfect, amber good, red miss
+        {sc.emphasis?.leaned.some((l) => l === true) ? '; ★ a stressed word you leaned on' : ''}.
       </p>
       {sc.syllableCheck && (
         <p className="muted m0-hold">

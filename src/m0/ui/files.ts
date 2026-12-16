@@ -4,6 +4,7 @@ import type {
   Calibration,
   ChartLine,
   HoldEvents,
+  LiveGrade,
   MicMode,
   PacedTiming,
   Pacing,
@@ -64,18 +65,20 @@ export interface TakeLogParts {
   pacing: Pacing;
   mic: MicMode;
   paced?: PacedTiming;
+  liveGrades?: LiveGrade[];
   wavStartT: number | null;
   score: TakeScore;
   recordedAt: Date;
 }
 
 export function buildTakeLog(p: TakeLogParts): TakeLog {
-  const { recordedAt, paced, ...rest } = p;
+  const { recordedAt, paced, liveGrades, ...rest } = p;
   return {
     kind: 'two-beat-m0-take',
     schemaVersion: 1,
     ...rest,
     ...(paced ? { paced } : {}),
+    ...(liveGrades && liveGrades.length > 0 ? { liveGrades } : {}),
     recordedAt: recordedAt.toISOString(),
   };
 }

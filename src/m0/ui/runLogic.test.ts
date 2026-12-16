@@ -29,7 +29,23 @@ describe('summarize', () => {
       score: 70,
       lines: 2,
       counts: { perfect: 6, good: 8, miss: 6 },
+      emphasis: null,
+      emphasisLines: 0,
     });
     expect(summarize([]).score).toBe(0);
+  });
+
+  it('averages emphasis over the lines that have one', () => {
+    const e = (score: number | null) =>
+      ({
+        score: {
+          score: 70,
+          counts: { perfect: 1, good: 0, miss: 0 },
+          emphasis: { used: score !== null, score },
+        },
+      }) as unknown as TakeLog;
+    const sum = summarize([e(80), e(null), e(41)]);
+    expect(sum.emphasis).toBe(61);
+    expect(sum.emphasisLines).toBe(2);
   });
 });
