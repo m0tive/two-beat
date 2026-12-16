@@ -14,7 +14,7 @@ import {
   type CueJudgement,
   type TakeAnalysis,
 } from './stress.ts';
-import { browserName, fmt, sleep, useCountdown } from './util.ts';
+import { browserName, fmt, sleep } from './util.ts';
 
 /** "to BE or NOT to BE": six syllables, alternating unstressed / STRESSED. */
 const SYLLABLES = ['to', 'BE', 'or', 'NOT', 'to', 'BE'];
@@ -24,8 +24,10 @@ const BEAT_S = 60 / BPM;
 const COUNT_IN = 4;
 // Extra listening after the last window: onsets reach us a little after they happen.
 const GRACE_S = 0.25;
-// Silence before the first count-in beat is scheduled, so the recording has a clean lead-in.
-const LEAD_S = 0.4;
+// Quiet time before the first count-in beat: time to read the take's prompt, and a clean
+// stretch of silence at the start of the recording for the noise floor. The beat count-in is
+// the only countdown (an extra 3-2-1 before it read as two timers).
+const LEAD_S = 1.5;
 
 type TakeId = 'feeling' | 'flat';
 const TAKE_PROMPT: Record<TakeId, string> = {
@@ -48,9 +50,8 @@ function judgementSummary(j: CueJudgement[]): string {
 }
 
 export function StressCard() {
-  const cd = useCountdown();
   const [prompt, setPrompt] = useState('');
-  const [count, setCount] = useState<number | null>(null);
+  const [count, setCount] = useState<number | string | null>(null);
   const [active, setActive] = useState(-1);
   const [shown, setShown] = useState<Shown | null>(null);
   const [wavs, setWavs] = useState<Partial<Record<TakeId, { blob: Blob; name: string }>>>({});
@@ -60,7 +61,6 @@ export function StressCard() {
     const engine = requireMic();
     const ctx = engine.context;
     setPrompt(TAKE_PROMPT[take]);
-    await cd.run(3);
     const onsets: number[] = [];
     const off = engine.onOnset((o) => onsets.push(o.t));
     const rec = await engine.startRecording({ maxSeconds: 30 });
@@ -69,6 +69,7 @@ export function StressCard() {
       const firstBeat = t0 + COUNT_IN * BEAT_S;
       const end = firstBeat + (SYLLABLES.length - 0.5) * BEAT_S + GRACE_S;
       let lastBeat = -1;
+      setCount('Get ready…');
       while (ctx.currentTime < end) {
         const k = Math.floor((ctx.currentTime - t0) / BEAT_S);
         if (k !== lastBeat && k >= 0) {
@@ -120,7 +121,7 @@ export function StressCard() {
       id="stress-check"
       n={8}
       title="Stress check (optional)"
-      instruction="We want to know which kinds of emphasis your phone's mic can hear. Tap Run. After a 3-2-1 and 4 count-in beats, say one syllable on each flash. Two takes: first with feeling, then flat like a robot."
+      instruction="We want to know which kinds of emphasis your phone's mic can hear. Tap Run. After 4 count-in beats, say one syllable on each flash. Two takes: first with feeling, then flat like a robot."
       skippable
     >
       <div className="stress-line" role="img" aria-label="to BE or NOT to BE">
@@ -197,7 +198,6 @@ export function StressCard() {
           });
         }}
       />
-      {cd.value !== null && <p className="countdown">{cd.value}</p>}
       {shown && (
         <>
           {(['feeling', 'flat'] as const).map((t) => (
