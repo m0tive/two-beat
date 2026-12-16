@@ -45,3 +45,10 @@ export function requireMic(): AudioEngine {
   if (!started) throw new Error('Please run "Microphone" (test 2) first.');
   return started;
 }
+
+// Audio-session helpers (dependency-free, so safe to import eagerly).
+export {
+  AUDIO_SESSION_TYPE_WHILE_MIC,
+  getAudioSession,
+  type AudioSessionLike,
+} from '../audio/session.ts';

@@ -718,7 +718,7 @@ export function RehearsalScreen({
       <div className="m0-speaker">{line?.speaker ?? ''}</div>
 
       <div className="m0-stage" onClick={tapToStart ? () => void begin(null) : undefined}>
-        <CanvasView className="m0-canvas" animate draw={draw} label="Stage" />
+        <CanvasView className="m0-canvas" animate draw={draw} label="Stage" noGestures />
         {err && <p className="summary m0-error m0-stage-error">{err}</p>}
         {phase === 'results' && runResult && (
           <SummaryPanel

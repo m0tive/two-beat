@@ -21,11 +21,7 @@ import { ChunkCollector, clampMaxSeconds } from './recording.ts';
 import levelMeterUrl from './level-meter.worklet.ts?worker&url';
 import recorderUrl from './recorder.worklet.ts?worker&url';
 
-interface AudioSessionLike {
-  type?: string;
-}
-const audioSession = (): AudioSessionLike | undefined =>
-  (navigator as unknown as { audioSession?: AudioSessionLike }).audioSession;
+import { AUDIO_SESSION_TYPE_WHILE_MIC, getAudioSession as audioSession } from './session.ts';
 
 async function permissionState(): Promise<string> {
   try {
@@ -239,7 +235,7 @@ export function createAudioEngine(): AudioEngine {
         const session = audioSession();
         if (session) {
           try {
-            session.type = 'play-and-record';
+            session.type = AUDIO_SESSION_TYPE_WHILE_MIC;
           } catch {
             /* unsupported value */
           }

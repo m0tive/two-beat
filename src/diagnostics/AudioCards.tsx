@@ -164,7 +164,7 @@ export function LoopbackCard() {
   return (
     <Card
       id="loopback-latency"
-      n={5}
+      n={6}
       title="Sound delay"
       instruction="Put the phone on a table, volume up, no headphones. You will hear 8 clicks. Stay quiet."
     >
@@ -202,7 +202,7 @@ export function ClapCard() {
   return (
     <Card
       id="clap-calibration"
-      n={6}
+      n={7}
       title="Clap along"
       instruction="Watch the circle. It flashes once a second, steady on purpose. First 4 flashes are a count-in (don't clap). Then clap on each of 8 flashes, in time, like clapping along to music; it's fine to anticipate."
     >
@@ -261,7 +261,7 @@ export function SyllableCard() {
   return (
     <Card
       id="syllable-read"
-      n={7}
+      n={8}
       title="Read a line"
       instruction="Pick a pace, tap Run, wait for 3-2-1, then read the line once at that pace (6 seconds). Please do one of each: Normal, Fast, Mumbled."
     >
@@ -369,7 +369,7 @@ export function RecordCard() {
   return (
     <Card
       id="record-wav"
-      n={9}
+      n={10}
       title="Record your voice"
       instruction="Tap Run, then read these lines out loud for 10 seconds. The recording stays on your phone unless you share it."
     >
@@ -412,7 +412,7 @@ export function HeadsetCard() {
   return (
     <Card
       id="headset"
-      n={10}
+      n={11}
       title="Headphones (optional)"
       instruction="If you have wired or Bluetooth earphones, plug them in, pick the kind, and tap Run. We will redo the mic and delay checks."
       skippable

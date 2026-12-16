@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNoTouchGestures } from '../../ui/useNoTouchGestures.ts';
 
 /**
  * Hold-to-speak. Pointer events with capture (pointercancel counts as release), plus Space on
@@ -16,6 +17,9 @@ export function SpeakButton({
   const [pressed, setPressed] = useState(false);
   const downRef = useRef(false);
   const pointerId = useRef<number | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // iOS cancels the press when a second finger swishes elsewhere; see useNoTouchGestures.
+  useNoTouchGestures(button);
   const cbs = useRef({ onPress, onRelease });
   useEffect(() => {
     cbs.current = { onPress, onRelease };
@@ -75,6 +79,7 @@ export function SpeakButton({
 
   return (
     <button
+      ref={button}
       type="button"
       className={`m0-speak${pressed ? ' on' : ''}`}
       aria-pressed={pressed}

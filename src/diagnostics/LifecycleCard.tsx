@@ -136,7 +136,7 @@ export function LifecycleCard() {
   return (
     <Card
       id="lifecycle"
-      n={15}
+      n={16}
       title="Switching apps"
       instruction="Tap Start, switch to another app for 5 seconds, then come back and tap Resume."
     >

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { fontsReady } from './palette.ts';
+import { useNoTouchGestures } from '../../ui/useNoTouchGestures.ts';
 
 export type DrawFn = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 
@@ -12,13 +13,17 @@ export function CanvasView({
   animate = false,
   className,
   label,
+  noGestures = false,
 }: {
   draw: DrawFn;
   animate?: boolean;
   className?: string;
   label?: string;
+  /** Stop iOS pinch/scroll/selection gestures on the canvas (taps still click). */
+  noGestures?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  useNoTouchGestures(ref, { enabled: noGestures, blockTaps: false });
   const drawRef = useRef(draw);
   useEffect(() => {
     drawRef.current = draw;

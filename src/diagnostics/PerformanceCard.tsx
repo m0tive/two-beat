@@ -9,7 +9,7 @@ export function PerformanceCard() {
   return (
     <Card
       id="performance"
-      n={16}
+      n={17}
       title="Smoothness"
       instruction="Tap Run and keep the page open for 5 seconds. Don't touch the screen."
     >

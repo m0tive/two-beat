@@ -39,7 +39,7 @@ export function LayoutCard() {
   return (
     <Card
       id="layout"
-      n={14}
+      n={15}
       title="Screen edges"
       instruction="Look at the top and bottom of this page while the test runs."
     >
@@ -96,7 +96,7 @@ export function CapabilitiesCard() {
   return (
     <Card
       id="capabilities"
-      n={17}
+      n={18}
       title="Recording and voices"
       instruction="This one runs by itself. It may take a couple of seconds."
       skippable={false}
@@ -119,7 +119,7 @@ export function NotesCard() {
   return (
     <Card
       id="notes"
-      n={18}
+      n={19}
       title="Your notes"
       instruction="Tell us your phone model (we can't always tell from the browser) and anything odd."
       skippable={false}

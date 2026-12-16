@@ -1080,3 +1080,16 @@ textarea.mono {
   background: #f6ecaa;
   font-weight: 700;
 }
+
+.spk-try {
+  margin-bottom: 14px;
+}
+.spk-try .btn {
+  width: 100%;
+}
+.spk-line {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

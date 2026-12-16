@@ -118,7 +118,7 @@ export function StressCard() {
   return (
     <Card
       id="stress-check"
-      n={8}
+      n={9}
       title="Stress check (optional)"
       instruction="We want to know which kinds of emphasis your phone's mic can hear. Tap Run. After 4 count-in beats, say one syllable on each flash. Two takes: first with feeling, then flat like a robot."
       skippable
