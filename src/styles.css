@@ -1652,6 +1652,12 @@ textarea.mono {
   border-bottom: 0;
 }
 
+/* Clamped to a screen edge the pin points sideways (the arrow), so drop the downward tail. */
+.pin:not([data-edge='0']) .pin-badge::after,
+.pin:not([data-edge='0']) .pin-label::after {
+  display: none;
+}
+
 .stage-error {
   position: absolute;
   inset: 18% 8% auto;
