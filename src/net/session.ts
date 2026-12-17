@@ -33,9 +33,38 @@ import {
   snapshotStats,
   type Attempt,
   type CandidateSeen,
+  type CandSig,
   type MicWarmup,
   type PairSnapshot,
 } from './diagnose.ts';
+import {
+  BROKEN_ICE,
+  CALL_GRACE_MS,
+  HOST_GRACE_MS,
+  initialSeq,
+  MAIN_TIMEOUT_MS,
+  makeAttemptId,
+  mayRetryMain,
+  pairOutcome,
+  parseAttemptId,
+  parseProbeMeta,
+  probeByN,
+  probeIce,
+  PROBE_PINGS,
+  probeTimeoutMs,
+  seqStep,
+  seqTimeoutMs,
+  UNREACHABLE_MAX_TRIES,
+  UNREACHABLE_RETRY_MS,
+  winningPair,
+  type ProbeDef,
+  type ProbeRecord,
+  type ProbeSide,
+  type SeqCmd,
+  type SeqEvent,
+  type SeqState,
+} from './probes.ts';
+import { MicHolder } from './micHold.ts';
 import {
   gatheredCandidates,
   pathKind,
@@ -49,7 +78,6 @@ import {
   newRoom,
   normaliseRoom,
   parseOptions,
-  PEERJS_DEFAULT_ICE,
   peerIdFor,
   type IceMode,
   type LinkOptions,
@@ -76,6 +104,14 @@ import {
 
 export type Stage =
   'idle' | 'starting' | 'waiting' | 'connecting' | 'connected' | 'failed' | 'closed';
+
+export interface ProbeView {
+  /** The host's sequencer is mid-run (on the guest: a probe is in progress). */
+  running: boolean;
+  /** Probe number in progress, if any. */
+  current: number | null;
+  records: ProbeRecord[];
+}
 
 export interface ClockView {
   phase: 'idle' | 'running' | 'done';
@@ -137,6 +173,13 @@ export interface LinkState {
   iceMode: IceMode;
   /** Latest plain-language reason the link did or did not come up. */
   diagnosis: string | null;
+  /** The mic is open right now (held while the connection is set up or probed). */
+  micOpen: boolean;
+  /** Which main connection attempt is running (1 or 2), 0 when none. */
+  mainAttempt: number;
+  /** Guest only: the host's id is not on the broker; waiting and retrying without spending an attempt. */
+  waitingForHost: boolean;
+  probes: ProbeView;
   clock: ClockView;
   beat: BeatView;
   ptt: PttView;
@@ -168,6 +211,10 @@ function initialState(): LinkState {
     shareMic: true,
     iceMode: 'stun',
     diagnosis: null,
+    micOpen: false,
+    mainAttempt: 0,
+    waitingForHost: false,
+    probes: { running: false, current: null, records: [] },
     clock: { phase: 'idle', sent: 0, total: 0, summary: EMPTY_CLOCK, ready: false },
     beat: { active: null, runs: [], beep: true },
     ptt: {
@@ -191,12 +238,31 @@ const WARMUP_GAP_MS = 100;
 const STEADY_PINGS = 60;
 const STEADY_GAP_MS = 500;
 const WINDOW_MS = 5000;
-const CONNECT_TIMEOUT_MS = 30000;
 const MAX_EVENTS = 600;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const errText = (e: unknown): string =>
   e instanceof Error ? `${e.name}: ${e.message}` : typeof e === 'string' ? e : JSON.stringify(e);
+
+/** One probe as one phone sees it while it is running. */
+interface ProbeRun {
+  n: number;
+  def: ProbeDef;
+  forced: boolean;
+  conn: DataConnection | null;
+  local: CandSig[];
+  remote: CandSig[];
+  micHeld: boolean;
+  startedAtMs: number;
+  t0: number;
+  openedAt: number | null;
+  rttMs: number | null;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  finished: boolean;
+  pongs: Map<number, number>;
+  /** A stats snapshot taken shortly after opening, in case the pc is gone by the time we report. */
+  cached: ReturnType<typeof snapshotStats> | null;
+}
 
 export class LinkSession {
   private state: LinkState = initialState();
@@ -221,6 +287,30 @@ export class LinkSession {
   private snapshots: PairSnapshot[] = [];
   private micWarmup: MicWarmup | null = null;
   private attempts: Attempt[] = [];
+  private mic = new MicHolder(
+    () => this.now() - this.base,
+    (open) => this.onMicChange(open),
+    (kind, ref) =>
+      kind === 'main'
+        ? this.candidates
+            .filter((c) => c.attempt === ref && c.side === 'local' && c.type === 'host')
+            .map((c) => c.cls)
+        : (this.probeRuns.get(ref)?.local ?? []).filter((c) => c.type === 'host').map((c) => c.cls),
+  );
+  private mainFailures = 0;
+  private unreachableTries = 0;
+  private finishing = new Set<number>();
+  private sessionTag = Math.random().toString(36).slice(2, 6);
+  private hostTimer: ReturnType<typeof setTimeout> | undefined;
+  private graceTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private pcAttempts = new WeakMap<RTCPeerConnection, number>();
+  private probeRuns = new Map<number, ProbeRun>();
+  private probeRecords: ProbeRecord[] = [];
+  private probePeerSides = new Map<number, ProbeSide>();
+  private seq: SeqState = initialSeq();
+  private seqTimer: ReturnType<typeof setTimeout> | undefined;
+  private probeRunId = 0;
   private snapTimers = new Map<RTCPeerConnection, ReturnType<typeof setInterval>>();
   private startToken = 0;
   /** Shared with PeerJS (same object), so the relay retry can swap servers without a new Peer. */
@@ -290,12 +380,75 @@ export class LinkSession {
     this.failures = [...this.failures, e];
     this.log(`FAIL ${name}`, detail);
     if (stage) this.set({ stage, error: typeof detail === 'string' ? detail : errText(detail) });
-    if (stage === 'failed') this.endAttempt('failed');
+    if (stage === 'failed') {
+      clearTimeout(this.connectTimer);
+      clearTimeout(this.hostTimer);
+      clearTimeout(this.retryTimer);
+      this.set({ mainAttempt: 0, waitingForHost: false });
+      this.finishAttempt('failed', typeof detail === 'string' ? detail : errText(detail));
+    }
   }
 
-  private endAttempt(outcome: 'connected' | 'failed'): void {
-    const a = this.attempts[this.attempts.length - 1];
-    if (a && a.outcome === 'pending') a.outcome = outcome;
+  private onMicChange(open: boolean): void {
+    this.set({ micOpen: open });
+    this.log(open ? 'mic open (held while connecting)' : 'mic released');
+    if (!open && this.micWarmup) this.micWarmup.released = true;
+  }
+
+  private currentAttempt(): Attempt | undefined {
+    return this.attempts[this.attempts.length - 1];
+  }
+
+  /** Close out a main attempt: what was seen, how the pairs fared, how long it took. */
+  private finishAttempt(outcome: 'connected' | 'failed', reason?: string): void {
+    const a = this.currentAttempt();
+    if (!a || a.outcome !== 'pending') return;
+    a.outcome = outcome;
+    a.endedAtMs = Math.round(this.now() - this.base);
+    a.reason = outcome === 'failed' ? (reason ?? 'unknown') : null;
+    a.ms = outcome === 'connected' ? Math.round(this.now() - this.dataStartedAt) : null;
+    const side = (sd: 'local' | 'remote') =>
+      this.candidates.filter((c) => c.attempt === a.n && c.channel === 'data' && c.side === sd);
+    const snap = [...this.snapshots]
+      .reverse()
+      .find((p) => p.attempt === a.n && p.channel === 'data');
+    a.local = mergeSigs(side('local'), snap?.localCandidates ?? []);
+    a.remote = mergeSigs(side('remote'), snap?.remoteCandidates ?? []);
+    a.pairOutcome = pairOutcome(snap?.pairs ?? []);
+    this.attempts = [...this.attempts];
+  }
+
+  private newAttempt(origin: Attempt['origin'], attemptId: string | null): Attempt {
+    const ff = this.opts.forceFail;
+    const forced = ff.includes(9) || (ff.includes(0) && this.attempts.length === 0);
+    this.applyMainIce(forced);
+    const a: Attempt = {
+      n: this.attempts.length + 1,
+      attemptId,
+      origin,
+      iceMode: this.opts.iceMode,
+      forced,
+      startedAtMs: Math.round(this.now() - this.base),
+      endedAtMs: null,
+      outcome: 'pending',
+      micHeld: false,
+      local: [],
+      remote: [],
+      pairOutcome: '',
+      ms: null,
+      reason: null,
+    };
+    this.attempts = [...this.attempts, a];
+    return a;
+  }
+
+  /** Point the RTC config (shared with PeerJS) at the main connection's servers. */
+  private applyMainIce(forced = false): void {
+    const c = forced
+      ? BROKEN_ICE
+      : { iceServers: iceServers(this.opts), iceTransportPolicy: 'all' as const };
+    this.rtcConfig.iceServers = c.iceServers;
+    this.rtcConfig.iceTransportPolicy = c.iceTransportPolicy;
   }
 
   // ---- start ---------------------------------------------------------------------------------
@@ -324,8 +477,9 @@ export class LinkSession {
   }
 
   /**
-   * Browsers hide local IPs behind mDNS names until the page has mic permission. Ask once, stop the
-   * tracks at once (the mic is only open while used). Resolves false if a newer start replaced us.
+   * Browsers hide local IPs behind mDNS names until a capture is active. Ask in the tap. The guest
+   * keeps the stream for its first connect; the host releases it at once and re-opens the mic only
+   * when a guest's offer arrives. Resolves false if a newer start replaced us.
    */
   private async warmMic(): Promise<boolean> {
     const token = ++this.startToken;
@@ -366,8 +520,21 @@ export class LinkSession {
         () => undefined,
       );
     } else if ('st' in outcome) {
-      stop(outcome.st);
       w.result = 'granted';
+      if (this.state.role === 'guest') {
+        // The guest connects right away, so keep the stream open for the first attempt.
+        w.released = false;
+        this.mic.adopt(
+          outcome.st,
+          'main',
+          0,
+          'tap (carried into the first attempt)',
+          MAIN_TIMEOUT_MS + CALL_GRACE_MS,
+        );
+      } else {
+        // The host may wait a long time for a guest: permission only, mic closed again at once.
+        stop(outcome.st);
+      }
     } else {
       w.result = micResultFromError((outcome.e as { name?: string } | null)?.name);
       if (w.result === 'error') w.error = errText(outcome.e);
@@ -386,6 +553,15 @@ export class LinkSession {
     this.snapshots = [];
     this.micWarmup = null;
     this.attempts = [];
+    this.probeRecords = [];
+    this.probeRuns.clear();
+    this.probePeerSides.clear();
+    this.seq = initialSeq();
+    clearTimeout(this.seqTimer);
+    this.finishing.clear();
+    this.mainFailures = 0;
+    this.unreachableTries = 0;
+    this.mic.reset();
     this.presses = [];
     this.ptt = initialPtt(this.ptt.strategy);
     this.offsetMs = 0;
@@ -407,7 +583,6 @@ export class LinkSession {
       iceServers: iceServers(this.opts),
       sdpSemantics: 'unified-plan',
     } as RTCConfiguration;
-    this.attempts = [{ n: 1, iceMode: this.opts.iceMode, startedAtMs: 0, outcome: 'pending' }];
     this.audio = new AudioLink();
     void this.audio.resume();
     this.levelTimer = setInterval(() => this.levelTick(), 20);
@@ -442,7 +617,10 @@ export class LinkSession {
       ? new Peer(peerIdFor(hostRoom), this.peerOptions())
       : new Peer(this.peerOptions());
     this.peer = peer;
-    if (hostRoom) this.set({ room: hostRoom });
+    if (hostRoom) {
+      this.set({ room: hostRoom });
+      this.installOfferGate(peer);
+    }
     peer.on('open', () => {
       const ms = this.now() - t0;
       this.set({ timings: { ...this.state.timings, signallingOpenMs: ms } });
@@ -450,10 +628,15 @@ export class LinkSession {
       if (this.state.role === 'host') {
         this.set({ stage: 'waiting' });
       } else if (joinRoom) {
-        this.connectTo(joinRoom);
+        this.mainFailures = 0;
+        void this.runMain(joinRoom);
       }
     });
-    peer.on('connection', (c) => this.adoptData(c, 'incoming'));
+    peer.on('connection', (c) => {
+      const probe = parseProbeMeta(c.metadata);
+      if (probe) this.adoptProbe(c, probe.probe);
+      else this.adoptData(c, 'incoming');
+    });
     peer.on('call', (mc) => {
       this.log('incoming call');
       mc.answer(this.audio?.silentStream);
@@ -479,30 +662,207 @@ export class LinkSession {
         type === 'peer-unavailable'
           ? 'That room code was not found. Check it, and that the host still has the page open.'
           : `${type}: ${e.message}`;
+      if (type === 'peer-unavailable' && this.state.role === 'guest' && !this.conn?.open) {
+        if (this.unreachableTries < UNREACHABLE_MAX_TRIES) {
+          this.pauseForUnreachable();
+          return;
+        }
+      }
+      if (type === 'webrtc' && !this.conn?.open && this.currentAttempt()?.outcome === 'pending') {
+        this.attemptFailed(`${type}: ${e.message}`);
+        return;
+      }
       // peer-unavailable and webrtc errors belong to one attempt; the peer itself stays usable.
       this.fail(`peer error ${type}`, msg, this.conn?.open ? undefined : 'failed');
     });
   }
 
-  private connectTo(room: string): void {
+  /**
+   * Guest: the main connection. Full ICE list including the PeerJS relay (ICE still prefers a direct
+   * pair when one works), mic open while it is set up, a generous timeout and one automatic retry.
+   */
+  private async runMain(room: string, retry?: Attempt): Promise<void> {
+    if (!this.peer || this.state.role !== 'guest') return;
+    this.abandonConn();
+    const a =
+      retry ?? this.newAttempt('driver', makeAttemptId(this.sessionTag, this.attempts.length + 1));
+    this.applyMainIce(a.forced);
+    this.set({ stage: 'connecting', error: null, mainAttempt: this.mainFailures + 1 });
+    const cap = this.mainTimeout() + CALL_GRACE_MS;
+    if (this.state.shareMic) {
+      if (this.mic.live) this.mic.retag('main', a.n, cap);
+      else {
+        const res = await this.mic.acquire('main', a.n, `main attempt ${a.n}`, cap);
+        this.log('mic hold', { result: res });
+      }
+    }
+    if (this.currentAttempt() !== a || a.outcome !== 'pending' || !this.peer) return;
+    a.micHeld = this.mic.live;
+    this.connectTo(room, a);
+  }
+
+  private mainTimeout(): number {
+    return this.opts.iceTimeoutMs ?? MAIN_TIMEOUT_MS;
+  }
+
+  private connectTo(room: string, a: Attempt): void {
     if (!this.peer) return;
-    this.set({ stage: 'connecting', error: null });
     this.dataStartedAt = this.now();
-    const c = this.peer.connect(peerIdFor(room), { reliable: true, serialization: 'json' });
-    this.log('connect() called');
+    const c = this.peer.connect(peerIdFor(room), {
+      reliable: true,
+      serialization: 'json',
+      metadata: { attemptId: a.attemptId },
+    });
+    this.log('connect() called', { attempt: a.n, attemptId: a.attemptId });
     this.adoptData(c, 'outgoing');
     clearTimeout(this.connectTimer);
+    const limit = this.mainTimeout();
     this.connectTimer = setTimeout(() => {
       if (!c.open) {
-        this.fail(
-          'connect timeout',
-          `No data channel after ${CONNECT_TIMEOUT_MS / 1000} s. The phones could not find a route to each other.`,
-          'failed',
+        this.attemptFailed(
+          `No data channel after ${Math.round(limit / 1000)} s. The phones could not find a route to each other.`,
         );
-        void this.refreshPaths();
-        void this.snapshotPcs('connect timeout');
       }
-    }, CONNECT_TIMEOUT_MS);
+    }, limit);
+  }
+
+  /** Guest: the host's id is not on the broker. Wait and retry without spending an attempt. */
+  private pauseForUnreachable(): void {
+    const a = this.currentAttempt();
+    if (!a || a.outcome !== 'pending') return;
+    this.unreachableTries++;
+    clearTimeout(this.connectTimer);
+    this.mic.release('attempt-failed');
+    this.abandonConn();
+    this.set({ stage: 'connecting', error: null, waitingForHost: true });
+    this.log('waiting for the host', { tries: this.unreachableTries });
+    clearTimeout(this.retryTimer);
+    const room = this.state.room;
+    this.retryTimer = setTimeout(() => {
+      if (!room || this.currentAttempt() !== a || a.outcome !== 'pending') return;
+      this.set({ waitingForHost: false });
+      void this.runMain(room, a);
+    }, UNREACHABLE_RETRY_MS);
+  }
+
+  /** Drop the current data connection (and its timers) without touching the peer. */
+  private abandonConn(): void {
+    clearTimeout(this.connectTimer);
+    this.clockToken++;
+    const old = this.conn;
+    this.conn = null;
+    if (old?.peerConnection) this.stopSnapshots(old.peerConnection);
+    try {
+      old?.close();
+    } catch {
+      /* already gone */
+    }
+    this.call?.close();
+    this.call = null;
+  }
+
+  /**
+   * The current main attempt did not connect (ICE failed, or its time ran out). The guest retries
+   * once, then gives up. The host goes back to waiting; the guest's next offer (new attempt id)
+   * is what tells it the previous attempt is over.
+   */
+  private attemptFailed(reason: string): void {
+    const a = this.currentAttempt();
+    if (!a || a.outcome !== 'pending' || this.finishing.has(a.n)) return;
+    this.finishing.add(a.n);
+    const pc = this.conn?.peerConnection;
+    this.log('attempt failed', { n: a.n, attemptId: a.attemptId, reason });
+    clearTimeout(this.connectTimer);
+    clearTimeout(this.hostTimer);
+    void (async () => {
+      if (pc) await this.snapshotPc(pc, 'data', `attempt ${a.n} failed`);
+      this.mainFailures++;
+      this.fail(`main attempt ${a.n}`, reason);
+      this.finishAttempt('failed', reason);
+      this.mic.release('attempt-failed');
+      this.abandonConn();
+      const room = this.state.room;
+      if (this.state.role === 'guest' && mayRetryMain(this.mainFailures) && room) {
+        this.log('retrying once');
+        void this.runMain(room);
+        return;
+      }
+      if (this.state.role === 'host' && mayRetryMain(this.mainFailures)) {
+        this.set({ stage: 'waiting', error: null, mainAttempt: 0 });
+        this.log('waiting for the other phone to try again');
+        return;
+      }
+      this.set({
+        stage: 'failed',
+        mainAttempt: 0,
+        error: `No connection after ${this.mainFailures} attempts. ${this.state.diagnosis ?? reason}`,
+      });
+      void this.refreshPaths();
+    })();
+  }
+  /**
+   * Host: intercept PeerJS's message handler so an incoming main offer waits for the mic.
+   * `_handleMessage` is private PeerJS API, so peerjs is pinned to an exact version in package.json.
+   */
+  /** Host: intercept PeerJS's message handler so an incoming main offer waits for the mic. */
+  private installOfferGate(peer: Peer): void {
+    const p = peer as unknown as { _handleMessage: (m: unknown) => void };
+    const orig = p._handleMessage.bind(peer);
+    let queue: unknown[] | null = null;
+    p._handleMessage = (m: unknown) => {
+      if (queue) {
+        queue.push(m);
+        return;
+      }
+      const msg = m as { type?: string; payload?: { type?: string; metadata?: unknown } };
+      if (
+        msg.type === 'OFFER' &&
+        msg.payload?.type === 'data' &&
+        !parseProbeMeta(msg.payload.metadata)
+      ) {
+        queue = [m];
+        void this.onIncomingMain(msg.payload.metadata)
+          .catch((e: unknown) => this.log('offer gate error', errText(e)))
+          .finally(() => {
+            const q = queue ?? [];
+            queue = null;
+            q.forEach((x) => orig(x));
+          });
+        return;
+      }
+      orig(m);
+    };
+  }
+
+  /** Host: a main offer is arriving. Set the ICE config, hold the mic, THEN let PeerJS answer. */
+  private async onIncomingMain(meta: unknown): Promise<void> {
+    const prev = this.currentAttempt();
+    clearTimeout(this.hostTimer);
+    clearTimeout(this.graceTimer);
+    if (prev && prev.outcome === 'pending') {
+      this.mainFailures++;
+      this.finishAttempt('failed', 'superseded: the other phone started its next attempt');
+    }
+    this.mic.release('next-attempt');
+    const a = this.newAttempt('follower', parseAttemptId(meta));
+    this.set({ stage: 'connecting', error: null, mainAttempt: this.mainFailures + 1 });
+    this.log('incoming main attempt', { n: a.n, attemptId: a.attemptId });
+    if (this.state.shareMic) {
+      const res = await this.mic.acquire(
+        'main',
+        a.n,
+        `incoming offer (attempt ${a.n})`,
+        this.mainTimeout() + CALL_GRACE_MS,
+      );
+      this.log('mic hold', { result: res });
+    }
+    a.micHeld = this.mic.live;
+    const limit = this.mainTimeout() + HOST_GRACE_MS;
+    this.hostTimer = setTimeout(() => {
+      if (this.currentAttempt() === a && a.outcome === 'pending') {
+        this.attemptFailed(`no data channel ${Math.round(limit / 1000)} s after the offer arrived`);
+      }
+    }, limit);
   }
 
   // ---- data channel --------------------------------------------------------------------------
@@ -523,12 +883,25 @@ export class LinkSession {
       this.log('incoming connection');
     }
     this.monitorSoon(c, 'data');
+    let opened = false;
     c.on('open', () => {
+      if (this.conn !== c) return;
+      opened = true;
       clearTimeout(this.connectTimer);
-      this.endAttempt('connected');
+      clearTimeout(this.hostTimer);
+      clearTimeout(this.retryTimer);
+      this.finishAttempt('connected');
+      this.mainFailures = 0;
+      clearTimeout(this.graceTimer);
+      // Keep the mic just long enough for the audio call to set up, then let go.
+      this.graceTimer = setTimeout(() => {
+        if (!this.probeActive()) this.mic.release('connected');
+      }, CALL_GRACE_MS);
       const ms = this.now() - this.dataStartedAt;
       this.set({
         stage: 'connected',
+        mainAttempt: 0,
+        waitingForHost: false,
         error: null,
         timings: { ...this.state.timings, dataOpenMs: ms },
       });
@@ -548,6 +921,11 @@ export class LinkSession {
     c.on('data', (d) => this.onData(d));
     c.on('close', () => {
       if (this.conn !== c) return;
+      if (!opened && this.currentAttempt()?.outcome === 'pending') {
+        this.attemptFailed('the connection closed before the data channel opened');
+        return;
+      }
+      this.seqAbort();
       this.log('data channel closed');
       this.set({ stage: this.state.stage === 'failed' ? 'failed' : 'closed' });
     });
@@ -603,6 +981,24 @@ export class LinkSession {
       case 'answers':
         this.set({ peerAnswers: m.answers });
         break;
+      case 'probe-request':
+        if (this.state.role === 'host') this.runProbes();
+        break;
+      case 'probe-start':
+        if (this.state.role === 'guest') {
+          this.probeRunId = m.runId;
+          void this.guestProbeStart(m.probe);
+        }
+        break;
+      case 'probe-ack':
+        if (this.state.role === 'host') this.dispatchSeq({ type: 'ack', n: m.probe });
+        break;
+      case 'probe-go':
+        if (this.state.role === 'guest') this.guestProbeGo(m.probe);
+        break;
+      case 'probe-result':
+        this.onProbeResult(m.probe, m.side);
+        break;
       case 'bye':
         this.log('peer said bye', m.reason);
         break;
@@ -626,6 +1022,8 @@ export class LinkSession {
     if (this.monitored.has(pc)) return;
     this.monitored.add(pc);
     this.pcLabels.set(pc, label);
+    const attempt = this.currentAttempt()?.n;
+    if (attempt !== undefined) this.pcAttempts.set(pc, attempt);
     const mark = (name: string, detail?: unknown): void => {
       const e: LogEvent = {
         t: Math.round((this.now() - this.base) * 10) / 10,
@@ -652,7 +1050,7 @@ export class LinkSession {
     // Remote candidates arrive through PeerJS calling addIceCandidate on this pc.
     const add = pc.addIceCandidate.bind(pc);
     pc.addIceCandidate = (c?: RTCIceCandidateInit | null) => {
-      if (c?.candidate) this.noteCandidate(label, 'remote', c.candidate);
+      if (c?.candidate) this.noteCandidate(label, 'remote', c.candidate, attempt);
       return add(c);
     };
     mark('pc created', { ice: pc.iceConnectionState, gathering: pc.iceGatheringState });
@@ -666,11 +1064,9 @@ export class LinkSession {
         void this.snapshotPc(pc, label, `ice ${pc.iceConnectionState}`);
       }
       if (pc.iceConnectionState === 'failed') {
-        this.fail(
-          `${label} ICE failed`,
-          'ICE failed: the phones found no working route between them without a relay.',
-          label === 'data' ? 'failed' : undefined,
-        );
+        if (label === 'data' && this.conn?.peerConnection === pc && !this.conn.open) {
+          this.attemptFailed('ICE failed: no working route was found between the phones.');
+        } else this.fail(`${label} ICE failed`, 'ICE failed.');
         void this.refreshPaths();
       }
     });
@@ -685,8 +1081,8 @@ export class LinkSession {
     pc.addEventListener('icecandidate', (ev) => {
       const line = ev.candidate?.candidate;
       if (line) {
-        mark('candidate', { typ: typFromCandidateLine(line) });
-        this.noteCandidate(label, 'local', line);
+        mark('candidate', { typ: typFromCandidateLine(line), cls: sigFromLine(line).cls });
+        this.noteCandidate(label, 'local', line, attempt);
       } else mark('candidates done');
     });
     pc.addEventListener('icecandidateerror', (e) => {
@@ -694,11 +1090,22 @@ export class LinkSession {
     });
   }
 
-  private noteCandidate(channel: 'data' | 'audio', side: 'local' | 'remote', line: string): void {
-    if (this.candidates.length >= 80) return;
+  private noteCandidate(
+    channel: 'data' | 'audio',
+    side: 'local' | 'remote',
+    line: string,
+    attempt?: number,
+  ): void {
+    if (this.candidates.length >= 200) return;
     this.candidates = [
       ...this.candidates,
-      { channel, side, t: Math.round(this.now() - this.base), ...sigFromLine(line) },
+      {
+        channel,
+        side,
+        t: Math.round(this.now() - this.base),
+        ...(attempt !== undefined ? { attempt } : {}),
+        ...sigFromLine(line),
+      },
     ];
   }
 
@@ -717,10 +1124,6 @@ export class LinkSession {
     this.snapTimers.delete(pc);
   }
 
-  private async snapshotPcs(why: string): Promise<void> {
-    if (this.conn?.peerConnection) await this.snapshotPc(this.conn.peerConnection, 'data', why);
-  }
-
   private async snapshotPc(
     pc: RTCPeerConnection,
     channel: 'data' | 'audio',
@@ -728,15 +1131,17 @@ export class LinkSession {
   ): Promise<void> {
     try {
       const snap = snapshotStats(await pc.getStats());
+      const att = this.pcAttempts.get(pc);
       const entry: PairSnapshot = {
         channel,
         t: Math.round(this.now() - this.base),
+        ...(att !== undefined ? { attempt: att } : {}),
         iceState: pc.iceConnectionState,
         why,
         ...snap,
       };
       // Keep the report small: the newest 30.
-      this.snapshots = [...this.snapshots, entry].slice(-30);
+      this.snapshots = [...this.snapshots, entry].slice(-40);
       this.updateDiagnosis();
     } catch (e) {
       this.log(`${channel} snapshot failed`, errText(e));
@@ -748,37 +1153,19 @@ export class LinkSession {
     const last = data[data.length - 1];
     if (!last) return;
     const side = (s: 'local' | 'remote') =>
-      this.candidates.filter((c) => c.channel === 'data' && c.side === s);
+      this.candidates.filter(
+        (c) => c.channel === 'data' && c.side === s && c.attempt === last.attempt,
+      );
     const diagnosis = diagnose({
       connected: this.state.timings.dataOpenMs !== null,
-      iceMode: this.state.iceMode,
+      iceMode: this.opts.iceMode,
+      holds: this.mic.holds,
       local: mergeSigs(side('local'), last.localCandidates),
       remote: mergeSigs(side('remote'), last.remoteCandidates),
       pairs: last.pairs,
       mic: this.micWarmup,
     });
     if (diagnosis !== this.state.diagnosis) this.set({ diagnosis });
-  }
-
-  /**
-   * Switch to the PeerJS TURN servers and try again, with no reload: PeerJS reads the same config
-   * object for every new RTCPeerConnection, so swapping its servers affects the next attempt.
-   */
-  retryWithRelay(): void {
-    this.rtcConfig.iceServers = PEERJS_DEFAULT_ICE;
-    this.opts = { ...this.opts, iceMode: 'peerjs' };
-    this.attempts = [
-      ...this.attempts,
-      {
-        n: this.attempts.length + 1,
-        iceMode: 'peerjs',
-        startedAtMs: Math.round(this.now() - this.base),
-        outcome: 'pending',
-      },
-    ];
-    this.set({ iceMode: 'peerjs' });
-    this.log('retry with relay (TURN)');
-    this.reconnect();
   }
 
   async refreshPaths(): Promise<void> {
@@ -810,6 +1197,317 @@ export class LinkSession {
     if (out.length > 0) this.set({ paths: out });
   }
 
+  // ---- connection probes ---------------------------------------------------------------------
+  //
+  // Handshake on the main channel (see probes.ts): host probe-start, guest probe-ack, host probe-go,
+  // guest connects with the probe's own ICE config, both phones record what they saw and swap results.
+
+  private probeActive(): boolean {
+    return [...this.probeRuns.values()].some((r) => !r.finished);
+  }
+
+  private publishProbes(): void {
+    const records = [...this.probeRecords].sort((a, b) => a.n - b.n);
+    this.set({ probes: { ...this.state.probes, records } });
+  }
+
+  /** Host: run all probes. Guest: ask the host to. */
+  runProbes(): void {
+    if (!this.conn?.open) return;
+    if (this.state.role === 'guest') {
+      this.send({ t: 'probe-request' });
+      this.log('asked the host to run the connection probes');
+      return;
+    }
+    if (this.seq.running) return;
+    this.probeRecords = [];
+    this.probePeerSides.clear();
+    this.probeRuns.clear();
+    this.probeRunId++;
+    this.set({ probes: { running: true, current: null, records: [] } });
+    this.dispatchSeq({ type: 'begin', runId: this.probeRunId });
+  }
+
+  private dispatchSeq(ev: SeqEvent): void {
+    const r = seqStep(this.seq, ev);
+    this.seq = r.state;
+    r.cmds.forEach((c) => this.runSeqCmd(c));
+    clearTimeout(this.seqTimer);
+    const cur = this.seq.current;
+    const ms = seqTimeoutMs(this.seq, this.opts.iceTimeoutMs);
+    if (cur && ms !== null) {
+      this.seqTimer = setTimeout(() => this.dispatchSeq({ type: 'timeout', n: cur.n }), ms);
+    }
+  }
+
+  private runSeqCmd(c: SeqCmd): void {
+    switch (c.c) {
+      case 'send-start': {
+        const def = probeByN(c.n);
+        if (!def) break;
+        this.set({ probes: { ...this.state.probes, current: c.n } });
+        this.log('probe start', { n: c.n, mode: def.mode });
+        this.send({ t: 'probe-start', probe: c.n, mode: def.mode, runId: this.seq.runId });
+        break;
+      }
+      case 'send-go':
+        void this.prepareProbe(c.n).then(() => this.send({ t: 'probe-go', probe: c.n }));
+        break;
+      case 'finalize':
+        void this.finishProbe(c.n, c.why === null ? undefined : c.why);
+        break;
+      case 'finished':
+        this.set({ probes: { ...this.state.probes, running: false, current: null } });
+        this.log('probes finished', { aborted: c.aborted });
+        break;
+    }
+  }
+
+  private seqAbort(): void {
+    if (this.state.role === 'host') this.dispatchSeq({ type: 'abort' });
+    else
+      this.probeRuns.forEach(
+        (r) => !r.finished && void this.finishProbe(r.n, 'the main connection dropped'),
+      );
+  }
+
+  /** Both phones: set this probe's ICE config and mic, and create its record of what happens. */
+  private async prepareProbe(n: number): Promise<ProbeRun | null> {
+    const def = probeByN(n);
+    if (!def) return null;
+    const forced = this.opts.forceFail.includes(n);
+    const ice = probeIce(def.mode, this.opts.stunUrls, forced);
+    this.rtcConfig.iceServers = ice.iceServers;
+    this.rtcConfig.iceTransportPolicy = ice.iceTransportPolicy;
+    const run: ProbeRun = {
+      n,
+      def,
+      forced,
+      conn: null,
+      local: [],
+      remote: [],
+      micHeld: false,
+      startedAtMs: Math.round(this.now() - this.base),
+      t0: this.now(),
+      openedAt: null,
+      rttMs: null,
+      timer: undefined,
+      finished: false,
+      pongs: new Map(),
+      cached: null,
+    };
+    this.probeRuns.set(n, run);
+    if (def.mic && this.state.shareMic) {
+      const cap = probeTimeoutMs(def, this.opts.iceTimeoutMs) + HOST_GRACE_MS + PROBE_PINGS * 1000;
+      const res = await this.mic.acquire('probe', n, `probe ${n}`, cap);
+      this.log('mic hold', { probe: n, result: res });
+    } else this.mic.release('probe-done');
+    run.micHeld = this.mic.live;
+    this.set({ probes: { ...this.state.probes, current: n } });
+    return run;
+  }
+
+  /** Guest: the host said probe n is next. Get ready, then acknowledge. */
+  private async guestProbeStart(n: number): Promise<void> {
+    const run = await this.prepareProbe(n);
+    if (run) this.send({ t: 'probe-ack', probe: n });
+  }
+
+  /** Guest: the host is ready too. Open the extra connection. */
+  private guestProbeGo(n: number): void {
+    const run = this.probeRuns.get(n);
+    const room = this.state.room;
+    if (!run || run.finished || !this.peer || !room) return;
+    run.t0 = this.now();
+    const c = this.peer.connect(peerIdFor(room), {
+      reliable: true,
+      serialization: 'json',
+      metadata: { probe: n, mode: run.def.mode, runId: this.probeRunId },
+    });
+    run.conn = c;
+    this.log('probe connect()', { n });
+    this.monitorProbe(c, run);
+    const limit = probeTimeoutMs(run.def, this.opts.iceTimeoutMs);
+    run.timer = setTimeout(() => {
+      void this.finishProbe(n, `no data channel after ${Math.round(limit / 1000)} s`);
+    }, limit);
+    c.on('open', () => {
+      if (run.finished) return;
+      run.openedAt = this.now();
+      this.log('probe open', { n, ms: Math.round(run.openedAt - run.t0) });
+      setTimeout(() => void this.cacheProbeStats(run), 600);
+      void this.probePings(run).then(() => this.finishProbe(n));
+    });
+    c.on('data', (d) => {
+      const m = parseMsg(d);
+      if (m?.t === 'pong') {
+        const t0 = run.pongs.get(m.id);
+        if (t0 !== undefined) {
+          run.pongs.delete(m.id);
+          const rtt = this.now() - t0;
+          run.rttMs = run.rttMs === null ? rtt : Math.min(run.rttMs, rtt);
+        }
+      }
+    });
+    c.on('close', () => {
+      if (run.openedAt === null)
+        void this.finishProbe(n, 'the probe connection closed before it opened');
+    });
+    c.on('error', (e) => {
+      if (run.openedAt === null) void this.finishProbe(n, errText(e));
+    });
+  }
+
+  private async probePings(run: ProbeRun): Promise<void> {
+    for (let i = 0; i < PROBE_PINGS && !run.finished; i++) {
+      const id = i + 1;
+      run.pongs.set(id, this.now());
+      try {
+        void run.conn?.send({ t: 'ping', id, t0: this.now() });
+      } catch {
+        return;
+      }
+      await sleep(250);
+    }
+    await sleep(200);
+  }
+
+  /** Host: a probe connection arrived. Answer pings; the guest finishes the probe. */
+  private adoptProbe(c: DataConnection, n: number): void {
+    const run = this.probeRuns.get(n);
+    if (!run || run.finished || this.state.role !== 'host') {
+      this.log('stray probe connection', { n });
+      try {
+        c.close();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    run.conn = c;
+    run.t0 = this.now();
+    this.log('incoming probe connection', { n });
+    this.monitorProbe(c, run);
+    c.on('open', () => {
+      run.openedAt = this.now();
+      this.log('probe open', { n, ms: Math.round(run.openedAt - run.t0) });
+      setTimeout(() => void this.cacheProbeStats(run), 600);
+    });
+    c.on('data', (d) => {
+      const m = parseMsg(d);
+      if (m?.t === 'ping') {
+        try {
+          void c.send({ t: 'pong', id: m.id, t0: m.t0, t1: this.now(), t2: this.now() });
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+  }
+
+  /** Candidate classes (never addresses) for a probe connection's RTCPeerConnection. */
+  private monitorProbe(c: DataConnection, run: ProbeRun): void {
+    let tries = 0;
+    const tick = (): void => {
+      const pc = c.peerConnection;
+      if (!pc) {
+        if (tries++ < 50) setTimeout(tick, 20);
+        return;
+      }
+      const add = pc.addIceCandidate.bind(pc);
+      pc.addIceCandidate = (cand?: RTCIceCandidateInit | null) => {
+        if (cand?.candidate && run.remote.length < 60) run.remote.push(sigFromLine(cand.candidate));
+        return add(cand);
+      };
+      pc.addEventListener('icecandidate', (ev) => {
+        const line = ev.candidate?.candidate;
+        if (line && run.local.length < 60) run.local.push(sigFromLine(line));
+      });
+      pc.addEventListener('iceconnectionstatechange', () => {
+        this.log(`probe ${run.n} ice ${pc.iceConnectionState}`);
+        if (pc.iceConnectionState === 'failed' && this.state.role === 'guest') {
+          void this.finishProbe(run.n, 'ICE failed: no working route');
+        }
+      });
+    };
+    tick();
+  }
+
+  private async cacheProbeStats(run: ProbeRun): Promise<void> {
+    try {
+      const pc = run.conn?.peerConnection;
+      if (pc && !run.finished) run.cached = snapshotStats(await pc.getStats());
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private async probeSide(run: ProbeRun, why?: string): Promise<ProbeSide> {
+    let snap: ReturnType<typeof snapshotStats> | null = null;
+    const pc = run.conn?.peerConnection;
+    if (pc) {
+      try {
+        snap = snapshotStats(await pc.getStats());
+      } catch {
+        /* the pc may already be closed */
+      }
+    }
+    // The other phone may have closed the channel already, leaving no pairs: use the early snapshot.
+    if ((!snap || snap.pairs.length === 0) && run.cached) snap = run.cached;
+    const connected = run.openedAt !== null && why === undefined;
+    return {
+      n: run.n,
+      mode: run.def.mode,
+      label: run.def.label,
+      micHeld: run.micHeld,
+      startedAtMs: run.startedAtMs,
+      endedAtMs: Math.round(this.now() - this.base),
+      localClasses: mergeSigs(run.local, snap?.localCandidates ?? []),
+      remoteClasses: mergeSigs(run.remote, snap?.remoteCandidates ?? []),
+      selectedPair: snap ? winningPair(snap.pairs) : null,
+      outcome: connected ? 'connected' : 'failed',
+      reason: connected ? null : (why ?? 'the probe connection never opened'),
+      ms: run.openedAt !== null ? Math.round(run.openedAt - run.t0) : null,
+      rttMs: run.rttMs === null ? null : Math.round(run.rttMs * 10) / 10,
+      pairOutcome: pairOutcome(snap?.pairs ?? []),
+    };
+  }
+
+  /**
+   * End one probe on this phone. The config and mic are put back synchronously (the next probe may
+   * start straight away); the stats are read afterwards. Both phones then swap their results.
+   */
+  private async finishProbe(n: number, why?: string): Promise<void> {
+    const run = this.probeRuns.get(n);
+    if (!run || run.finished) return;
+    run.finished = true;
+    clearTimeout(run.timer);
+    this.applyMainIce();
+    this.mic.release('probe-done');
+    const side = await this.probeSide(run, why);
+    try {
+      run.conn?.close();
+    } catch {
+      /* ignore */
+    }
+    const peerView = this.probePeerSides.get(n) ?? null;
+    this.probeRecords = [...this.probeRecords.filter((r) => r.n !== n), { ...side, peerView }];
+    this.publishProbes();
+    this.log('probe done', { n, outcome: side.outcome, ms: side.ms, rttMs: side.rttMs });
+    this.send({ t: 'probe-result', probe: n, side });
+    if (this.state.role === 'guest') this.set({ probes: { ...this.state.probes, current: null } });
+  }
+
+  private onProbeResult(n: number, side: ProbeSide): void {
+    this.probePeerSides.set(n, side);
+    const rec = this.probeRecords.find((r) => r.n === n);
+    if (rec) {
+      this.probeRecords = this.probeRecords.map((r) => (r.n === n ? { ...r, peerView: side } : r));
+      this.publishProbes();
+    }
+    if (this.state.role === 'host') this.dispatchSeq({ type: 'result', n });
+  }
+
   // ---- audio call ----------------------------------------------------------------------------
 
   private startCall(remoteId: string): void {
@@ -832,6 +1530,10 @@ export class LinkSession {
         this.log('audio call stream', { ms: Math.round(ms) });
       }
       this.audio.attach(mc.peerConnection, remote);
+      if (!this.probeActive()) {
+        clearTimeout(this.graceTimer);
+        this.mic.release('audio-ready');
+      }
       void this.audio.play().then((ok) => {
         this.setPtt({ needsSoundTap: !ok });
         if (!ok) this.log('audio needs a tap to play');
@@ -953,6 +1655,7 @@ export class LinkSession {
       samples: this.samples.length,
       driftPpm: this.state.clock.summary.stability?.driftPpm,
     });
+    if (this.state.role === 'host' && this.probeRecords.length === 0) this.runProbes();
   }
 
   // ---- beat flash ----------------------------------------------------------------------------
@@ -1383,6 +2086,7 @@ export class LinkSession {
   private onHidden(why: string): void {
     if (this.hiddenAt !== null) return;
     this.hiddenAt = this.now();
+    this.mic.release('page-hidden');
     this.log('page hidden', { why, ...this.describe() });
     this.set({
       life: { ...this.state.life, visible: false, hiddenCount: this.state.life.hiddenCount + 1 },
@@ -1438,33 +2142,26 @@ export class LinkSession {
     void this.refreshPaths();
   }
 
-  /** Offer after a drop: bring the connection back without a new room. */
+  /** Offer after a drop (or a failure): start the main connection again without a new room. */
   reconnect(): void {
     const peer = this.peer;
     this.log('reconnect', this.describe());
-    const last = this.attempts[this.attempts.length - 1];
-    if (last && last.outcome !== 'pending') {
-      this.attempts = [
-        ...this.attempts,
-        {
-          n: this.attempts.length + 1,
-          iceMode: this.opts.iceMode,
-          startedAtMs: Math.round(this.now() - this.base),
-          outcome: 'pending',
-        },
-      ];
-    }
     clearTimeout(this.connectTimer);
-    this.clockToken++;
-    try {
-      this.conn?.close();
-    } catch {
-      /* ignore */
-    }
-    this.conn = null;
-    this.call?.close();
-    this.call = null;
-    this.set({ error: null, stage: this.state.role === 'host' ? 'waiting' : 'connecting' });
+    clearTimeout(this.hostTimer);
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.graceTimer);
+    this.seqAbort();
+    this.mic.release('restarted');
+    this.mainFailures = 0;
+    this.unreachableTries = 0;
+    this.finishAttempt('failed', 'restarted by the user');
+    this.abandonConn();
+    this.set({
+      error: null,
+      stage: this.state.role === 'host' ? 'waiting' : 'connecting',
+      mainAttempt: 0,
+      waitingForHost: false,
+    });
     const room = this.state.room;
     if (this.state.role === 'host') {
       if (!peer || peer.destroyed) {
@@ -1476,10 +2173,10 @@ export class LinkSession {
     if (!peer || peer.destroyed) {
       this.startPeer(null, room);
     } else if (peer.disconnected) {
-      peer.once('open', () => this.connectTo(room));
+      peer.once('open', () => void this.runMain(room));
       peer.reconnect();
     } else {
-      this.connectTo(room);
+      void this.runMain(room);
     }
   }
 
@@ -1517,6 +2214,8 @@ export class LinkSession {
         ...describeOptions(this.opts),
         pttStrategy: this.ptt.strategy,
         shareMic: s.shareMic,
+        forceFail: this.opts.forceFail,
+        iceTimeoutMs: this.opts.iceTimeoutMs,
         micProcessing: s.ptt.processing,
         micSettings: s.ptt.micSettings,
         lifecycle: s.life,
@@ -1528,7 +2227,9 @@ export class LinkSession {
       candidates: this.candidates,
       pairSnapshots: this.snapshots,
       micWarmup: this.micWarmup,
+      micHolds: this.mic.holds,
       attempts: this.attempts,
+      probes: [...this.probeRecords].sort((x, y) => x.n - y.n),
       failures: this.failures,
       clock: s.clock.summary,
       beats: s.beat.runs,
@@ -1547,6 +2248,15 @@ export class LinkSession {
     this.clockToken++;
     this.beatToken++;
     clearTimeout(this.connectTimer);
+    clearTimeout(this.hostTimer);
+    clearTimeout(this.graceTimer);
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.seqTimer);
+    this.probeRuns.forEach((r) => {
+      clearTimeout(r.timer);
+      r.finished = true;
+    });
+    this.mic.release('left');
     clearInterval(this.statsTimer);
     clearInterval(this.levelTimer);
     this.snapTimers.forEach((t) => clearInterval(t));

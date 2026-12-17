@@ -17,16 +17,20 @@ export interface LinkOptions {
   iceMode: IceMode;
   /** Explicit STUN URLs from ?stun=a,b (overrides the default list). */
   stunUrls: string[] | null;
+  /** Test only: break on purpose, from ?force-fail=0,1 (0 = the first main attempt, 9 = every main attempt, n = probe n). */
+  forceFail: number[];
+  /** Test only: ms to wait per attempt or probe, from ?ice-timeout=3000 (null = the defaults). */
+  iceTimeoutMs: number | null;
 }
 
-/** STUN only: the question under test is whether the connection holds without TURN. */
+/** STUN only: used by the probes and by ?ice=stun. */
 export const DEFAULT_STUN = [
   'stun:stun.l.google.com:19302',
   'stun:stun1.l.google.com:19302',
   'stun:stun.cloudflare.com:3478',
 ];
 
-/** PeerJS 1.5's own default list includes its free TURN relays; only used with ?ice=peerjs. */
+/** PeerJS 1.5's own default list includes its free TURN relays; the main connection uses it (relay allowed). */
 export const PEERJS_DEFAULT_ICE: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   {
@@ -56,10 +60,17 @@ export function parseOptions(params: URLSearchParams): LinkOptions {
   const brokerSpec = params.get('broker');
   const ice = params.get('ice');
   const stun = params.get('stun');
+  const timeout = Number(params.get('ice-timeout'));
   return {
+    forceFail: (params.get('force-fail') ?? '')
+      .split(',')
+      .filter((x) => x.trim() !== '')
+      .map((x) => Number(x))
+      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 9),
+    iceTimeoutMs: Number.isFinite(timeout) && timeout >= 500 ? timeout : null,
     join: normaliseRoom(params.get('join') ?? '') || null,
     broker: brokerSpec ? parseBroker(brokerSpec, params.get('secure')) : null,
-    iceMode: ice === 'peerjs' || ice === 'none' ? ice : 'stun',
+    iceMode: ice === 'stun' || ice === 'none' ? ice : 'peerjs',
     stunUrls: stun
       ? stun
           .split(',')
@@ -79,7 +90,7 @@ export function iceServers(o: LinkOptions): RTCIceServer[] {
 /** Query string that makes another phone use the same broker and ICE settings. */
 export function sharedParams(params: URLSearchParams): URLSearchParams {
   const out = new URLSearchParams();
-  for (const k of ['broker', 'secure', 'ice', 'stun']) {
+  for (const k of ['broker', 'secure', 'ice', 'stun', 'force-fail', 'ice-timeout']) {
     const v = params.get(k);
     if (v !== null) out.set(k, v);
   }

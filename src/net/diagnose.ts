@@ -27,6 +27,8 @@ export interface CandidateSeen extends CandSig {
   side: 'local' | 'remote';
   /** ms since the session started. */
   t: number;
+  /** Which connection attempt (Attempt.n) this belongs to. */
+  attempt?: number;
 }
 
 export interface PairSnap {
@@ -43,6 +45,7 @@ export interface PairSnap {
 export interface PairSnapshot {
   channel: 'data' | 'audio';
   t: number;
+  attempt?: number;
   iceState?: string;
   why: string;
   localCandidates: CandSig[];
@@ -64,11 +67,63 @@ export interface MicWarmup {
   error?: string;
 }
 
-export interface Attempt {
-  n: number;
-  iceMode: string;
+/** Why a hold on the mic ended. */
+export type MicStopReason =
+  | 'connected'
+  | 'audio-ready'
+  | 'cap'
+  | 'attempt-failed'
+  | 'next-attempt'
+  | 'probe-done'
+  | 'page-hidden'
+  | 'left'
+  | 'restarted';
+
+/** One stretch of keeping the mic open while connecting (so the browser shows real local IPs). */
+export interface MicHold {
+  /** What the hold served: a main attempt number, or a probe number. */
+  kind: 'main' | 'probe';
+  /** Attempt.n for 'main', probe number for 'probe' (0 = carried from the tap, before any attempt). */
+  ref: number;
+  startReason: string;
   startedAtMs: number;
+  /** Null while still held. */
+  stoppedAtMs: number | null;
+  heldMs: number | null;
+  stopReason: MicStopReason | null;
+  /** Time the mic took to arrive, ms (0 when carried over from the tap). */
+  acquireMs: number;
+  result: MicResult;
+  /** Address classes of the local host candidates gathered during the hold. */
+  localHostClasses: AddrClass[];
+  /** True = a real (non-mDNS) host address appeared; null = no host candidate seen. */
+  realHostIp: boolean | null;
+}
+
+/** One try at the main connection (the first, and at most one automatic retry). */
+export interface Attempt {
+  /** 1, 2 in the order this phone saw them. */
+  n: number;
+  /** The guest's id for this attempt; both phones' reports line up on it (null from older clients). */
+  attemptId: string | null;
+  /** 'driver' = this phone called connect() (guest); 'follower' = it answered (host). */
+  origin: 'driver' | 'follower';
+  /** Legacy ICE mode name: stun | none | peerjs. */
+  iceMode: string;
+  /** A test-only ?force-fail=0 broke this attempt on purpose. */
+  forced: boolean;
+  startedAtMs: number;
+  endedAtMs: number | null;
   outcome: 'pending' | 'connected' | 'failed';
+  micHeld: boolean;
+  /** Local and remote candidate classes seen on the data channel during the attempt. */
+  local: CandSig[];
+  remote: CandSig[];
+  /** One line: how the candidate pairs fared. */
+  pairOutcome: string;
+  /** Time from the start of the attempt to the open data channel, ms. */
+  ms: number | null;
+  reason: string | null;
 }
 
 export const addressClass = (addr: string | undefined | null): AddrClass => {
@@ -181,18 +236,26 @@ export interface DiagnoseInput {
   remote: CandSig[];
   pairs: PairSnap[];
   mic: MicWarmup | null;
+  holds?: MicHold[];
 }
 
 const sum = (xs: (number | undefined)[]): number => xs.reduce<number>((a, b) => a + (b ?? 0), 0);
 
 /** One plain-language sentence on why the connection worked or did not. */
 export function diagnose(i: DiagnoseInput): string {
+  const openHolds = (i.holds ?? []).filter(
+    (h) => h.result === 'granted' && h.startReason !== 'warm-up',
+  );
   const micNote =
-    i.mic?.requested && i.mic.result === 'granted'
-      ? ' The mic warm-up was granted but did not unhide them (some browsers only unhide while the mic is open or when permission is remembered).'
-      : i.mic?.requested && i.mic.result !== 'granted'
-        ? ` The mic warm-up did not succeed (${i.mic.result}), which can leave addresses hidden.`
-        : ' The mic warm-up was off.';
+    openHolds.length > 0 && openHolds.every((h) => h.realHostIp !== true)
+      ? ' The mic was held open while connecting and the browser still hid the local addresses.'
+      : openHolds.length > 0
+        ? ' The mic was held open while connecting, which unhid the local addresses.'
+        : i.mic?.requested && i.mic.result === 'granted'
+          ? ' The mic warm-up was granted but did not unhide them (some browsers only unhide while the mic is open or when permission is remembered).'
+          : i.mic?.requested && i.mic.result !== 'granted'
+            ? ` The mic warm-up did not succeed (${i.mic.result}), which can leave addresses hidden.`
+            : ' The mic warm-up was off.';
   const mdnsHost = (l: CandSig[]): boolean => l.some((c) => c.type === 'host' && c.cls === 'mdns');
   if (i.connected) {
     const won = i.pairs.find((p) => p.nominated && p.state === 'succeeded');

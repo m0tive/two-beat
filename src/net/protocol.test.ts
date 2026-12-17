@@ -6,6 +6,20 @@ describe('parseMsg', () => {
     expect(parseMsg({ t: 'ping', id: 1, t0: 5 })).toEqual({ t: 'ping', id: 1, t0: 5 });
     expect(parseMsg('{"t":"bye","reason":"x"}')).toEqual({ t: 'bye', reason: 'x' });
   });
+  it('accepts the probe handshake messages', () => {
+    for (const m of [
+      { t: 'probe-request' },
+      { t: 'probe-start', probe: 1, mode: 'stun-mic', runId: 1 },
+      { t: 'probe-ack', probe: 1 },
+      { t: 'probe-go', probe: 1 },
+    ]) {
+      expect(parseMsg(m)).toEqual(m);
+    }
+    expect(parseMsg(JSON.stringify({ t: 'probe-ack', probe: 2 }))).toEqual({
+      t: 'probe-ack',
+      probe: 2,
+    });
+  });
   it('rejects junk', () => {
     expect(parseMsg(null)).toBeNull();
     expect(parseMsg('nope')).toBeNull();

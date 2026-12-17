@@ -14,12 +14,29 @@ import {
 const q = (s: string) => new URLSearchParams(s);
 
 describe('parseOptions', () => {
-  it('defaults to the public broker with STUN only', () => {
+  it('defaults to the public broker with the PeerJS list (STUN plus TURN, relay allowed)', () => {
     const o = parseOptions(q(''));
-    expect(o).toEqual({ join: null, broker: null, iceMode: 'stun', stunUrls: null });
+    expect(o).toEqual({
+      join: null,
+      broker: null,
+      iceMode: 'peerjs',
+      stunUrls: null,
+      forceFail: [],
+      iceTimeoutMs: null,
+    });
     const urls = iceServers(o).map((s) => String(s.urls));
-    expect(urls).toEqual(DEFAULT_STUN);
-    expect(urls.some((u) => u.startsWith('turn'))).toBe(false);
+    expect(urls.some((u) => u.startsWith('turn'))).toBe(true);
+    expect(iceServers(parseOptions(q('ice=stun'))).map((s) => String(s.urls))).toEqual(
+      DEFAULT_STUN,
+    );
+  });
+  it('reads the test-only force-fail and ice-timeout', () => {
+    const o = parseOptions(q('force-fail=0,2,x&ice-timeout=3000'));
+    expect(o.forceFail).toEqual([0, 2]);
+    expect(o.iceTimeoutMs).toBe(3000);
+    expect(sharedParams(q('force-fail=1&ice-timeout=2000&join=x')).toString()).toBe(
+      'force-fail=1&ice-timeout=2000',
+    );
   });
   it('reads a local broker, plain http for localhost', () => {
     const o = parseOptions(q('broker=localhost:9000&join=ABC-12&ice=none'));
@@ -32,7 +49,7 @@ describe('parseOptions', () => {
     expect(iceServers(o).some((s) => String(s.urls).includes('turn'))).toBe(true);
   });
   it('takes a custom STUN list', () => {
-    const o = parseOptions(q('stun=example.org:3478,stun:b.example'));
+    const o = parseOptions(q('ice=stun&stun=example.org:3478,stun:b.example'));
     expect(iceServers(o).map((s) => s.urls)).toEqual(['stun:example.org:3478', 'stun:b.example']);
   });
 });

@@ -3,6 +3,7 @@ import { copyText, canShareText, downloadText, shareText } from '../report/actio
 import { PATH_TEXT, type PathKind } from './iceStats.ts';
 import { inviteUrl, sharedParams } from './options.ts';
 import { NETWORK_ANSWERS } from './protocol.ts';
+import { PROBES, probesVerdict, type ProbeSide } from './probes.ts';
 import { digest, linkReportToJson, type PathSummary } from './report.ts';
 import { link, type LinkState } from './session.ts';
 import { useLink } from './useLink.ts';
@@ -82,8 +83,8 @@ export function StartCard({
           checked={s.shareMic}
           onChange={(e) => link.setShareMic(e.target.checked)}
         />
-        Share mic before connecting (helps phones on the same Wi-Fi find each other; the mic is
-        released at once)
+        Use the mic while connecting (helps phones on the same Wi-Fi find each other; it is open for
+        a few seconds during set-up, then released)
       </label>
       {joinCode ? (
         <p className="instruction">You were invited. Tap Join when you are both ready.</p>
@@ -222,6 +223,21 @@ export function ConnectionCard({ params }: { params: URLSearchParams }) {
           {s.error}
         </p>
       )}
+      {s.micOpen && (
+        <p className="summary" role="status">
+          Mic open while connecting…
+        </p>
+      )}
+      {s.waitingForHost && (
+        <p className="summary" role="status">
+          The host is not reachable yet. Waiting for them, no attempt used.
+        </p>
+      )}
+      {s.mainAttempt > 0 && (
+        <p className="summary" role="status">
+          Connecting, attempt {s.mainAttempt} of 2 (direct if possible, relay if not)…
+        </p>
+      )}
       <dl className="kvs">
         <Row k="You">
           {s.name || s.role}
@@ -261,22 +277,69 @@ export function ConnectionCard({ params }: { params: URLSearchParams }) {
           <button type="button" className="btn primary" onClick={() => link.reconnect()}>
             {s.stage === 'failed' ? 'Try again' : 'Reconnect'}
           </button>
-          {s.stage === 'failed' && s.iceMode !== 'peerjs' && (
-            <button type="button" className="btn" onClick={() => link.retryWithRelay()}>
-              Try again with relay (TURN)
-            </button>
-          )}
         </div>
       )}
-      {s.stage === 'failed' && s.iceMode !== 'peerjs' && (
-        <p className="instruction">
-          Relay mode sends the connection through a free public server if no direct route exists.
-          Both phones should tap it.
-        </p>
-      )}
+
       <Choice qkey="network" text="Which network is THIS phone on?" options={NETWORK_ANSWERS} />
       {s.peerAnswers['network'] && (
         <p className="instruction">The other phone says: {s.peerAnswers['network']}.</p>
+      )}
+    </section>
+  );
+}
+
+// ---- 3b. Connection probes ---------------------------------------------------------------------
+
+const pairText = (p: ProbeSide['selectedPair']): string =>
+  p ? `${p.local.type} to ${p.remote.type}, ${p.local.cls}/${p.remote.cls}` : 'no route';
+
+function sideText(r: ProbeSide | null): string {
+  if (!r) return 'no report yet';
+  return r.outcome === 'connected'
+    ? `worked in ${ms(r.ms)} (${pairText(r.selectedPair)})${r.rttMs !== null ? `, round trip ${ms(r.rttMs, 1)}` : ''}`
+    : `failed: ${r.reason ?? 'no route'}`;
+}
+
+export function ProbeCard() {
+  const s = useLink();
+  if (s.stage !== 'connected' && s.probes.records.length === 0) return null;
+  const { probes } = s;
+  return (
+    <section className="card">
+      <header className="card-head">
+        <h2>Connection tests</h2>
+        <span className={`pill pill-${probes.running ? 'running' : 'pass'}`}>
+          {probes.running ? 'Running' : probes.records.length > 0 ? 'Done' : 'Waiting'}
+        </span>
+      </header>
+      {s.micOpen && s.probes.running && (
+        <p className="summary" role="status">
+          Mic open while testing connection…
+        </p>
+      )}
+      <p className="instruction">
+        {probes.running
+          ? `Trying other ways to connect while the main link stays up${probes.current ? ` (test ${probes.current} of ${PROBES.length})` : ''}. You can carry on with the other tests.`
+          : s.role === 'host'
+            ? 'These start by themselves after the clock test. They show which routes work on this network.'
+            : 'The host starts these by themselves after the clock test.'}
+      </p>
+      {probes.records.length > 0 && (
+        <dl className="kvs">
+          {probes.records.map((r) => (
+            <Row key={r.n} k={r.label}>
+              This phone {sideText(r)}. Other phone: {sideText(r.peerView)}.
+            </Row>
+          ))}
+        </dl>
+      )}
+      {probes.records.length > 0 && !probes.running && (
+        <p className="summary">{probesVerdict(probes.records, [])}.</p>
+      )}
+      {s.stage === 'connected' && !probes.running && (
+        <button type="button" className="btn" onClick={() => link.runProbes()}>
+          Run connection probes again
+        </button>
       )}
     </section>
   );

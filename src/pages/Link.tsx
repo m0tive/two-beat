@@ -5,6 +5,7 @@ import {
   BeatCard,
   ClockCard,
   ConnectionCard,
+  ProbeCard,
   InviteCard,
   LinkReportCard,
   ReturnCard,
@@ -43,6 +44,7 @@ export default function Link() {
         {showStart && <StartCard params={params} joinCode={s.role === 'host' ? null : joinCode} />}
         <InviteCard params={params} />
         <ConnectionCard params={params} />
+        <ProbeCard />
         <ClockCard />
         <BeatCard />
         <TalkCard />

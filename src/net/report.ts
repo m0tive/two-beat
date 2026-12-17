@@ -6,9 +6,11 @@ import {
   mergeSigs,
   type Attempt,
   type CandidateSeen,
+  type MicHold,
   type MicWarmup,
   type PairSnapshot,
 } from './diagnose.ts';
+import { mainVerdict, probesVerdict, type ProbeRecord } from './probes.ts';
 import { pathKind, PATH_TEXT, type PathKind, type SelectedPair } from './iceStats.ts';
 
 export interface LogEvent {
@@ -95,7 +97,12 @@ export interface LinkReportInput {
   /** Candidate-pair states sampled while checking and on failure. */
   pairSnapshots: PairSnapshot[];
   micWarmup: MicWarmup | null;
+  /** Every micro-hold of the mic while connecting: when, why, and what the host candidates looked like. */
+  micHolds: MicHold[];
+  /** The main connection's attempts (the first, plus at most one automatic retry). */
   attempts: Attempt[];
+  /** The extra connection tests run over the main channel once it was up. */
+  probes: ProbeRecord[];
   failures: LogEvent[];
   clock: ClockSummary;
   beats: BeatRun[];
@@ -106,8 +113,19 @@ export interface LinkReportInput {
   events: LogEvent[];
 }
 
+export interface MainSummary {
+  mode: string;
+  path: string;
+  connected: boolean;
+  ms: number | null;
+  micHeld: boolean;
+  attempts: number;
+}
+
 export interface LinkReport extends Omit<LinkReportInput, 'build' | 'now'> {
-  schemaVersion: 2;
+  schemaVersion: 3;
+  /** The main connection in one object. */
+  main: MainSummary;
   app: 'two-beat-link';
   commit: string;
   buildTime: string;
@@ -142,15 +160,19 @@ export function verdictsFor(i: LinkReportInput): Record<string, string> {
     remote: mergeSigs(fromEvents('remote'), last?.remoteCandidates ?? []),
     pairs: last?.pairs ?? [],
     mic: i.micWarmup,
+    holds: i.micHolds,
   });
-  const winner = [...i.attempts].reverse().find((a) => a.outcome === 'connected');
-  v['connectedMode'] = !winner
-    ? 'none'
-    : winner.iceMode === 'peerjs'
-      ? 'relay allowed (PeerJS TURN)'
-      : winner.iceMode === 'none'
-        ? 'host candidates only'
-        : 'STUN only';
+  v['connectedMode'] = mainSummary(i).mode;
+  v['main'] = mainVerdict(mainSummary(i).path, i.attempts, i.probes);
+  v['probes'] = probesVerdict(i.probes, i.micHolds);
+  v['micHolds'] = i.micHolds.length
+    ? i.micHolds
+        .map(
+          (h) =>
+            `${h.kind} ${h.ref}: ${h.result === 'granted' ? `held ${h.heldMs ?? '?'} ms, ended by ${h.stopReason ?? 'still open'}, host addresses ${h.realHostIp === null ? 'none seen' : h.realHostIp ? 'real' : 'hidden (mDNS)'}` : h.result}`,
+        )
+        .join('; ')
+    : 'none';
   v['micWarmup'] = i.micWarmup
     ? `${i.micWarmup.result}${i.micWarmup.released ? ', released' : ''}`
     : 'n/a';
@@ -158,10 +180,30 @@ export function verdictsFor(i: LinkReportInput): Record<string, string> {
   return v;
 }
 
+export function mainSummary(i: LinkReportInput): MainSummary {
+  const won = [...i.attempts].reverse().find((a) => a.outcome === 'connected');
+  const dataPath = i.paths.find((p) => p.channel === 'data');
+  return {
+    mode: won
+      ? won.iceMode === 'peerjs'
+        ? 'relay allowed (PeerJS TURN)'
+        : won.iceMode === 'none'
+          ? 'host candidates only'
+          : 'STUN only'
+      : 'none',
+    path: dataPath ? dataPath.path : 'none',
+    connected: !!won,
+    ms: won ? won.ms : null,
+    micHeld: won ? won.micHeld : false,
+    attempts: i.attempts.length,
+  };
+}
+
 export function buildLinkReport(i: LinkReportInput): LinkReport {
   const { build, now, ...rest } = i;
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
+    main: mainSummary(i),
     app: 'two-beat-link',
     commit: build.commit,
     buildTime: build.buildTime,
@@ -199,6 +241,8 @@ export function digest(r: LinkReport): string[] {
         (r.clock.offset ? `, offset ${round1(r.clock.offset.offsetMs)} ms` : ''),
     );
   }
+  if (r.attempts.length > 0) lines.push(`Main connection: ${r.verdicts['main'] ?? 'n/a'}.`);
+  if (r.probes.length > 0) lines.push(`Probes: ${r.verdicts['probes'] ?? 'n/a'}.`);
   return lines;
 }
 

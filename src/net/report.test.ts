@@ -32,7 +32,9 @@ function input(extra: Partial<LinkReportInput> = {}): LinkReportInput {
     candidates: [],
     pairSnapshots: [],
     micWarmup: null,
+    micHolds: [],
     attempts: [],
+    probes: [],
     failures: [],
     clock: {
       rtt: { n: 50, minMs: 20, medianMs: 30.5, p95Ms: 60, maxMs: 90 },
@@ -58,7 +60,7 @@ describe('link report', () => {
   it('has schema fields, verdicts and survives JSON', () => {
     const r = buildLinkReport(input());
     expect(r).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       app: 'two-beat-link',
       commit: 'abc1234',
       createdAt: '2026-02-03T04:05:06.000Z',
@@ -73,8 +75,57 @@ describe('link report', () => {
       clockSync: 'good',
       beatsMeasured: 'not run',
       pttHeard: '1 of 2',
+      main: 'no connection attempt yet',
+      probes: 'not run',
+      micHolds: 'none',
     });
     expect(JSON.parse(linkReportToJson(r))).toEqual(r);
+  });
+  it('summarises the main connection, a retry and the probes', () => {
+    const attempt = (n: number, outcome: 'failed' | 'connected') => ({
+      n,
+      attemptId: `x-${n}`,
+      origin: 'driver' as const,
+      iceMode: 'peerjs',
+      forced: false,
+      startedAtMs: 0,
+      endedAtMs: 1,
+      outcome,
+      micHeld: true,
+      local: [],
+      remote: [],
+      pairOutcome: '',
+      ms: outcome === 'connected' ? 1200 : null,
+      reason: outcome === 'failed' ? 'timed out' : null,
+    });
+    const r = buildLinkReport(
+      input({
+        attempts: [attempt(1, 'failed'), attempt(2, 'connected')],
+        probes: [
+          {
+            n: 1,
+            mode: 'stun-mic',
+            label: 'STUN only, mic open',
+            micHeld: true,
+            startedAtMs: 0,
+            endedAtMs: 1,
+            localClasses: [],
+            remoteClasses: [],
+            selectedPair: null,
+            outcome: 'failed',
+            reason: 'no data channel after 12 s',
+            ms: null,
+            rttMs: null,
+            pairOutcome: '',
+            peerView: null,
+          },
+        ],
+      }),
+    );
+    expect(r.main).toMatchObject({ connected: true, ms: 1200, micHeld: true, attempts: 2 });
+    expect(r.verdicts['main']).toMatch(/after 1 failed/);
+    expect(r.verdicts['probes']).toMatch(/failed \(no data channel/);
+    expect(digest(r).join('\n')).toMatch(/Probes:/);
   });
   it('has no addresses in it', () => {
     expect(linkReportToJson(buildLinkReport(input()))).not.toMatch(/\d+\.\d+\.\d+\.\d+/);

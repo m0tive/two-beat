@@ -8,6 +8,8 @@ export const NETWORK_ANSWERS: NetworkAnswer[] = [
   "don't know",
 ];
 
+import type { ProbeMode, ProbeSide } from './probes.ts';
+
 export interface FlashMsg {
   beat: number;
   sharedMs: number;
@@ -23,6 +25,11 @@ export type LinkMsg =
   | { t: 'ptt-up'; pressId: number; sharedMs: number }
   | { t: 'ptt-heard'; pressId: number; heardSharedMs: number | null; note?: string }
   | { t: 'answers'; answers: Record<string, string> }
+  | { t: 'probe-request' }
+  | { t: 'probe-start'; probe: number; mode: ProbeMode; runId: number }
+  | { t: 'probe-ack'; probe: number }
+  | { t: 'probe-go'; probe: number }
+  | { t: 'probe-result'; probe: number; side: ProbeSide }
   | { t: 'bye'; reason: string };
 
 const TYPES = new Set([
@@ -35,6 +42,11 @@ const TYPES = new Set([
   'ptt-up',
   'ptt-heard',
   'answers',
+  'probe-request',
+  'probe-start',
+  'probe-ack',
+  'probe-go',
+  'probe-result',
   'bye',
 ]);
 
