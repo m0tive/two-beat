@@ -5,7 +5,7 @@
 
 export const PIN_STYLES = ['a', 'b', 'c', 'd'] as const;
 export type PinStyle = (typeof PIN_STYLES)[number];
-export const DEFAULT_PIN_STYLE: PinStyle = 'b';
+export const DEFAULT_PIN_STYLE: PinStyle = 'd';
 
 export const PIN_STYLE_NAMES: Record<PinStyle, string> = {
   a: 'map pin',

@@ -74,7 +74,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
-- Player pins (`pins.ts`, styles `?pins=a|b|c|d`, Debug cycle button) replace the pink selection ring: HTML markers above each head, projected every frame without React state, clamped to the screen edge with an arrow, shown once the actors have landed; the chosen style is still to be picked.
+- Player pins (`pins.ts`, styles `?pins=a|b|c|d`, Debug cycle button) replace the pink selection ring: HTML markers above each head, projected every frame without React state, shown once the actors have landed. Default style d (number badge, picked by the owner); off screen only your own pins stay, clamped to the edge with an arrow.
 
 - Torso handling: a crouch (drag down) is kept on release instead of snapping to standing; a lifted actor falls under gravity when released (`falling` in `PuppetState`, `FALL_GRAVITY` 22, landing dip) instead of hovering, and can be caught mid-fall; releasing the up/down keys counts as a release.
 - Legs: knees always bend forward (toward the toes, which now follow the facing; `solveKnee`), dangling legs keep a slight forward bend, and a leg whose knee rises above the waist is drawn in front of the torso (hysteresis band, per leg).

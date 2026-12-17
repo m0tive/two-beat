@@ -26,8 +26,8 @@ describe('pin style', () => {
   it('reads ?pins= from a hash URL and defaults to b', () => {
     expect(pinStyleFrom('http://x/two-beat/#/m1?pins=c')).toBe('c');
     expect(pinStyleFrom('?foo=1&pins=D')).toBe('d');
-    expect(pinStyleFrom('http://x/#/m1')).toBe('b');
-    expect(pinStyleFrom('?pins=z')).toBe('b');
+    expect(pinStyleFrom('http://x/#/m1')).toBe('d');
+    expect(pinStyleFrom('?pins=z')).toBe('d');
   });
   it('cycles a to d and round', () => {
     expect(nextPinStyle('a')).toBe('b');

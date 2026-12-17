@@ -1423,6 +1423,12 @@ textarea.mono {
   opacity: 1;
 }
 
+/* Off screen, only your own pins stay (on the edge) so you can find yourself; others hide. */
+.pin[data-edge='-1'][data-you='0'],
+.pin[data-edge='1'][data-you='0'] {
+  opacity: 0;
+}
+
 /* Zoomed: the line is the focus, so the others go and yours shrinks to a quiet marker. */
 .pin[data-zoom='1'][data-you='0'] {
   opacity: 0;
