@@ -28,7 +28,7 @@ export const ZOOM_FIT = { w: 3.5, h: 6.4 };
 export const WIDE_FOCUS_Y = 1.9;
 export const WIDE_FOCUS_Z = -2.7;
 /** The zoomed shot looks this far below the torso (negative: above it, so the actor sits lower). */
-export const ZOOM_Y_OFFSET = -0.2;
+export const ZOOM_Y_OFFSET = 0.25;
 /** How far the camera's focus may be pulled sideways (past this the box edge and garden show). */
 export const CAM_LIMIT_X = 6.4;
 /** The wide shot sits this fraction of the way to the player (so it is centred near them). */

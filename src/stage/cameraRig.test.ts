@@ -227,9 +227,10 @@ describe('framing of the box', () => {
       snapCamera(cam, { subject: s, lead: null, aspect: a });
       const pose = cameraPose(cam, a);
       const fromTop = (y: number) => (1 - project(pose, s.x, y, s.z).ny) / 2;
-      // Head centre about a third of the way down (2/3 up the screen).
-      expect(fromTop(3.3)).toBeGreaterThan(0.29);
-      expect(fromTop(3.3)).toBeLessThan(0.38);
+      // Head about two-thirds up the screen (the owner's markup puts it a little above a third
+      // down), leaving the lower third for the spoken line.
+      expect(fromTop(3.3)).toBeGreaterThan(0.24);
+      expect(fromTop(3.3)).toBeLessThan(0.33);
       // A raised hand and the whole torso are in shot; the hips leave the bottom third free.
       expect(fromTop(4.2)).toBeGreaterThan(0.05);
       expect(fromTop(1.2)).toBeLessThan(0.7);
