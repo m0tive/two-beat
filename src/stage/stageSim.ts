@@ -2,6 +2,7 @@ import {
   cameraPose,
   createCamera,
   project,
+  panRange,
   stepCamera,
   unitsPerPixel,
   unproject,
@@ -188,6 +189,7 @@ export function cycleSelected(sim: StageSim): boolean {
 }
 
 export function setWide(sim: StageSim): void {
+  sim.look.reset();
   zoomOut(sim.camera);
   sim.onMode?.(false);
 }
@@ -321,6 +323,13 @@ export function lookWheel(sim: StageSim, deltaPx: number, px: number, py: number
   sim.look.wheel(deltaPx, px, py);
 }
 
+function wideLook(sim: StageSim) {
+  if (sim.camera.mode !== 'wide') return undefined;
+  const r = panRange(sim.camera, aspectOf(sim));
+  sim.look.setPanRange(r.lo, r.hi);
+  return sim.look.target();
+}
+
 export function stepSim(sim: StageSim, dt: number): void {
   const d = Math.min(dt, 0.05);
   sim.time += d;
@@ -343,7 +352,7 @@ export function stepSim(sim: StageSim, dt: number): void {
       subject: sel ? { x: sel.x.x, y: sel.y.x, z: sel.planeZ } : null,
       lead: leading && sel ? { x: sel.targetX, y: sel.targetY } : null,
       aspect: aspectOf(sim),
-      look: sim.camera.mode === 'wide' ? sim.look.target() : undefined,
+      look: wideLook(sim),
     },
     d,
   );

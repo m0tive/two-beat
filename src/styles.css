@@ -1373,6 +1373,30 @@ textarea.mono {
   pointer-events: none;
 }
 
+.stage-line {
+  position: absolute;
+  bottom: calc(138px + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 2;
+  max-width: 90%;
+  margin: 0;
+  padding: 6px 16px;
+  transform: translateX(-50%) rotate(-1.5deg);
+  font-family: var(--font-marker);
+  font-size: 1.7rem;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--ink);
+  background: var(--paper);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+.stage-line.shown {
+  opacity: 1;
+}
+
 .stage-error {
   position: absolute;
   inset: 18% 8% auto;

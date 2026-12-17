@@ -70,6 +70,10 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
+- Load drop-in has no black frame: pieces appear at full colour (the fade-from-black is gone) and drop in as placed.
+- Wide shot framed lower (same 24 degree pitch, `WIDE_FOCUS_Y` 1.9): back rim at the top edge, lip about 78% down, bottom quarter lawn for the UI.
+- Look-around pan stays where released while the view is within the box's walls; past them (rubber band) it springs to the nearest in-range spot; vertical pan and pinch still spring back; Wide resets.
+- "Tap your puppet" shows only until the first selection this visit (pink ring stays).
 - Loading: scenery and actors are lowered into the open box from above with a small bounce (as if placed by hand), instead of sliding up from below.
 - Walking steps one foot at a time: the leading foot steps first as the torso pulls away, the trailing foot when its leg is about straight (98% of reach); 0.15-0.25 s arcs, one foot always planted, feet settle under the body when the drag stops; pinned feet never auto-step.
 - Zoom-in/out spring is calmer: damping 0.78 (about 2% overshoot, settled in ~0.6 s), smaller whip kick; look-release and drag-follow springs untouched.

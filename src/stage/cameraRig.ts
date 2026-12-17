@@ -1,3 +1,4 @@
+import { OUTER } from './boxGeometry.ts';
 import { createLook, LOOK_REST, stepLook, type LookState, type LookTarget } from './lookAround.ts';
 import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
 
@@ -21,13 +22,13 @@ const TAN_HALF_Y = TAN_HALF / V_STRETCH;
  * lip) and about half of the opening's width on a portrait phone.
  */
 export const WIDE_FIT = { w: 6.1, h: 18.6 };
-/** The zoomed shot: the actor fills about half the screen height. */
-export const ZOOM_FIT = { w: 3.2, h: 5.8 };
+/** The zoomed shot: head about a third from the top, torso and raised arms in shot, room below for the spoken line. */
+export const ZOOM_FIT = { w: 3.5, h: 6.4 };
 /** Where the wide shot looks (the middle of the box, so the whole box height is framed). */
-export const WIDE_FOCUS_Y = 3.7;
+export const WIDE_FOCUS_Y = 1.9;
 export const WIDE_FOCUS_Z = -2.7;
-/** The zoomed shot looks this far below the torso (negative: above it, so the actor sits low). */
-export const ZOOM_Y_OFFSET = -0.5;
+/** The zoomed shot looks this far below the torso (negative: above it, so the actor sits lower). */
+export const ZOOM_Y_OFFSET = -0.2;
 /** How far the camera's focus may be pulled sideways (past this the box edge and garden show). */
 export const CAM_LIMIT_X = 6.4;
 /** The wide shot sits this fraction of the way to the player (so it is centred near them). */
@@ -273,4 +274,16 @@ export function unitsPerPixel(c: CamPose, planeZ: number, heightPx: number): num
   const b = unproject(c, 0, 2 / Math.max(1, heightPx), planeZ);
   if (!a || !b) return 0.01;
   return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/**
+ * The resting look-around pan range (NDC) in the wide shot: the view centre may wander until the
+ * visible width reaches the box's outer walls, so the wings and the opening's edges are reachable
+ * but not the garden. (The default centre is always inside the range.)
+ */
+export function panRange(cam: CameraState, aspect: number): { lo: number; hi: number } {
+  const half = viewHalfSize(cam.dist.x, aspect).w;
+  const reach = Math.max(0, OUTER.w / 2 - half);
+  // Picture shift +x moves the view centre toward -x (see cameraPose).
+  return { lo: (cam.fx.x - reach) / half, hi: (cam.fx.x + reach) / half };
 }

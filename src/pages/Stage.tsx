@@ -92,7 +92,11 @@ export default function Stage() {
 
   const [selected, setSelected] = useState(0);
   const [zoomed, setZoomed] = useState(false);
+  /** The player has selected a puppet at least once this visit: the tap prompt is done. */
+  const [picked, setPicked] = useState(false);
   const [debug, setDebug] = useState(false);
+  /** Debug toggle for the placeholder spoken line. */
+  const [showLine, setShowLine] = useState(true);
   const [look, setLook] = useState<HeadLook>('auto');
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState('');
@@ -123,7 +127,10 @@ export default function Stage() {
     const sim = createStageSim();
     simRef.current = sim;
     sim.onSelect = setSelected;
-    sim.onMode = setZoomed;
+    sim.onMode = (z) => {
+      setZoomed(z);
+      if (z) setPicked(true);
+    };
     const diag: NonNullable<StageSim['diag']> = {
       perf: null,
       progress: { done: 0, total: 0 },
@@ -406,7 +413,13 @@ export default function Stage() {
             Wide
           </button>
         ) : (
-          <p className="stage-hint">tap your puppet</p>
+          !picked && <p className="stage-hint">tap your puppet</p>
+        )}
+        {/* placeholder until M2: the spoken-line prompt, to judge its placement in the zoomed shot */}
+        {ready && showLine && (
+          <p className={`stage-line${zoomed ? ' shown' : ''}`} aria-hidden={!zoomed}>
+            To be, or not to be
+          </p>
         )}
         {ready && debug && (
           <div className="stage-debug" onPointerDown={stop}>
@@ -452,6 +465,16 @@ export default function Stage() {
                 onClick={() => simRef.current && setWide(simRef.current)}
               >
                 Wide
+              </button>
+            </div>
+            <div className="stage-debug-row">
+              <span>Placeholder line:</span>
+              <button
+                type="button"
+                className={showLine ? 'chosen' : ''}
+                onClick={() => setShowLine((v) => !v)}
+              >
+                {showLine ? 'On' : 'Off'}
               </button>
             </div>
             <div className="stage-debug-row">

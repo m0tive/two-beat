@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { OUTER } from './boxGeometry.ts';
 import { BOX, U } from './set.ts';
-import { LOOK_CAP } from './lookAround.ts';
 import {
   FOV_DEG,
   cameraPose,
   createCamera,
   fitDistance,
+  panRange,
   project,
   snapCamera,
   stepCamera,
@@ -153,16 +153,15 @@ describe('framing of the box', () => {
     const bottom = project(pose, 0, -BOX.lip, 0).ny;
     const frontTop = project(pose, 0, OUTER.yMax, 0).ny;
     const top = project(pose, 0, OUTER.yMax, -BOX.depth - BOX.thick).ny;
-    // The cardboard frame (top bar to lip) is about centred; only a thin strip of rear rim and
-    // distant lawn shows above, and a little lawn below the lip.
-    expect((frontTop + bottom) / 2).toBeGreaterThan(-0.2);
-    expect((frontTop + bottom) / 2).toBeLessThan(0.1);
-    expect(frontTop).toBeGreaterThan(0.45);
-    expect(frontTop).toBeLessThan(0.8);
-    expect(bottom).toBeGreaterThan(-0.9);
-    expect(bottom).toBeLessThan(-0.6);
-    expect(top).toBeGreaterThan(0.88);
-    expect(top).toBeLessThan(0.99);
+    // The box sits high: the back rim is at or just above the top edge, the front top bar is near
+    // the top, the lip ends about three quarters down, and the bottom quarter is out-of-focus lawn
+    // (room for the UI).
+    expect(frontTop).toBeGreaterThan(0.84);
+    expect(frontTop).toBeLessThan(0.96);
+    expect(bottom).toBeGreaterThan(-0.65);
+    expect(bottom).toBeLessThan(-0.5);
+    expect(top).toBeGreaterThan(1.0);
+    expect(top).toBeLessThan(1.25);
     // Still open-topped: the back rim shows clearly above the front bar, with the backdrop between.
     expect(top - frontTop).toBeGreaterThan(0.2);
     const l = unproject(pose, -1, 0, 0);
@@ -193,14 +192,20 @@ describe('framing of the box', () => {
     expect(back.depth / front.depth).toBeLessThan(1.15);
   });
 
-  it('a full look-around pan reaches the box edge and the garden beyond it', () => {
+  it('panning to either end of the pan range puts the box wall at the screen edge, not the garden', () => {
     const { cam } = wide();
-    cam.look.x.x = LOOK_CAP.x * 0.8;
-    const pose = cameraPose(cam, A);
-    expect(project(pose, -OUTER.w / 2, 0, 0).nx).toBeGreaterThan(-1);
-    expect(project(pose, -OUTER.w / 2 - 1.5, 0, 0).nx).toBeGreaterThan(-1);
+    const { lo, hi } = panRange(cam, A);
+    cam.look.x.x = hi;
+    let pose = cameraPose(cam, A);
+    expect(project(pose, -OUTER.w / 2, 0, 0).nx).toBeCloseTo(-1, 1);
     // The inner left wall shows on the way (its far end is inside the opening's edge).
     expect(project(pose, -BOX.openW / 2, 0, -BOX.depth).nx).toBeGreaterThan(-1);
+    cam.look.x.x = lo;
+    pose = cameraPose(cam, A);
+    expect(project(pose, OUTER.w / 2, 0, 0).nx).toBeCloseTo(1, 1);
+    // The default view is inside the range.
+    expect(lo).toBeLessThan(0);
+    expect(hi).toBeGreaterThan(0);
   });
 
   it('dragging the player toward an edge lets the camera follow, so the edge shows', () => {
@@ -214,17 +219,20 @@ describe('framing of the box', () => {
     expect(cam.mode).toBe('wide');
   });
 
-  it('the zoomed shot puts the actor at about half the screen height with floor below', () => {
-    const cam = createCamera(A, START);
-    zoomTo(cam, 0);
-    const s = { x: START, y: 2.07, z: -0.55 * U };
-    snapCamera(cam, { subject: s, lead: null, aspect: A });
-    const pose = cameraPose(cam, A);
-    const feet = project(pose, s.x, 0, s.z).ny;
-    const head = project(pose, s.x, 3.6, s.z).ny;
-    expect((head - feet) / 2).toBeGreaterThan(0.45);
-    expect((head - feet) / 2).toBeLessThan(0.62);
-    expect(feet).toBeGreaterThan(-1);
-    expect(head).toBeLessThan(1);
+  it('the zoomed shot puts the head about a third from the top, with torso and raised arms in shot and room below', () => {
+    for (const a of [390 / 844, 432 / 802]) {
+      const cam = createCamera(a, START);
+      zoomTo(cam, 0);
+      const s = { x: START, y: 2.07, z: -0.55 * U };
+      snapCamera(cam, { subject: s, lead: null, aspect: a });
+      const pose = cameraPose(cam, a);
+      const fromTop = (y: number) => (1 - project(pose, s.x, y, s.z).ny) / 2;
+      // Head centre about a third of the way down (2/3 up the screen).
+      expect(fromTop(3.3)).toBeGreaterThan(0.29);
+      expect(fromTop(3.3)).toBeLessThan(0.38);
+      // A raised hand and the whole torso are in shot; the hips leave the bottom third free.
+      expect(fromTop(4.2)).toBeGreaterThan(0.05);
+      expect(fromTop(1.2)).toBeLessThan(0.7);
+    }
   });
 });

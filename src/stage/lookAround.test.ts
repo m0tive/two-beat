@@ -98,6 +98,41 @@ describe('LookGesture', () => {
     expect(g.up(1, 800)).toBe('drag');
   });
 
+  it('a pan released inside the range stays; vertical and zoom spring back; past the range goes to the edge', () => {
+    const g = make();
+    g.setPanRange(-0.8, 0.8);
+    g.down(1, 200, 400, 0);
+    g.move(1, 240, 340); // 40 px right, 60 up
+    const held = g.target();
+    expect(held.x).toBeGreaterThan(0.1);
+    expect(held.x).toBeLessThan(0.8);
+    expect(held.y).toBeGreaterThan(0);
+    g.up(1, 800);
+    const rest = g.target();
+    expect(rest.held).toBe(false);
+    expect(rest.x).toBeCloseTo(held.x, 6);
+    expect(rest.y).toBe(0);
+    expect(rest.z).toBe(0);
+    // A second pan carries on from there instead of from centre.
+    g.down(1, 200, 400, 1000);
+    g.move(1, 220, 400);
+    expect(g.target().x).toBeGreaterThan(held.x);
+    // Far past the range: rubber-bands a little, then rests at the range edge.
+    g.move(1, 2000, 400);
+    const far = g.target().x;
+    expect(far).toBeGreaterThan(0.8);
+    expect(far).toBeLessThan(0.8 + LOOK_CAP.x);
+    g.up(1, 1500);
+    expect(g.target().x).toBeCloseTo(0.8, 6);
+    // Pulling the other way crosses back through the range.
+    g.down(1, 200, 400, 2000);
+    g.move(1, -2000, 400);
+    g.up(1, 2500);
+    expect(g.target().x).toBeCloseTo(-0.8, 6);
+    g.reset();
+    expect(g.target().x).toBe(0);
+  });
+
   it('a second finger makes a pinch: zoom about the midpoint, and the pan carries on', () => {
     const g = make();
     g.down(1, 150, 400, 0);

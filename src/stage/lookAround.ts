@@ -3,6 +3,10 @@
  * all springs back when you let go. Everything here is pure (no DOM, no three.js): the gesture
  * state machine, the rubber-band maths and the spring-back. The camera rig applies the result.
  *
+ * A horizontal pan that ends inside the allowed range stays where it was left (so you can look
+ * stage-left, release, and tap an actor); past the range it rubber-bands and springs back to the
+ * nearest in-range spot. Vertical pan and zoom always spring back.
+ *
  * Units: pan is a screen-space image shift in NDC (1 = half the view; +x moves the picture right,
  * +y up); zoom is a log scale (0 = the resting wide framing, +ln 1.5 = 1.5x closer).
  */
@@ -13,12 +17,12 @@ export const LOOK_TAP_MAX_MS = 400;
 /** Finger travel before a press counts as a pan. */
 export const LOOK_DRAG_START_PX = 7;
 
-/** Caps on how far the picture can be pulled (NDC) and zoomed (log scale). */
-export const LOOK_CAP = { x: 3.4, y: 0.22, zoomIn: Math.log(1.5), zoomOut: Math.log(1.18) };
+/** Caps on how far the picture can be pulled (NDC; x is the rubber-band travel past the pan range) and zoomed (log scale). */
+export const LOOK_CAP = { x: 0.45, y: 0.22, zoomIn: Math.log(1.5), zoomOut: Math.log(1.18) };
 /** Initial slope of the rubber band: the picture follows this fraction of the finger at first. */
 export const LOOK_RESIST = 0.55;
-/** Pan moves the picture this many times the finger travel at first, so one swipe can reach the box edge. */
-export const LOOK_PAN_GAIN = 4;
+/** Pan moves the picture this many times the finger travel, so one swipe can reach the box edge. */
+export const LOOK_PAN_GAIN = 1.6;
 /** Log-zoom per wheel pixel (and per pixel of trackpad pinch, which arrives as ctrl+wheel). */
 export const WHEEL_ZOOM_PER_PX = 0.0035;
 /** Seconds after the last wheel event before the view springs back. */
@@ -105,6 +109,10 @@ export class LookGesture {
   private panned = false;
   /** Raw (unbanded) pan in px accumulated before the current anchor. */
   private baseX = 0;
+  /** Where a finished pan left the picture (NDC, inside the pan range): it stays there. */
+  private restX = 0;
+  private rangeLo = 0;
+  private rangeHi = 0;
   private baseY = 0;
   private anchorX = 0;
   private anchorY = 0;
@@ -122,6 +130,30 @@ export class LookGesture {
 
   has(id: number): boolean {
     return this.fingers.has(id);
+  }
+
+  /** The allowed resting pan (NDC), from the camera: the view may reach the box's outer walls. */
+  setPanRange(lo: number, hi: number): void {
+    this.rangeLo = Math.min(0, lo);
+    this.rangeHi = Math.max(0, hi);
+    this.restX = clamp(this.restX, this.rangeLo, this.rangeHi);
+  }
+
+  /** The pan left standing after a release. */
+  get panRest(): number {
+    return this.restX;
+  }
+
+  /** Pan (NDC) with the rubber band applied past the range. */
+  private bandX(raw: number): number {
+    if (raw > this.rangeHi) return this.rangeHi + rubberBand(raw - this.rangeHi, LOOK_CAP.x);
+    if (raw < this.rangeLo) return this.rangeLo - rubberBand(this.rangeLo - raw, LOOK_CAP.x);
+    return raw;
+  }
+
+  private rawPanX(): number {
+    const c = this.centre();
+    return this.restX + ((this.baseX + (c.x - this.anchorX)) / (this.view.w / 2)) * LOOK_PAN_GAIN;
   }
 
   setView(w: number, h: number): void {
@@ -171,6 +203,12 @@ export class LookGesture {
       this.baseZ = this.rawZoom();
       this.bankPan();
     }
+    // The last finger of a pan leaves the picture where it is, if that is in range.
+    if (this.fingers.size === 1 && this.phase === 'pan') {
+      this.restX = clamp(this.rawPanX(), this.rangeLo, this.rangeHi);
+      this.baseX = 0;
+      this.anchorX = f.x;
+    }
     this.fingers.delete(id);
     if (this.fingers.size === 0) {
       const kind = classifyPress({
@@ -194,6 +232,7 @@ export class LookGesture {
   }
 
   reset(): void {
+    this.restX = 0;
     this.fingers.clear();
     this.phase = 'idle';
     this.wheelZ = 0;
@@ -259,7 +298,7 @@ export class LookGesture {
     if (this.fingers.size === 0) {
       if (this.wheelHold > 0) {
         return {
-          x: 0,
+          x: this.restX,
           y: 0,
           z: rubberBandAsym(this.wheelZ, LOOK_CAP.zoomIn, LOOK_CAP.zoomOut),
           cx: this.cx,
@@ -267,14 +306,15 @@ export class LookGesture {
           held: true,
         };
       }
-      return { ...LOOK_REST, cx: this.cx, cy: this.cy };
+      return { ...LOOK_REST, x: this.restX, cx: this.cx, cy: this.cy };
     }
-    if (this.phase === 'pending') return { ...LOOK_REST, cx: this.cx, cy: this.cy, held: true };
+    if (this.phase === 'pending') {
+      return { ...LOOK_REST, x: this.bandX(this.restX), cx: this.cx, cy: this.cy, held: true };
+    }
     const c = this.centre();
-    const rawX = this.baseX + (c.x - this.anchorX);
     const rawY = this.baseY + (c.y - this.anchorY);
     return {
-      x: rubberBand((rawX / (this.view.w / 2)) * LOOK_PAN_GAIN, LOOK_CAP.x),
+      x: this.bandX(this.rawPanX()),
       y: rubberBand((-rawY / (this.view.h / 2)) * LOOK_PAN_GAIN * 0.5, LOOK_CAP.y),
       z: rubberBandAsym(this.rawZoom(), LOOK_CAP.zoomIn, LOOK_CAP.zoomOut),
       cx: this.cx,

@@ -65,7 +65,6 @@ import {
   planLoadTick,
   orderTasks,
   REVEAL_GAP_MS,
-  revealProgress,
   dropOffset,
   DROP_MS,
   runSlice,
@@ -1000,7 +999,8 @@ export class StageRenderer {
   }
 
   private reveal(g: GroupId, now: number) {
-    for (const f of this.fades[g]) this.applyFade(f, 0);
+    // Pieces are placed by hand: full colour from the first frame (no fade up from black).
+    for (const f of this.fades[g]) this.applyFade(f, 1);
     this.groups[g].visible = true;
     this.groups[g].position.y = DROP_Y[g];
     this.anims.push({ group: g, start: now });
@@ -1017,11 +1017,9 @@ export class StageRenderer {
     if (!this.anims.length) return false;
     const now = performance.now();
     this.anims = this.anims.filter((a) => {
-      const k = revealProgress(now, a.start);
-      for (const f of this.fades[a.group]) this.applyFade(f, k);
       const d = dropOffset(now, a.start);
       this.groups[a.group].position.y = DROP_Y[a.group] * d;
-      return k < 1 || now - a.start < DROP_MS;
+      return now - a.start < DROP_MS;
     });
     if (!this.anims.length) this.dirty = true;
     if (

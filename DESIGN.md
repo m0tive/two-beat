@@ -289,7 +289,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - Standard set dressing includes paper cut-out crates as well as trees, walls and bushes.
 - **Camera onto a whole stage:** the phone is a camera looking into the whole box, not a fixed frame drawn on the screen.
   - A scene opens on a wide shot: the whole box from the front lip to its back rim, with a little lawn beyond, and roughly the middle half of its width. The side walls, the wings and the garden beyond appear only when you pan, or drag a puppet towards an edge.
-  - In the wide shot you can look around: drag to pan and pinch to zoom, and both spring back when you let go.
+  - In the wide shot you can look around: drag to pan and pinch to zoom. A horizontal pan that ends over the stage stays where you left it (so you can look into the wings, then tap an actor there); past the box's outer walls it rubber-bands and springs back to the nearest in-range spot. Vertical pan and pinch zoom always spring back, and Wide returns to the default centred shot. The wide shot sits high (back rim at the top edge, lip about three quarters down) leaving the bottom quarter of lawn for the UI.
   - Tapping your puppet zooms in on it, filling about half the screen height.
   - Dragging the torso moves the camera first, and the puppet follows on an invisible spring.
   - In portrait even the wide shot can't fit the whole stage; a landscape view may come later.

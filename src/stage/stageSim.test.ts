@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aspectOf,
   createStageSim,
   pickAt,
   pointerCancel,
@@ -9,11 +10,14 @@ import {
   lookWheel,
   poseOf,
   selectPuppet,
+  setWide,
   START_X,
   stepSim,
   toScreen,
   type StageSim,
 } from './stageSim.ts';
+import { OUTER } from './boxGeometry.ts';
+import { viewHalfSize } from './cameraRig.ts';
 import { handlePoint, STAGE_HALF_X } from './puppetSim.ts';
 
 const settle = (sim: StageSim, secs = 3) => {
@@ -185,26 +189,58 @@ describe('look around (wide shot)', () => {
   };
   const rest = (sim: StageSim) => poseOf(sim);
 
-  it('a drag on empty stage pans the camera and it springs back on release', () => {
-    const sim = ready();
-    const home = rest(sim);
+  const drag = (sim: StageSim, dx: number, dy: number, steps = 10) => {
     pointerDown(sim, 1, EMPTY.x, EMPTY.y, 0);
-    for (let i = 1; i <= 10; i++) {
-      pointerMove(sim, 1, EMPTY.x + i * 12, EMPTY.y + i * 3);
+    for (let i = 1; i <= steps; i++) {
+      pointerMove(sim, 1, EMPTY.x + (dx * i) / steps, EMPTY.y + (dy * i) / steps);
       stepSim(sim, 1 / 60);
     }
     settle(sim, 0.5);
+  };
+
+  it('a horizontal pan that ends over the stage stays where it was released', () => {
+    const sim = ready();
+    const home = rest(sim);
+    drag(sim, 60, 0);
     const held = poseOf(sim);
     // Finger right: picture right, so the camera moves left.
-    expect(held.px).toBeLessThan(home.px - 0.2);
-    expect(Math.abs(held.px - home.px)).toBeLessThan(6);
+    expect(held.px).toBeLessThan(home.px - 0.5);
     expect(sim.camera.mode).toBe('wide');
     pointerUp(sim, 1, 900);
     settle(sim, 4);
-    const back = poseOf(sim);
-    expect(back.px).toBeCloseTo(home.px, 2);
-    expect(back.py).toBeCloseTo(home.py, 2);
-    expect(back.pz).toBeCloseTo(home.pz, 2);
+    const after = poseOf(sim);
+    expect(after.px).toBeCloseTo(held.px, 1);
+    expect(after.py).toBeCloseTo(home.py, 2);
+    // ...so an actor out in the wings can be tapped from there.
+    expect(sim.camera.mode).toBe('wide');
+    // Tapping Wide (or zooming out) returns to the centred default.
+    setWide(sim);
+    settle(sim, 4);
+    expect(poseOf(sim).px).toBeCloseTo(home.px, 2);
+  });
+
+  it('a pan beyond the box walls springs back to the nearest in-range spot, not to centre', () => {
+    const sim = ready();
+    const home = rest(sim);
+    const reach = OUTER.w / 2 - viewHalfSize(sim.camera.dist.x, aspectOf(sim)).w;
+    drag(sim, 400, 0, 20);
+    // Pulled past the range (rubber band), then released.
+    expect(poseOf(sim).px).toBeLessThan(-reach + 0.05);
+    pointerUp(sim, 1, 900);
+    settle(sim, 4);
+    // Back to the edge of the range (the view's left edge on the box's outer wall), not to centre.
+    expect(poseOf(sim).px).toBeCloseTo(-reach, 1);
+    expect(home.px).toBeGreaterThan(-reach + 1);
+  });
+
+  it('a vertical pan always springs back to the framed height', () => {
+    const sim = ready();
+    const home = rest(sim);
+    drag(sim, 20, -120);
+    expect(Math.abs(poseOf(sim).py - home.py)).toBeGreaterThan(0.2);
+    pointerUp(sim, 1, 900);
+    settle(sim, 4);
+    expect(poseOf(sim).py).toBeCloseTo(home.py, 2);
   });
 
   it('two fingers pinch in (camera closer), capped, and spring back', () => {
