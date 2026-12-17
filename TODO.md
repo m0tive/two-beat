@@ -4,7 +4,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## In progress
 
-- **Cardboard-box restyle** (DESIGN §15): agreed moving box (about 4.2 × 2.4 actors, 1.5 deep), long lens, four depth layers, cut-card opening, no curtains or lights. Final mock-ups (bigger actors, framing per the owner's markup) in progress; then plan and build the in-game restyle. It supersedes the theatre-specific polish items below (audience rows, roof, lamp cones).
+- **Cardboard-box restyle** (DESIGN §15): agreed moving box (about 4.2 × 2.4 actors, 1.5 deep), long lens, four depth layers, cut-card opening, no curtains or lights. Mock-ups approved (round 4). Building now: box, layers and framing first, then art. Box card, drawn floorboards, lawn and sky are GLSL shaders baked once into textures at load; puppets and scenery stay canvas-painted placeholders until real drawn art exists. It supersedes the theatre-specific polish items below (audience rows, roof, lamp cones).
 - **M1 polish** (`#/m1`), after the rework landed:
   - when zoomed, hide or shrink the near audience rows and the stage lip (they fill the bottom third);
   - less roof in the wide shot (`WIDE_FIT` / `WIDE_FOCUS_Y` in `cameraRig.ts`);
@@ -51,6 +51,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Later / ideas
 
+- **Performance phase:** compressed GPU textures (KTX2/Basis) in atlases for the drawn art; move any remaining canvas painting off the main thread (OffscreenCanvas in a worker); measure on real phones (Firefox and Chrome on Android, iPhone).
 - Entrances from the flies and through a trapdoor.
 - Pose flicks, perhaps.
 - Landscape view.
