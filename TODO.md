@@ -70,6 +70,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
+- Zoomed shot dropped (`ZOOM_FIT` 3.5 x 6.4, `ZOOM_Y_OFFSET` -0.2): head about 33% from the top, torso and raised arms in shot; placeholder spoken line "To be, or not to be" (Permanent Marker on a paper strip, HTML overlay in Stage.tsx, fades with zoom, debug toggle) above the Speak button until M2.
 - Load drop-in has no black frame: pieces appear at full colour (the fade-from-black is gone) and drop in as placed.
 - Wide shot framed lower (same 24 degree pitch, `WIDE_FOCUS_Y` 1.9): back rim at the top edge, lip about 78% down, bottom quarter lawn for the UI.
 - Look-around pan stays where released while the view is within the box's walls; past them (rubber band) it springs to the nearest in-range spot; vertical pan and pinch still spring back; Wide resets.

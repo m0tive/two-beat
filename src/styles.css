@@ -1375,7 +1375,7 @@ textarea.mono {
 
 .stage-line {
   position: absolute;
-  bottom: calc(138px + env(safe-area-inset-bottom));
+  bottom: calc(132px + env(safe-area-inset-bottom));
   left: 50%;
   z-index: 2;
   max-width: 90%;
@@ -1383,7 +1383,8 @@ textarea.mono {
   padding: 6px 16px;
   transform: translateX(-50%) rotate(-1.5deg);
   font-family: var(--font-marker);
-  font-size: 1.7rem;
+  font-size: 1.5rem;
+  white-space: nowrap;
   line-height: 1.15;
   text-align: center;
   color: var(--ink);
