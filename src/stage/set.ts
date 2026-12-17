@@ -15,21 +15,28 @@
 /** World units per actor height (the puppets are about this tall, hats and all). */
 export const U = 3.6;
 
-/** Box dimensions in world units. */
+/**
+ * Box dimensions in world units. An open-topped cuboid: the side walls and back wall are as tall as
+ * the front face (only the lid is missing), the hand-cut opening is inset in the front face on every
+ * side, and the floor runs out to the walls, so a strip behind each side bar is the wings.
+ */
 export const BOX = {
   /** The hand-cut opening. */
   openW: 4.2 * U,
   openH: 2.4 * U,
   depth: 1.5 * U,
-  /** Card left around the opening on each side, above it, and the front lip below the floor. */
-  sideMargin: 0.3 * U,
-  topMargin: 0.13 * U,
+  /** Front frame: the card left beside the opening, above it, and the lip below the floor. */
+  sideMargin: 0.6 * U,
+  topMargin: 0.3 * U,
   lip: 0.4 * U,
-  /** Card thickness: how deep the cut edge of the opening is. */
+  /** Card thickness: the cut edge of the opening, and the wall thickness seen on the rim. */
   thick: 0.1 * U,
-  /** The back wall is cut lower than the front, so the camera looks over it to the lawn. */
-  backH: 1.45 * U,
 } as const;
+
+/** Inner half-width of the box (floor and back wall reach the side walls). */
+export const INNER_HALF_W = BOX.openW / 2 + BOX.sideMargin - BOX.thick;
+/** Height of the front frame's top edge and of the rim of every wall. */
+export const RIM_Y = BOX.openH + BOX.topMargin;
 
 /** The lawn the box stands on, and where the garden and house stand far behind it. */
 export const LAWN = {
@@ -63,8 +70,8 @@ export const STAGE = {
   /** Where the floor starts and ends (front opening and back wall). */
   frontZ: 0,
   backZ: -BOX.depth,
-  /** Inner half-width of the box. */
-  halfW: BOX.openW / 2,
+  /** Inner half-width of the box: the floor reaches the side walls, past the opening (the wings). */
+  halfW: INNER_HALF_W,
   openHalfW: BOX.openW / 2,
   openTop: BOX.openH,
 } as const;
@@ -120,7 +127,10 @@ const piece = (
 
 /** Painted scenery, back to front. Sizes and x are in actor heights; yaw is toward centre. */
 export const SCENERY: readonly SetPiece[] = [
-  piece('backwall', 'backwall', 'backdrop', 0, 1.5, 4.2, 1.45, { tint: 0.94 }),
+  // The painted back wall, floor to rim and wall to wall.
+  piece('backwall', 'backwall', 'backdrop', 0, 1.5, (2 * INNER_HALF_W) / U, RIM_Y / U, {
+    tint: 0.94,
+  }),
   piece('cut-tree', 'cutTree', 'backdrop', 1.65, 1.4, 0.8, 1.0, { tilt: 0.02, tint: 0.92 }),
   piece('tree', 'tree', 'main', -1.3, 1.02, 0.95, 1.55, { yaw: deg(23), tilt: 0.01 }),
   piece('bush-mid', 'bush', 'main', -0.3, 1.1, 0.9, 0.55, {

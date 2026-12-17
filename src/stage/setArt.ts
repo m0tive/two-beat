@@ -114,11 +114,12 @@ function tree(): Canvas {
   return c;
 }
 
-/** The painted back wall: sky, clouds, hills and a card castle, in one piece (4.2 by 1.9 actors). */
+/** The painted back wall, rim to floor: a tall sky with clouds, then hills and a card castle low down (5.2 by 2.7 actors). */
 function backwall(): Canvas {
-  const W = 1024;
-  const H = 463;
+  const W = 1280;
+  const H = 664;
   const rng = makeRng(11);
+  const ox = (W - 1024) / 2;
   const [c, ctx] = makeCanvas(W, H);
   fillAll(ctx, W, H, '#9bb5c4', rng, 9, -0.12);
   scribble(ctx, [0, 0, W, H * 0.5], ['#869fb0', '#b3c9d4', '#9bb5c4'], rng, 10, 0.1, 0.45);
@@ -137,9 +138,12 @@ function backwall(): Canvas {
       });
     }
   };
-  cloud(150, 60, 1.1);
-  cloud(560, 40, 0.9);
-  cloud(880, 90, 1.15);
+  cloud(ox + 150, 60, 1.1);
+  cloud(ox + 560, 150, 0.9);
+  cloud(ox + 880, 40, 1.15);
+  cloud(ox - 90, 210, 0.8);
+  cloud(ox + 240, 300, 1.0);
+  cloud(ox + 700, 330, 0.85);
   const ridge = (base: number, amp: number, fill: string, ph: number) => {
     const pts: Pt[] = [[-6, H + 6]];
     for (let x = -6; x <= W + 6; x += 56)
@@ -150,11 +154,11 @@ function backwall(): Canvas {
     pts.push([W + 6, H + 6]);
     paint(ctx, pts, fill, rng, { lw: 4, gap: 7, angle: -0.35, amp: 2, step: 28 });
   };
-  ridge(H * 0.72, 22, '#8fa07a', 0.4);
-  ridge(H * 0.84, 14, '#6f8a4e', 2.2);
+  ridge(H - 130, 22, '#8fa07a', 0.4);
+  ridge(H - 74, 14, '#6f8a4e', 2.2);
   // The castle: wall with battlements, two towers with terracotta roofs, a gate and windows.
   ctx.save();
-  ctx.translate(520, H * 0.93);
+  ctx.translate(ox + 520, H - 32);
   ctx.scale(0.72, 0.72);
   const cx = 0;
   const base = 0;

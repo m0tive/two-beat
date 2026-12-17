@@ -3,7 +3,7 @@
  * with the hand-cut opening, the cut edge, and a few helpers. World units, front of the box at
  * z = 0, floor at y = 0 (see set.ts).
  */
-import { BOX } from './set.ts';
+import { BOX, RIM_Y } from './set.ts';
 import { makeRng } from './rng.ts';
 
 /** World units covered by one repeat of the card tile. */
@@ -18,7 +18,7 @@ export interface Outline {
 export const OUTER = {
   w: BOX.openW + 2 * BOX.sideMargin,
   yMin: -BOX.lip,
-  yMax: BOX.openH + BOX.topMargin,
+  yMax: RIM_Y,
 } as const;
 
 /**

@@ -321,16 +321,6 @@ export function lookWheel(sim: StageSim, deltaPx: number, px: number, py: number
   sim.look.wheel(deltaPx, px, py);
 }
 
-/** Which way each puppet looks: toward the nearest other actor. */
-function lookTarget(sim: StageSim, p: PuppetState): number | null {
-  let best: PuppetState | null = null;
-  for (const o of sim.puppets) {
-    if (o === p) continue;
-    if (!best || Math.abs(o.x.x - p.x.x) < Math.abs(best.x.x - p.x.x)) best = o;
-  }
-  return best ? best.x.x : null;
-}
-
 export function stepSim(sim: StageSim, dt: number): void {
   const d = Math.min(dt, 0.05);
   sim.time += d;
@@ -342,7 +332,7 @@ export function stepSim(sim: StageSim, dt: number): void {
   applyDrags(sim);
   sim.look.tick(d);
   for (const p of sim.puppets) {
-    stepPuppet(p, d, { lookAtX: lookTarget(sim, p), headLook: sim.headLook });
+    stepPuppet(p, d, { headLook: sim.headLook });
   }
   const leading = sim.drags
     .moving()

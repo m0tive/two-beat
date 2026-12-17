@@ -17,14 +17,14 @@ const TAN_HALF_Y = TAN_HALF / V_STRETCH;
 
 /**
  * What the camera has to fit: visible world size on the focus plane (width, height). The wide shot
- * shows the box's full height (a little above the top edge, a little lawn below the front lip) and
- * about 40% of the opening's width (1.7 actors) on a portrait phone.
+ * shows the whole open-topped box (front lip to back rim, a little lawn beyond the rim and below the
+ * lip) and about half of the opening's width on a portrait phone.
  */
-export const WIDE_FIT = { w: 6.1, h: 13.8 };
+export const WIDE_FIT = { w: 6.1, h: 17.8 };
 /** The zoomed shot: the actor fills about half the screen height. */
 export const ZOOM_FIT = { w: 3.2, h: 5.8 };
 /** Where the wide shot looks (the middle of the box, so the whole box height is framed). */
-export const WIDE_FOCUS_Y = 2.2;
+export const WIDE_FOCUS_Y = 4.6;
 export const WIDE_FOCUS_Z = -2.7;
 /** The zoomed shot looks this far below the torso (negative: above it, so the actor sits low). */
 export const ZOOM_Y_OFFSET = -0.5;

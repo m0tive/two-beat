@@ -6,6 +6,8 @@ import {
   hipHeight,
   layoutPuppet,
   releaseLimb,
+  resetPuppet,
+  setFacing,
   setTorsoTarget,
   settleTorso,
   stepPuppet,
@@ -16,7 +18,7 @@ import {
 } from './puppetSim.ts';
 import { ANKLE_H, LEG_LEN, SHIN, STAND_Y, THIGH, UPPER_ARM, FORE_ARM } from './skeleton.ts';
 
-const ctx: StepContext = { lookAtX: null, headLook: 'auto' };
+const ctx: StepContext = { headLook: 'auto' };
 const run = (p: PuppetState, secs: number, c: StepContext = ctx) => {
   for (let i = 0; i < secs * 60; i++) stepPuppet(p, 1 / 60, c);
 };
@@ -101,7 +103,7 @@ describe('limbs', () => {
 
   it('a held hand is pinned to the body: it follows the torso and still reaches', () => {
     const p = createPuppet(0, 'a', 0, 0);
-    run(p, 1);
+    run(p, 1, { headLook: 'right' });
     holdLimb(p, 'armR', 0.9, STAND_Y + 0.9);
     run(p, 1);
     let h = handPoint(p, 'armR');
@@ -138,16 +140,28 @@ describe('limbs', () => {
     expect(p.limbs.legL.hold).toBeNull();
   });
 
-  it('turning the head does not move a body-pinned hand (the body never flips)', () => {
+  it('flipping the facing mirrors a posed arm about the torso; planted feet stay put', () => {
     const p = createPuppet(0, 'a', 0, 0);
-    holdLimb(p, 'armL', -0.5, STAND_Y + 0.2);
-    run(p, 1);
-    const before = handPoint(p, 'armL');
-    run(p, 1, { lookAtX: null, headLook: 'right' });
-    run(p, 1, { lookAtX: null, headLook: 'left' });
-    const after = handPoint(p, 'armL');
-    expect(after.x).toBeCloseTo(before.x, 1);
-    expect(after.y).toBeCloseTo(before.y, 1);
+    holdLimb(p, 'armL', -0.7, STAND_Y - 0.1);
+    holdLimb(p, 'legR', 0.6, ANKLE_H);
+    holdLimb(p, 'legL', -0.5, ANKLE_H);
+    run(p, 2);
+    const facing = p.look;
+    const hand = handPoint(p, 'armL');
+    const feet = [handlePoint(p, 'legL'), handlePoint(p, 'legR')];
+    const holds = [{ ...p.limbs.legL.hold }, { ...p.limbs.legR.hold }];
+    run(p, 1, { headLook: facing > 0 ? 'left' : 'right' });
+    expect(p.look).toBe(-facing);
+    // The posed arm is now the other one, mirrored about the torso centre line.
+    expect(p.limbs.armL.hold).toBeNull();
+    const mirrored = handPoint(p, 'armR');
+    expect(mirrored.x - p.x.x).toBeCloseTo(-(hand.x - p.x.x), 1);
+    expect(mirrored.y).toBeCloseTo(hand.y, 1);
+    const after = [handlePoint(p, 'legL'), handlePoint(p, 'legR')];
+    expect(after[0]?.x).toBeCloseTo(feet[0]?.x ?? 0, 3);
+    expect(after[1]?.x).toBeCloseTo(feet[1]?.x ?? 0, 3);
+    expect(p.limbs.legL.hold).toEqual(holds[0]);
+    expect(p.limbs.legR.hold).toEqual(holds[1]);
   });
 
   it('releasing a hold lets the arm drop back to dangling', () => {
@@ -185,21 +199,53 @@ describe('limbs', () => {
   });
 });
 
-describe('head', () => {
-  it('looks toward the other actor and turns when they swap sides', () => {
+describe('facing', () => {
+  const drag = (p: PuppetState, to: number, secs = 1) => {
+    setTorsoTarget(p, to, STAND_Y);
+    run(p, secs);
+  };
+
+  it('follows a clear drag left or right, and keeps it after stopping', () => {
     const p = createPuppet(0, 'a', 0, 0);
-    run(p, 1, { lookAtX: 3, headLook: 'auto' });
+    drag(p, 3);
     expect(p.look).toBe(1);
     expect(p.face.x).toBeCloseTo(1, 1);
-    run(p, 1, { lookAtX: -3, headLook: 'auto' });
+    run(p, 3);
+    expect(p.look).toBe(1);
+    drag(p, -2);
     expect(p.look).toBe(-1);
     expect(p.face.x).toBeCloseTo(-1, 1);
+    run(p, 3);
+    expect(p.look).toBe(-1);
+  });
+
+  it('ignores tiny jitter', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    drag(p, 3);
+    for (let i = 0; i < 20; i++) drag(p, 3 + (i % 2 ? -0.1 : 0.1), 0.1);
+    expect(p.look).toBe(1);
+    drag(p, 2.8);
+    expect(p.look).toBe(1);
   });
 
   it('the debug override beats auto', () => {
     const p = createPuppet(0, 'a', 0, 0);
-    run(p, 1, { lookAtX: 3, headLook: 'left' });
+    drag(p, 3);
+    run(p, 1, { headLook: 'left' });
     expect(p.look).toBe(-1);
+  });
+
+  it('reset still clears holds', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'armL', -0.7, STAND_Y);
+    holdLimb(p, 'legL', -0.5, ANKLE_H);
+    run(p, 1);
+    setFacing(p, p.look > 0 ? -1 : 1);
+    resetPuppet(p);
+    for (const l of Object.values(p.limbs)) {
+      expect(l.hold).toBeNull();
+      expect(l.bodyHold).toBeNull();
+    }
   });
 });
 

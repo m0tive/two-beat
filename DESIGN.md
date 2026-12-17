@@ -265,7 +265,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
 - **Puppets:**
   - All catalogue figures share **one jointed skeleton** (head, torso, arms, maybe legs), each part a paper cut-out on a pivot.
   - **Jointed like a shadow puppet, but no rods:** separate cut-out parts (head, torso, upper and lower arms, hands, thighs, shins, feet), joined invisibly at pivots (no visible pins). Arms and legs dangle and swing from the torso.
-  - **Face in profile, body facing front:** the head can turn left or right, so a puppet can "look" at another actor.
+  - **Facing follows movement:** a puppet faces the way it was last moved (left or right) and keeps that facing when it stops; tiny jitters do not flip it. Flipping mirrors the whole upper body (head, torso, arms and posed arms) but not the legs and feet, so planted feet stay put.
   - **Handling:** drag the puppet itself, not a separate touch pad. Drag the torso to place it, then drag a hand or foot to a hold to pose it. Hand holds are pinned relative to the body, so the pose travels with the actor; foot holds are pinned to the floor, so feet stay planted until the body moves too far. Feet rest on the floor, so standing legs bend slightly at the knee.
   - **Depth:** each character stands on its own slightly different depth plane, so a nearer puppet hides part of one behind it when they overlap.
   - **Talking wobble (M2):** while the player holds speak, the puppet's head wobbles in time with their voice (driven by the mic loudness envelope, perhaps nudged by syllable onsets), so it seems to be talking. There's no lip movement. Over the network, a partner's puppet can be driven by the same envelope from their audio.
@@ -273,7 +273,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - A pose is a set of joint angles, so every pose works on every puppet.
   - Customisation means swapping cut-out pieces.
 - **The world: a puppet show in a cardboard box on the lawn, on a summer's day.** You and your friends are both actors and audience. The makers are imagined as late teens or young adults: DIY amateur dramatics or a school art project, fun but not childish (no children's-party palette).
-  - **The box:** a landscape moving box, the opening about 4.2 × 2.4 actor heights and about 1.5 deep. There are no curtains, lights or flaps: the proscenium is just the hand-cut edge of the card (wobbly knife line, off pencil guide, masking tape). A torn delivery label and a "FRAGILE" sticker fragment sit on the front; nothing branded or real.
+  - **The box:** a landscape moving box, an **open-topped cuboid** (no lid): the side walls and back wall are as tall as the front face and all have visible card thickness, so from above the rims of front, sides and back form one rectangle. The front face is a **frame**: the opening (about 4.2 × 2.4 actor heights, box about 1.5 deep) is hand-cut and inset from the outer walls on every side (side bars about 0.6, top bar about 0.3, bottom lip), and the floor runs out to the side walls, so the strips behind the side bars are the **wings** (actors can wait there, partly or fully hidden by the frame, then enter). Looking down over the top bar you see the inner side walls, the backdrop painted up to the back rim, and beyond the rim the out-of-focus lawn. There are no curtains, lights or flaps: the proscenium is just the hand-cut edge of the card (wobbly knife line, off pencil guide on the top bar, one strip of parcel tape). A torn delivery label and a "FRAGILE" sticker fragment sit on the front; nothing branded or real.
   - **Floorboards** are drawn on the card, so the card's brown is the wood.
   - **Outside the box** the real world is only hinted at, out of focus: grass along the bottom, lawn at the sides, a house just visible over the top.
   - **Palette:** kraft and fluting browns, cream paper, masking-tape beige, sage, lawn green, dusty sky blue, ochre, terracotta, faded indigo, pencil charcoal.
@@ -288,7 +288,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - The floor is uneven boards of different widths, converging towards the back, which carries the perspective.
   - Standard set dressing includes paper cut-out crates as well as trees, walls and bushes.
 - **Camera onto a whole stage:** the phone is a camera looking into the whole box, not a fixed frame drawn on the screen.
-  - A scene opens on a wide shot: the box's full height and roughly the middle 40% of its width. The side walls and the garden beyond appear only when you pan, or drag a puppet towards an edge.
+  - A scene opens on a wide shot: the whole box from the front lip to its back rim, with a little lawn beyond, and roughly the middle half of its width. The side walls, the wings and the garden beyond appear only when you pan, or drag a puppet towards an edge.
   - In the wide shot you can look around: drag to pan and pinch to zoom, and both spring back when you let go.
   - Tapping your puppet zooms in on it, filling about half the screen height.
   - Dragging the torso moves the camera first, and the puppet follows on an invisible spring.

@@ -46,7 +46,7 @@ import {
   type Cell,
   type Palette,
 } from './puppetArt.ts';
-import { BOX, LAWN, SCENERY, U, type SetPiece } from './set.ts';
+import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { PARTS, type PartSpec } from './skeleton.ts';
 import { makeRng } from './rng.ts';
@@ -147,33 +147,38 @@ function shadowCanvas(): HTMLCanvasElement {
 }
 
 /**
- * One side wall of the box at x, running from the front (z = 0, top at yTop) back to z = -depth
- * (top at yBack), with uvs in card-tile units. `facePlusX` is the way the visible face points.
+ * One flat card face from four corners, wound so it faces along `normal` (the visible side). The
+ * uvs are in card-tile units, taken from the two axes that span the face.
  */
-function sideGeo(
-  x: number,
-  yBottom: number,
-  yTop: number,
-  yBack: number,
-  depth: number,
-  facePlusX: boolean,
+function quadGeo(
+  corners: readonly (readonly [number, number, number])[],
+  normal: readonly [number, number, number],
+  uAxis: 0 | 1 | 2,
+  vAxis: 0 | 1 | 2,
 ): BufferGeometry {
-  const pts = [
-    [0, yBottom],
-    [-depth, yBottom],
-    [-depth, yBack],
-    [0, yTop],
-  ] as const;
   const pos = new Float32Array(12);
   const uv = new Float32Array(8);
-  pts.forEach(([z, y], i) => {
-    pos.set([x, y, z], i * 3);
-    uv.set([-z / CARD_TILE, y / CARD_TILE], i * 2);
+  corners.forEach((c, i) => {
+    pos.set(c, i * 3);
+    uv.set([Math.abs(c[uAxis]) / CARD_TILE, Math.abs(c[vAxis]) / CARD_TILE], i * 2);
   });
+  const [a, b, c] = corners as [
+    readonly [number, number, number],
+    readonly [number, number, number],
+    readonly [number, number, number],
+  ];
+  const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
+  const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
+  const cross = [
+    e1[1] * e2[2] - e1[2] * e2[1],
+    e1[2] * e2[0] - e1[0] * e2[2],
+    e1[0] * e2[1] - e1[1] * e2[0],
+  ] as const;
+  const facing = cross[0] * normal[0] + cross[1] * normal[1] + cross[2] * normal[2] > 0;
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setAttribute('uv', new BufferAttribute(uv, 2));
-  g.setIndex(facePlusX ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
+  g.setIndex(facing ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
   return g;
 }
 
@@ -376,9 +381,7 @@ export class StageRenderer {
 
   /** The cardboard box, the floor drawn on it, the lawn and the garden, all as flat placeholders. */
   private buildBox() {
-    const W = BOX.openW;
     const D = BOX.depth;
-    const H = OUTER.yMax;
     // Front face with the hand-cut opening (ShapeGeometry triangulates the hole).
     const outline = openingOutline();
     const shape = new Shape();
@@ -416,27 +419,105 @@ export class StageRenderer {
     edgeMat.map = edgeTex;
     this.textured(edgeMat);
     this.addMesh('box', eg, edgeMat, 'box cut edge');
-    // Outer top and sides, seen when the camera is high and when it pans past an edge.
-    // The top is open (no lid): the camera looks down into the box over the thin front frame.
+    // The rest of the open-topped cuboid: side walls and back wall as tall as the front face, each
+    // with a card-thick rim on top (no lid). The camera looks down into it over the front frame.
+    const OW = OUTER.w / 2;
+    const IW = INNER_HALF_W;
+    const T = BOX.thick;
+    const Y = OUTER.yMax;
     for (const sx of [-1, 1] as const) {
-      // Side walls slope down toward the back, where the box is cut lower.
       this.cardSurface(
-        sideGeo(sx * (OUTER.w / 2), OUTER.yMin, H, BOX.backH, D, sx > 0),
+        quadGeo(
+          [
+            [sx * OW, OUTER.yMin, 0],
+            [sx * OW, OUTER.yMin, -D - T],
+            [sx * OW, Y, -D - T],
+            [sx * OW, Y, 0],
+          ],
+          [sx, 0, 0],
+          2,
+          1,
+        ),
         0.8,
         `box side ${sx}`,
         () => {},
       );
       // Inner walls face the inside; darker, as the light does not get in.
       this.cardSurface(
-        sideGeo(sx * (W / 2), 0, H, BOX.backH, D, sx < 0),
+        quadGeo(
+          [
+            [sx * IW, 0, 0],
+            [sx * IW, 0, -D],
+            [sx * IW, Y, -D],
+            [sx * IW, Y, 0],
+          ],
+          [-sx, 0, 0],
+          2,
+          1,
+        ),
         0.58,
         `inner wall ${sx}`,
         () => {},
       );
+      // Rim of the side wall.
+      this.cardSurface(
+        quadGeo(
+          [
+            [sx * IW, Y, 0],
+            [sx * OW, Y, 0],
+            [sx * OW, Y, -D - T],
+            [sx * IW, Y, -D - T],
+          ],
+          [0, 1, 0],
+          0,
+          2,
+        ),
+        1.05,
+        `rim side ${sx}`,
+        () => {},
+      );
     }
+    // Rims of the back wall and of the front frame's top bar.
+    for (const [name, z0, z1] of [
+      ['back', -D, -D - T],
+      ['front', 0, -T],
+    ] as const)
+      this.cardSurface(
+        quadGeo(
+          [
+            [-IW, Y, z0],
+            [IW, Y, z0],
+            [IW, Y, z1],
+            [-IW, Y, z1],
+          ],
+          [0, 1, 0],
+          0,
+          2,
+        ),
+        1.05,
+        `rim ${name}`,
+        () => {},
+      );
+    // The card behind the painted back wall (the painted piece stands on it).
+    this.cardSurface(
+      quadGeo(
+        [
+          [-IW, 0, -D - 0.02],
+          [IW, 0, -D - 0.02],
+          [IW, Y, -D - 0.02],
+          [-IW, Y, -D - 0.02],
+        ],
+        [0, 0, 1],
+        0,
+        1,
+      ),
+      0.7,
+      'back wall card',
+      () => {},
+    );
     // Floor: the boards are drawn on the card by the floor bake.
     const floorMat = this.basic('box', '#b98a55', 1);
-    const floor = this.addMesh('box', new PlaneGeometry(W, D), floorMat, 'floor');
+    const floor = this.addMesh('box', new PlaneGeometry(2 * IW, D), floorMat, 'floor');
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, -D / 2);
     // The lawn and the far garden.
@@ -480,7 +561,7 @@ export class StageRenderer {
     decal('label', 6.3, lipY + 0.02, 2.9, 1.64, Math.PI + 0.025);
     decal('sticker', -6.3, lipY - 0.04, 3.4, 1.7, Math.PI - 0.02);
     decal('arrows', 0.6, lipY + 0.05, 6.4, 1.42, Math.PI + 0.01);
-    decal('cut', -5.8, BOX.openH + BOX.topMargin / 2, 1.9, 0.44, 0.015);
+    decal('cut', -1.0, BOX.openH + BOX.topMargin / 2, 1.9, 0.44, 0.015);
     // One strip of brown parcel tape over the top edge of the card, well away from the opening.
     decal('tape', 1.8, OUTER.yMax - BOX.topMargin / 2, 0.6, 0.5, Math.PI / 2 + 0.04);
     this.baker.add({
@@ -497,7 +578,7 @@ export class StageRenderer {
       mips: this.opts.mips,
       width: BAKE.floor.w,
       height: BAKE.floor.h,
-      uniforms: { uSize: [W, D] },
+      uniforms: { uSize: [2 * IW, D] },
       aniso: 8,
     });
     this.baker.add({
@@ -508,7 +589,7 @@ export class StageRenderer {
       mips: false,
       uniforms: {
         uLawn: [LAWN.halfW, LAWN.frontZ, LAWN.backZ, 0],
-        uBox: [-OUTER.w / 2, 0, OUTER.w / 2, -D],
+        uBox: [-OUTER.w / 2, 0, OUTER.w / 2, -D - BOX.thick],
       },
     });
     this.baker.add({
@@ -1127,11 +1208,17 @@ export class StageRenderer {
       const y0 = ext[2];
       const y1 = ext[3];
       let flip = false;
+      // Facing left mirrors the whole upper body's art (torso, arms, hands); legs and feet never flip.
+      const mirror =
+        p.look < 0 && spec.cell !== 'foot' && spec.cell !== 'thigh' && spec.cell !== 'shin';
       if (spec.cell === 'foot' || spec.cell === 'hand') {
-        if (spec.side < 0) {
+        if (spec.side < 0 !== (spec.cell === 'hand' && mirror)) {
           [x0, x1] = [-x1, -x0];
           flip = true;
         }
+      } else if (mirror && spec.id !== 'head') {
+        [x0, x1] = [-x1, -x0];
+        flip = true;
       } else if (spec.id === 'head') {
         const f = Math.abs(p.face.x) < 0.06 ? 0.06 : p.face.x;
         x0 *= f;

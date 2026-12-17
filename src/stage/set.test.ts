@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   BOX,
   drawOrder,
+  INNER_HALF_W,
   LANE_DEPTH,
   LAYER_DEPTH,
   nearestZ,
   PLANE_Z,
+  RIM_Y,
   SCENERY,
   U,
   zAt,
 } from './set.ts';
+import { STAGE_HALF_X } from './puppetSim.ts';
 
 const depthU = (z: number) => -z / U;
 
@@ -20,6 +23,18 @@ describe('box', () => {
     expect(BOX.depth / U).toBeCloseTo(1.5, 6);
     expect(BOX.openW).toBeGreaterThan(BOX.openH * 1.5);
     expect(BOX.thick).toBeGreaterThan(0);
+  });
+
+  it('is an open-topped cuboid: the opening is inset in the front frame, the floor reaches the walls', () => {
+    expect(BOX.sideMargin).toBeGreaterThan(BOX.thick * 3);
+    expect(BOX.topMargin).toBeGreaterThan(BOX.thick);
+    expect(RIM_Y).toBeCloseTo(BOX.openH + BOX.topMargin, 6);
+    // Wings: the floor goes well past the opening's edge, on both sides.
+    expect(INNER_HALF_W - BOX.openW / 2).toBeGreaterThan(0.4 * U);
+    expect(INNER_HALF_W).toBeLessThan(BOX.openW / 2 + BOX.sideMargin);
+    // Actors can walk into the wings, but not through the wall.
+    expect(STAGE_HALF_X).toBeGreaterThan(BOX.openW / 2);
+    expect(STAGE_HALF_X).toBeLessThan(INNER_HALF_W);
   });
 });
 
@@ -72,7 +87,9 @@ describe('scenery', () => {
     expect(back.some((s) => s.kind === 'backwall')).toBe(true);
     expect(back.some((s) => s.kind === 'cutTree')).toBe(true);
     const wall = back.find((s) => s.kind === 'backwall');
-    expect(wall?.w).toBeCloseTo(BOX.openW, 6);
+    // The painted wall runs wall to wall and floor to rim.
+    expect(wall?.w).toBeCloseTo(2 * INNER_HALF_W, 6);
+    expect(wall?.h).toBeCloseTo(RIM_Y, 6);
   });
 });
 

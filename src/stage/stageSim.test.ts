@@ -157,21 +157,21 @@ describe('gestures', () => {
     expect(sim.drags.active).toBe(0);
   });
 
-  it('puppets look at each other, and the head flips when they swap sides', () => {
+  it('an actor faces the way it was dragged, not toward a nearby actor', () => {
     const sim = createStageSim();
-    // Just two actors on stage: each looks at the other.
     sim.puppets.length = 2;
     sim.puppets.forEach((p, i) => (p.targetX = p.x.x = [-2.4, 2.4][i] ?? 0));
     settle(sim);
     const [a, b] = sim.puppets;
     if (!a || !b) throw new Error();
-    expect(a.look).toBe(1);
-    expect(b.look).toBe(-1);
+    const bLook = b.look;
     a.targetX = 4;
-    b.targetX = -4;
+    settle(sim, 4);
+    expect(a.look).toBe(1);
+    a.targetX = -4;
     settle(sim, 4);
     expect(a.look).toBe(-1);
-    expect(b.look).toBe(1);
+    expect(b.look).toBe(bLook);
   });
 });
 
@@ -197,7 +197,7 @@ describe('look around (wide shot)', () => {
     const held = poseOf(sim);
     // Finger right: picture right, so the camera moves left.
     expect(held.px).toBeLessThan(home.px - 0.2);
-    expect(Math.abs(held.px - home.px)).toBeLessThan(4);
+    expect(Math.abs(held.px - home.px)).toBeLessThan(6);
     expect(sim.camera.mode).toBe('wide');
     pointerUp(sim, 1, 900);
     settle(sim, 4);

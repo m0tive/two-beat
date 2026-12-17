@@ -117,20 +117,24 @@ describe('framing of the box', () => {
     return { cam, pose: cameraPose(cam, A) };
   };
 
-  it('the wide shot on a portrait phone shows the full box height and about 40% of its width', () => {
+  it('the wide shot on a portrait phone shows the whole box, a little lawn beyond the back rim, and about half of its width', () => {
     const { pose } = wide();
     const bottom = project(pose, 0, -BOX.lip, 0).ny;
-    const top = project(pose, 0, OUTER.yMax, 0).ny;
-    // A little lawn under the front lip, and the top edge a little inside the frame.
+    const frontTop = project(pose, 0, OUTER.yMax, 0).ny;
+    const top = project(pose, 0, OUTER.yMax, -BOX.depth - BOX.thick).ny;
+    // A little lawn under the front lip, the front frame's top edge well inside the picture, and
+    // the back rim near the top with a strip of lawn above it.
+    expect(frontTop).toBeGreaterThan(0.1);
+    expect(frontTop).toBeLessThan(0.6);
     expect(bottom).toBeGreaterThan(-1);
     expect(bottom).toBeLessThan(-0.8);
-    expect(top).toBeGreaterThan(0.7);
-    expect(top).toBeLessThan(0.9);
+    expect(top).toBeGreaterThan(0.72);
+    expect(top).toBeLessThan(0.92);
     const l = unproject(pose, -1, 0, 0);
     const r = unproject(pose, 1, 0, 0);
     const frac = ((r?.x ?? 0) - (l?.x ?? 0)) / BOX.openW;
-    expect(frac).toBeGreaterThan(0.36);
-    expect(frac).toBeLessThan(0.46);
+    expect(frac).toBeGreaterThan(0.45);
+    expect(frac).toBeLessThan(0.6);
   });
 
   it('is centred near the player, and the side walls are not visible at rest', () => {
