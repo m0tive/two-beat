@@ -51,22 +51,45 @@ Cloudflare's example Worker warns that without a check "anyone can use your TURN
 
 - **Origin check:** answer only requests whose `Origin` is `https://m0tive.github.io`, or `localhost` in dev, and set CORS to that origin.
 - **Rate limit:** use the Workers [rate-limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/), a few requests a minute per IP. Its limits are approximate and per location, and whether the free plan includes it is unconfirmed, so test it.
-- **Short TTL:** a few hours rather than the full 48. The page refetches credentials before each connection anyway.
-- **Spending alert** on the Cloudflare account.
+- **Short TTL:** 2 hours rather than the full 48. The page refetches credentials before each connection anyway.
+- **Spending cap:** see the next section.
 
 An origin check is not authentication; a script can fake the header. The goal is to make casual misuse a nuisance, not to make it impossible. If abuse ever happens, rotate the key by creating a new one and deleting the old.
+
+## Spending cap
+
+This is an evening-and-weekend project, so if anything goes wrong the relay should stop working, not run up a bill.
+
+**Cloudflare can't cap TURN spend itself.** Its [spending limits](https://developers.cloudflare.com/billing/manage/spend-management/) cover only Workers and Durable Objects ("Support for more products is coming soon"). For everything else, including TURN, the only control is a budget alert, which emails you while usage carries on. Even the supported limits are "not an exact maximum bill", because usage reporting and blocking take time.
+
+So the cap lives in our Worker:
+
+1. **Usage check before issuing credentials.** The Worker queries this calendar month's TURN `egressBytes` through the [GraphQL Analytics API](https://developers.cloudflare.com/realtime/turn/analytics/) (`callsTurnUsageAdaptiveGroups`). This needs a separate API token with only the "Account Analytics" read permission. If usage is at or above `CAP_GB` (default **100 GB**, a tenth of the free 1,000 GB), the Worker returns `{"iceServers": [<STUN only>], "relay": "capped"}` instead of minting credentials.
+   - **The game degrades rather than failing:** direct connections still work, relay-only networks don't, and the connection screen and the `#/link` report say "relay paused: monthly cap reached".
+   - **Caching:** the usage figure is cached for 5 minutes with the Workers Cache API, which is free, so there isn't a GraphQL query on every request.
+   - **If the usage query fails,** the Worker fails closed: no relay.
+2. **Short credential TTL (2 h).** Once the cap trips, credentials already issued expire within 2 hours. Cloudflare disconnects relays whose credentials have expired.
+3. **Rate limiting plus the origin check** (above), so nobody can stockpile credentials just before the cap trips.
+4. **Workers stays on the free plan.** It can't be billed: past 100,000 requests a day it just returns errors ([limits](https://developers.cloudflare.com/workers/platform/limits/)), and an error also means no relay.
+5. **Kill switches:**
+   - **Worker setting:** set the Worker variable `RELAY_ENABLED=false`, with `wrangler secret put` or in the dashboard. This takes effect immediately for new requests.
+   - **Delete the TURN key in the dashboard.** I expect this to stop everything, but the docs don't say whether deleting a key cancels credentials already issued. Single credentials can also be revoked with `POST …/credentials/$USERNAME/revoke`.
+6. **Budget alert at a low amount (for example $1)** as a backstop, to email you if anything gets past the cap.
+
+**Worst-case overshoot** is what's already in flight once the cap trips: credentials already issued, each valid for up to 2 hours, plus up to 5 minutes of cache delay and Cloudflare's own lag in reporting usage. Each allocation is limited to roughly 50–100 Mbps. With rate limiting, a burst of misuse should stay well inside the 900 GB left before charges start, so the expected bill is $0. The only charges would be for egress beyond 1,000 GB in a month.
 
 ## Plan
 
 1. **`worker/` folder:**
-   - the Worker, about 30 lines: `GET /ice` → generate-ice-servers → JSON, plus the origin check, CORS and the rate limit;
+   - the Worker, about 60 lines: `GET /ice` → usage check (cached) → generate-ice-servers (2 h TTL) → JSON, plus the origin check, CORS, the rate limit, `CAP_GB` and `RELAY_ENABLED`;
    - `wrangler.toml`;
    - a README with the setup steps.
 2. **Site:**
    - fetch `iceServers` from the Worker. Its URL comes from a build-time constant, overridable with `?ice-url=`;
    - drop PeerJS's dead TURN servers;
    - if the Worker can't be reached, fall back to STUN only (Cloudflare STUN plus Google);
-   - record in the report which source was used, without credentials.
+   - also fall back to STUN only if the Worker answers `relay: "capped"` or `"disabled"`;
+   - record in the report which source was used and the relay status, without credentials.
 3. **`#/link` probes:**
    - Cloudflare relay only on UDP 3478;
    - Cloudflare relay only over TURN/TLS on 443;
@@ -76,9 +99,10 @@ An origin check is not authentication; a script can fake the header. The goal is
 ### Owner steps (Cloudflare account)
 
 1. Cloudflare dashboard → Realtime → TURN Server → **Create TURN key**. Save the key ID and the secret; the secret is shown only once.
-2. In `worker/`, run `npx wrangler login`, then `npx wrangler secret put TURN_KEY_ID`, then `npx wrangler secret put TURN_KEY_API_TOKEN`, then `npx wrangler deploy`.
-3. Set a spending alert on the account.
-4. Share the Worker URL (`https://<name>.<account>.workers.dev`) so the site can be pointed at it.
+2. Create an API token with only **Account Analytics: Read** for the usage check, and note your account ID.
+3. In `worker/`, run `npx wrangler login`. Then run `npx wrangler secret put` for each of `TURN_KEY_ID`, `TURN_KEY_API_TOKEN`, `ANALYTICS_API_TOKEN` and `ACCOUNT_ID`. Then run `npx wrangler deploy`. Leave the account on the Workers free plan.
+4. Billing → Spend management: add a budget alert at a low amount, for example $1.
+5. Share the Worker URL (`https://<name>.<account>.workers.dev`) so the site can be pointed at it.
 
 ## Later
 
@@ -88,5 +112,7 @@ The same Worker could replace the public PeerJS broker for signalling, for examp
 
 - Whether the free allowance applies to standalone TURN: see Cost above.
 - Whether the rate-limiting binding is on the free plan.
+- Whether TURN needs a payment method on file at all, and whether deleting a TURN key cancels credentials already issued.
+- How quickly TURN usage shows up in GraphQL. This sets how much the cap can overshoot.
 - Whether the relay works from Firefox for Android: the docs don't say, and the probes will tell us.
 - Whether the home Wi-Fi in the failing test really isolates clients. Check with a phone-hotspot test and a Chrome-to-Chrome test.
