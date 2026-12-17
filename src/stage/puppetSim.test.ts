@@ -99,7 +99,7 @@ describe('limbs', () => {
     expect(Math.abs(p.limbs.armR.a1)).toBeLessThan(0.1);
   });
 
-  it('a held hand stays on its hold point while the torso moves a little', () => {
+  it('a held hand is pinned to the body: it follows the torso and still reaches', () => {
     const p = createPuppet(0, 'a', 0, 0);
     run(p, 1);
     holdLimb(p, 'armR', 0.9, STAND_Y + 0.9);
@@ -107,10 +107,47 @@ describe('limbs', () => {
     let h = handPoint(p, 'armR');
     expect(h.x).toBeCloseTo(0.9, 1);
     expect(h.y).toBeCloseTo(STAND_Y + 0.9, 1);
-    setTorsoTarget(p, 0.3, STAND_Y);
-    run(p, 2);
+    const off = { x: h.x - p.x.x, y: h.y - p.y.x };
+    setTorsoTarget(p, 2.5, STAND_Y + 0.5);
+    run(p, 3);
+    expect(p.limbs.armR.hold).not.toBeNull();
     h = handPoint(p, 'armR');
-    expect(h.x).toBeCloseTo(0.9, 1);
+    expect(h.x - p.x.x).toBeCloseTo(off.x, 1);
+    expect(h.y - p.y.x).toBeCloseTo(off.y, 1);
+    expect(p.limbs.armR.ik).toBe(true);
+  });
+
+  it('a foot hold stays in the world while the torso moves a little', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 1);
+    holdLimb(p, 'legR', 0.3, ANKLE_H);
+    run(p, 1);
+    setTorsoTarget(p, 0.6, STAND_Y);
+    run(p, 2);
+    expect(p.limbs.legR.hold).not.toBeNull();
+    expect(handlePoint(p, 'legR').x).toBeCloseTo(0.4, 1);
+  });
+
+  it('a foot lets go when the torso walks far from it', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'legL', -0.3, ANKLE_H);
+    run(p, 0.5);
+    expect(p.limbs.legL.hold).not.toBeNull();
+    setTorsoTarget(p, 6, STAND_Y);
+    run(p, 3);
+    expect(p.limbs.legL.hold).toBeNull();
+  });
+
+  it('turning the head does not move a body-pinned hand (the body never flips)', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'armL', -0.5, STAND_Y + 0.2);
+    run(p, 1);
+    const before = handPoint(p, 'armL');
+    run(p, 1, { lookAtX: null, headLook: 'right' });
+    run(p, 1, { lookAtX: null, headLook: 'left' });
+    const after = handPoint(p, 'armL');
+    expect(after.x).toBeCloseTo(before.x, 1);
+    expect(after.y).toBeCloseTo(before.y, 1);
   });
 
   it('releasing a hold lets the arm drop back to dangling', () => {
@@ -129,9 +166,10 @@ describe('limbs', () => {
     holdLimb(p, 'armL', -0.5, STAND_Y);
     run(p, 0.5);
     expect(p.limbs.armL.hold).not.toBeNull();
-    setTorsoTarget(p, 6, STAND_Y);
-    run(p, 3);
+    holdLimb(p, 'armL', -6, STAND_Y);
+    run(p, 0.5);
     expect(p.limbs.armL.hold).toBeNull();
+    expect(p.limbs.armL.bodyHold).toBeNull();
     expect(STRAIN_RELEASE).toBeGreaterThan(1);
     expect((UPPER_ARM + FORE_ARM) * STRAIN_RELEASE).toBeLessThan(2);
   });

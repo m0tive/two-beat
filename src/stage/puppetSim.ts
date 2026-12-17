@@ -65,7 +65,10 @@ export interface Limb {
   w2: number;
   a3: number;
   w3: number;
+  /** World-space hold. Legs: set directly (floor-pinned). Arms: derived each step from `bodyHold`. */
   hold: Hold | null;
+  /** Arms only: the hold in the torso's frame (offset from its centre, rotated with its lean). */
+  bodyHold: Hold | null;
   /** Legs: the planted ankle, sprung. */
   foot: Spring;
   footTarget: number;
@@ -111,6 +114,7 @@ function newLimb(id: LimbId): Limb {
     a3: 0,
     w3: 0,
     hold: null,
+    bodyHold: null,
     foot: { x: 0, v: 0 },
     footTarget: 0,
     ik: false,
@@ -181,17 +185,48 @@ export function setTorsoTarget(p: PuppetState, x: number, y: number): void {
   p.targetY = clampY(y);
 }
 
+/**
+ * Hold a limb at a world point. Feet are pinned to the floor (world space). Hands are pinned to the
+ * body: the point is stored as an offset in the torso's frame, so the pose travels with the actor.
+ * The torso has no facing flip (only the head turns), so the body-space hold needs no mirroring.
+ */
 export function holdLimb(p: PuppetState, id: LimbId, x: number, y: number): void {
   const l = p.limbs[id];
-  l.hold = { x, y: l.kind === 'leg' ? Math.max(ANKLE_H, y) : y };
+  if (l.kind === 'leg') {
+    l.hold = { x, y: Math.max(ANKLE_H, y) };
+    return;
+  }
+  const dx = x - p.x.x;
+  const dy = y - p.y.x;
+  const c = Math.cos(p.tilt.x);
+  const s = Math.sin(p.tilt.x);
+  l.bodyHold = { x: dx * c + dy * s, y: -dx * s + dy * c };
+  l.hold = { x, y };
+}
+
+/** Update every arm's world hold from its body-space hold (call after the torso has moved). */
+function syncBodyHolds(p: PuppetState): void {
+  const c = Math.cos(p.tilt.x);
+  const s = Math.sin(p.tilt.x);
+  for (const id of LIMB_IDS) {
+    const l = p.limbs[id];
+    const b = l.bodyHold;
+    if (l.kind !== 'arm' || !b) continue;
+    l.hold = { x: p.x.x + b.x * c - b.y * s, y: p.y.x + b.x * s + b.y * c };
+  }
+}
+
+function clearHold(l: Limb): void {
+  l.hold = null;
+  l.bodyHold = null;
 }
 
 export function releaseLimb(p: PuppetState, id: LimbId): void {
-  p.limbs[id].hold = null;
+  clearHold(p.limbs[id]);
 }
 
 export function releaseAll(p: PuppetState): void {
-  for (const id of LIMB_IDS) p.limbs[id].hold = null;
+  for (const id of LIMB_IDS) clearHold(p.limbs[id]);
 }
 
 /** Let the torso drop back to standing height if it was left only a little way up. */
@@ -266,7 +301,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const reach = l1 + l2;
 
   if (l.hold && Math.hypot(l.hold.x - pivot.x, l.hold.y - pivot.y) > reach * STRAIN_RELEASE) {
-    l.hold = null;
+    clearHold(l);
   }
 
   let target: Hold | null = l.hold;
@@ -382,6 +417,7 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   else if (!p.grounded && h < LEG_LEN + LAND_MARGIN) p.grounded = true;
 
   const j = jointsOf(p);
+  syncBodyHolds(p);
   for (const id of LIMB_IDS) stepLimb(p, p.limbs[id], j, dt);
 
   // Head: profile, a loose wobble on the neck, and a paper-turn flip.
