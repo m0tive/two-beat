@@ -25,7 +25,7 @@ import {
 import { Baker } from './bake.ts';
 import { CARD_TILE, cutEdge, guideLine, openingOutline, OUTER } from './boxGeometry.ts';
 import { FOV_DEG, V_STRETCH } from './cameraRig.ts';
-import { ell, makeCanvas, stroke } from './crayon.ts';
+import { ell, makeCanvas, setCpuCanvas, stroke } from './crayon.ts';
 import {
   arrowsCanvas,
   cutHereCanvas,
@@ -291,6 +291,7 @@ export class StageRenderer {
         }),
     );
     live().renderers++;
+    setCpuCanvas(opts.canvas === 'cpu');
     this.perf.options = describeGlOptions(opts);
     this.perf.gl = readGlInfo(this.renderer);
     this.renderer.setPixelRatio(dpr);

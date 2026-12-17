@@ -11,6 +11,16 @@ export const INK = '#241d22';
 
 let paintScale = 1;
 
+/** Ask for CPU-backed 2D canvases (see gl-canvas in glOptions.ts). */
+let cpuCanvas = true;
+export function setCpuCanvas(on: boolean): void {
+  cpuCanvas = on;
+}
+/** A 2D context, CPU-backed when asked, so a texture upload needs no read back from the GPU. */
+export function context2d(c: HTMLCanvasElement): Ctx | null {
+  return c.getContext('2d', cpuCanvas ? { willReadFrequently: true } : undefined);
+}
+
 /**
  * Paint at a fraction of the drawing's own size: canvases get w*s by h*s pixels and the context is
  * scaled, so drawing code keeps working in its own units. Cuts paint time and texture memory for
@@ -33,7 +43,7 @@ export function makeCanvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
   const sh = Math.max(2, Math.round(h * paintScale));
   c.width = sw;
   c.height = sh;
-  const ctx = c.getContext('2d');
+  const ctx = context2d(c);
   if (!ctx) throw new Error('2D canvas unavailable');
   ctx.scale(sw / w, sh / h);
   return [c, ctx];
@@ -173,7 +183,7 @@ function getGrainTile(): HTMLCanvasElement {
   if (grainTile) return grainTile;
   const c = document.createElement('canvas');
   c.width = c.height = TILE;
-  const ctx = c.getContext('2d');
+  const ctx = context2d(c);
   if (!ctx) throw new Error('2D canvas unavailable');
   let a = 0x9e3779b9;
   const rng = () => {

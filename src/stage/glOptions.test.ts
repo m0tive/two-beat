@@ -12,8 +12,11 @@ describe('glOptions', () => {
   });
 
   it('reads every switch', () => {
-    expect(parseGlOptions('?gl-mips=0&gl-tex=bitmap&gl-compile=sync&gl-pr=1')).toEqual({
+    expect(
+      parseGlOptions('?gl-mips=0&gl-tex=bitmap&gl-compile=sync&gl-pr=1&gl-canvas=gpu'),
+    ).toEqual({
       mips: false,
+      canvas: 'gpu',
       tex: 'bitmap',
       compile: 'sync',
       pr: 1,
@@ -22,7 +25,7 @@ describe('glOptions', () => {
   });
 
   it('ignores bad values', () => {
-    const o = parseGlOptions('gl-tex=nope&gl-compile=later&gl-pr=abc&gl-mips=2');
+    const o = parseGlOptions('gl-tex=nope&gl-compile=later&gl-pr=abc&gl-mips=2&gl-canvas=x');
     expect(o).toEqual(DEFAULT_GL_OPTIONS);
     expect(parseGlOptions('gl-pr=0').pr).toBeNull();
     expect(parseGlOptions('gl-pr=99').pr).toBeNull();
@@ -35,7 +38,7 @@ describe('glOptions', () => {
 
   it('describes the options for the debug panel', () => {
     expect(describeGlOptions(DEFAULT_GL_OPTIONS)).toBe(
-      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto',
+      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu',
     );
   });
 });

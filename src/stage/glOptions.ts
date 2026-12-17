@@ -8,9 +8,13 @@
  *                                    straight, via createImageBitmap, or via getImageData
  *   gl-compile=async|sync|lazy       shader compile: parallel, blocking per group, or on first draw
  *   gl-pr=<number>                   pixel ratio override (default: device, capped)
+ *   gl-canvas=cpu|gpu                where 2D canvases are painted (default cpu): `cpu` asks for
+ *                                    willReadFrequently, so the browser keeps them in main memory
+ *                                    and uploading them needs no slow read back from the GPU
  */
 export type TexMode = 'canvas' | 'bitmap' | 'data';
 export type CompileMode = 'async' | 'sync' | 'lazy';
+export type CanvasMode = 'cpu' | 'gpu';
 
 export interface GlOptions {
   mips: boolean;
@@ -18,6 +22,8 @@ export interface GlOptions {
   compile: CompileMode;
   /** Pixel ratio to force, or null to use the device's (capped). */
   pr: number | null;
+  /** Where 2D canvases are painted (see gl-canvas above). */
+  canvas: CanvasMode;
 }
 
 export const DEFAULT_GL_OPTIONS: GlOptions = {
@@ -25,6 +31,7 @@ export const DEFAULT_GL_OPTIONS: GlOptions = {
   tex: 'canvas',
   compile: 'async',
   pr: null,
+  canvas: 'cpu',
 };
 
 const pick = <T extends string>(v: string | null, allowed: readonly T[], dflt: T): T =>
@@ -38,6 +45,7 @@ export function parseGlOptions(query: string): GlOptions {
     mips: q.get('gl-mips') !== '0',
     tex: pick(q.get('gl-tex'), ['canvas', 'bitmap', 'data'], 'canvas'),
     compile: pick(q.get('gl-compile'), ['async', 'sync', 'lazy'], 'async'),
+    canvas: pick(q.get('gl-canvas'), ['cpu', 'gpu'], 'cpu'),
     pr: q.has('gl-pr') && Number.isFinite(pr) && pr >= 0.5 && pr <= 4 ? pr : null,
   };
 }
@@ -49,5 +57,5 @@ export function readGlOptions(loc: { search: string; hash: string } = window.loc
 }
 
 export function describeGlOptions(o: GlOptions): string {
-  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'}`;
+  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas}`;
 }
