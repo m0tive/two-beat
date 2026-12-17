@@ -319,4 +319,40 @@ describe('look around (wide shot)', () => {
     settle(sim, 4);
     expect(dist(poseOf(sim))).toBeCloseTo(dist(home), 2);
   });
+
+  it('drag the torso down and let go: the actor stays crouched; drag it up and let go: it falls back to the stage', () => {
+    const sim = createStageSim();
+    selectPuppet(sim, 0);
+    settle(sim);
+    const p = sim.puppets[0];
+    if (!p) throw new Error();
+    const stand = p.y.x;
+    let s = at(sim, 0);
+    pointerDown(sim, 1, s.x, s.y, 0);
+    for (let i = 1; i <= 10; i++) {
+      pointerMove(sim, 1, s.x, s.y + i * 8);
+      stepSim(sim, 1 / 60);
+    }
+    settle(sim, 1);
+    pointerUp(sim, 1, 3000);
+    settle(sim, 2);
+    const low = p.y.x;
+    expect(low).toBeLessThan(stand - 0.3);
+    expect(p.falling).toBe(false);
+
+    s = at(sim, 0);
+    pointerDown(sim, 2, s.x, s.y, 4000);
+    for (let i = 1; i <= 40; i++) {
+      pointerMove(sim, 2, s.x, s.y - i * 8);
+      stepSim(sim, 1 / 60);
+    }
+    settle(sim, 1);
+    expect(p.grounded).toBe(false);
+    pointerUp(sim, 2, 9000);
+    expect(p.falling).toBe(true);
+    settle(sim, 2);
+    expect(p.falling).toBe(false);
+    expect(p.y.x).toBeCloseTo(stand, 1);
+    expect(p.grounded).toBe(true);
+  });
 });

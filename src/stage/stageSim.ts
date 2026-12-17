@@ -15,8 +15,6 @@ import {
 import { LookGesture } from './lookAround.ts';
 import { DragTracker, type Drag, type GrabPart } from './dragInput.ts';
 import {
-  clampX,
-  clampY,
   createPuppet,
   handlePoint,
   holdLimb,
@@ -58,6 +56,7 @@ export interface StageSim {
   /** -1, 0 or 1: arrow keys held (x), and up or down (y, +1 lifts). */
   keyX: number;
   keyY: number;
+  prevKeyY: number;
   time: number;
   onSelect: ((index: number) => void) | null;
   onMode: ((zoomed: boolean) => void) | null;
@@ -87,6 +86,7 @@ export function createStageSim(view = { w: 390, h: 760 }): StageSim {
     headLook: 'auto',
     keyX: 0,
     keyY: 0,
+    prevKeyY: 0,
     time: 0,
     onSelect: null,
     onMode: null,
@@ -335,9 +335,15 @@ export function stepSim(sim: StageSim, dt: number): void {
   sim.time += d;
   const sel = sim.puppets[sim.selected];
   if (sel && (sim.keyX !== 0 || sim.keyY !== 0)) {
-    sel.targetX = clampX(sel.targetX + sim.keyX * KEY_SPEED * d);
-    sel.targetY = clampY(sel.targetY + sim.keyY * KEY_SPEED * 0.6 * d);
+    setTorsoTarget(
+      sel,
+      sel.targetX + sim.keyX * KEY_SPEED * d,
+      sel.targetY + sim.keyY * KEY_SPEED * 0.6 * d,
+    );
   }
+  // Letting go of the up/down keys is a release too: a lifted actor drops, a crouch holds.
+  if (sel && sim.keyY === 0 && sim.prevKeyY !== 0) settleTorso(sel);
+  sim.prevKeyY = sim.keyY;
   applyDrags(sim);
   sim.look.tick(d);
   for (const p of sim.puppets) {

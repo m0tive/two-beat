@@ -10,6 +10,7 @@ import {
   SHIN,
   SHOULDER,
   SIDES,
+  STAND_BEND,
   STAND_Y,
   THIGH,
   UPPER_ARM,
@@ -26,11 +27,28 @@ import {
 /** Where torsos may be put (world x): past the opening's edge (7.56) into the wings, where the front frame hides them. */
 export const STAGE_HALF_X = 8.8;
 export const clampX = (x: number): number => clamp(x, -STAGE_HALF_X, STAGE_HALF_X);
-export const MIN_TORSO_Y = STAND_Y - 1.0;
+export const MIN_TORSO_Y = STAND_Y - 0.9;
 export const MAX_TORSO_Y = STAND_Y + 2.8;
 export const clampY = (y: number): number => clamp(y, MIN_TORSO_Y, MAX_TORSO_Y);
 
 const GRAVITY = 16;
+/**
+ * Falling (a lifted actor let go): a light paper puppet, so gravity is modest and the air drags a
+ * little. It lands with the legs straight, then the knees absorb the impact (a brief dip, springing
+ * back to standing height with no bounce).
+ */
+export const FALL_GRAVITY = 22;
+export const FALL_DRAG = 0.5;
+export const LAND_ABSORB = 0.3;
+export const LAND_ABSORB_MAX = 2.4;
+/** Release above standing height by this much (or with the feet already off the floor) and the actor falls. */
+export const FALL_MIN_LIFT = 0.5;
+/** Released within this far below standing height, an actor straightens up; any lower stays crouched. */
+export const CROUCH_SNAP = 0.12;
+/** Torso height at which a falling actor's straight legs meet the floor. */
+const LAND_Y = STAND_Y + (1 - STAND_BEND) * LEG_LEN;
+/** Dangling limbs never feel less than this much gravity, so legs trail down through a fall. */
+const FALL_MIN_PENDULUM_G = 5;
 const SUBSTEP = 1 / 120;
 /** A held limb lets go when its hold is this many times further than the limb can reach. */
 export const STRAIN_RELEASE = 1.45;
@@ -143,6 +161,8 @@ export interface PuppetState {
   /** Seconds since the torso target last moved. */
   moveIdle: number;
   grounded: boolean;
+  /** Let go above the stage: dropping under gravity (`y` is integrated, not sprung) until it lands. */
+  falling: boolean;
   limbs: Record<LimbId, Limb>;
   time: number;
   seed: number;
@@ -200,6 +220,7 @@ export function createPuppet(id: number, name: string, x: number, planeZ: number
     moveAcc: 0,
     moveIdle: 0,
     grounded: true,
+    falling: false,
     limbs,
     time: 0,
     seed: id * 1.7,
@@ -245,6 +266,7 @@ export const hipHeight = (p: PuppetState): number => p.y.x + HIP.y - ANKLE_H;
 export function setTorsoTarget(p: PuppetState, x: number, y: number): void {
   p.targetX = clampX(x);
   p.targetY = clampY(y);
+  p.falling = false;
 }
 
 /**
@@ -292,9 +314,27 @@ export function releaseAll(p: PuppetState): void {
   for (const id of LIMB_IDS) clearHold(p.limbs[id]);
 }
 
-/** Let the torso drop back to standing height if it was left only a little way up. */
+/**
+ * The torso is let go. Left a little below or above standing height it straightens to standing; left
+ * well below it stays crouched; lifted clear of the floor it falls back to the stage.
+ */
 export function settleTorso(p: PuppetState): void {
-  if (p.targetY < STAND_Y + 0.5) p.targetY = STAND_Y;
+  if (!p.grounded || p.targetY > STAND_Y + FALL_MIN_LIFT) {
+    p.falling = true;
+    p.y.v = clamp(p.y.v, -6, 6);
+    p.targetY = p.y.x;
+  } else if (p.targetY > STAND_Y - CROUCH_SNAP) p.targetY = STAND_Y;
+}
+
+function fallStep(p: PuppetState, dt: number): void {
+  p.y.v = (p.y.v - FALL_GRAVITY * dt) * (1 - FALL_DRAG * dt);
+  p.y.x += p.y.v * dt;
+  if (p.y.x <= LAND_Y && p.y.v < 0) {
+    p.falling = false;
+    p.y.x = LAND_Y;
+    p.y.v = Math.max(p.y.v * LAND_ABSORB, -LAND_ABSORB_MAX);
+    p.targetY = STAND_Y;
+  } else p.targetY = p.y.x;
 }
 
 // ---- Joint limits (hanging-down convention, positive toward +x) -------------------------------
@@ -343,8 +383,9 @@ function pendulum(
   len: number,
   damp: number,
   dt: number,
+  minG = -Infinity,
 ): [number, number] {
-  const acc = (-(GRAVITY + ay) * Math.sin(a) - ax * Math.cos(a)) / len - damp * w;
+  const acc = (-Math.max(GRAVITY + ay, minG) * Math.sin(a) - ax * Math.cos(a)) / len - damp * w;
   const nw = w + acc * dt;
   return [a + nw * dt, nw];
 }
@@ -549,10 +590,11 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   // Dangling: pendulums hanging from the torso, driven by how the pivots accelerate.
   // Legs dangle with the knee toward the facing; arms keep their own side.
   const ls: Side = isArm ? l.side : p.look;
+  const minG = p.falling ? FALL_MIN_PENDULUM_G : -Infinity;
   const lim1 = limit1(l.kind, ls);
   const rel = limitRel(ls);
   const c1 = accelOf(l.kin[0], pivot.x, pivot.y, dt);
-  [l.a1, l.w1] = pendulum(l.a1, l.w1, c1.ax, c1.ay, l1 * 0.55, 2.2, dt);
+  [l.a1, l.w1] = pendulum(l.a1, l.w1, c1.ax, c1.ay, l1 * 0.55, 2.2, dt, minG);
   if (l.a1 < lim1.lo || l.a1 > lim1.hi) {
     l.a1 = clamp(l.a1, lim1.lo, lim1.hi);
     l.w1 = 0;
@@ -561,7 +603,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const c2 = accelOf(l.kin[1], e1.x, e1.y, dt);
   // Relaxed arms keep a slight forward bend: the forearm swings about a rest angle, not straight down.
   const rest = isArm ? p.look * REST_ELBOW_BEND : -p.look * REST_KNEE_BEND;
-  [l.a2, l.w2] = pendulum(l.a2 - rest, l.w2, c2.ax, c2.ay, l2 * 0.55, 2.4, dt);
+  [l.a2, l.w2] = pendulum(l.a2 - rest, l.w2, c2.ax, c2.ay, l2 * 0.55, 2.4, dt, minG);
   l.a2 += rest;
   const rel2 = l.a2 - l.a1;
   if (rel2 < rel.lo || rel2 > rel.hi) {
@@ -571,7 +613,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const e2 = segEnd(e1.x, e1.y, l2, l.a2);
   const c3 = accelOf(l.kin[2], e2.x, e2.y, dt);
   if (isArm) {
-    [l.a3, l.w3] = pendulum(l.a3, l.w3, c3.ax, c3.ay, HAND_LEN * 0.5, 3.2, dt);
+    [l.a3, l.w3] = pendulum(l.a3, l.w3, c3.ax, c3.ay, HAND_LEN * 0.5, 3.2, dt, minG);
     const r3 = l.a3 - l.a2;
     if (Math.abs(r3) > 0.9) {
       l.a3 = l.a2 + clamp(r3, -0.9, 0.9);
@@ -655,7 +697,8 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   p.time += dt;
   const px = p.x.v;
   stepSpring(p.x, p.targetX, dt, 24, dampingFor(24, 0.5));
-  stepSpring(p.y, p.targetY, dt, 50, dampingFor(50, 0.6));
+  if (p.falling) fallStep(p, dt);
+  else stepSpring(p.y, p.targetY, dt, 50, dampingFor(50, 0.6));
   if (Math.abs(p.x.x) > STAGE_HALF_X + 0.4) {
     p.x.x = clamp(p.x.x, -STAGE_HALF_X - 0.4, STAGE_HALF_X + 0.4);
     p.x.v = 0;
@@ -740,5 +783,6 @@ export const PART_IDS: readonly PartId[] = PARTS.map((q) => q.id);
 /** Back to the neutral pose: every hold released, standing where it is. */
 export function resetPuppet(p: PuppetState): void {
   releaseAll(p);
+  p.falling = false;
   p.targetY = STAND_Y;
 }

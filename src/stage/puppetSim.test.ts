@@ -618,3 +618,163 @@ describe('legs: forward knees and layering', () => {
     expect(p.limbs.legR.front).toBe(false);
   });
 });
+
+describe('crouch and lift', () => {
+  const lowered = (p: PuppetState, dy: number) => {
+    setTorsoTarget(p, 0, STAND_Y - dy);
+    run(p, 1);
+    settleTorso(p);
+  };
+
+  it('a crouch stays put after release, hips low, feet planted, knees forward', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 1);
+    lowered(p, 0.7);
+    run(p, 0.5);
+    const y0 = p.y.x;
+    expect(y0).toBeLessThan(STAND_Y - 0.6);
+    for (let i = 0; i < 120; i++) {
+      stepPuppet(p, 1 / 60, ctx);
+      expect(Math.abs(p.y.x - y0)).toBeLessThan(0.02);
+      const pl = layoutPuppet(p);
+      expect(pl.footL.y).toBeLessThan(ANKLE_H + 0.05);
+      expect(pl.footR.y).toBeLessThan(ANKLE_H + 0.05);
+      expect((pl.shinR.x - pl.footR.x) * p.look).toBeGreaterThan(0);
+      expect((pl.shinL.x - pl.footL.x) * p.look).toBeGreaterThan(0);
+      expect(Math.abs(pl.footL.x - p.x.x)).toBeLessThan(0.8);
+    }
+    expect(p.falling).toBe(false);
+  });
+
+  it('the deepest crouch is clear of the floor and leaves the legs solvable', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 0, -50);
+    run(p, 1);
+    settleTorso(p);
+    run(p, 1);
+    expect(p.y.x - 0.575).toBeGreaterThan(0.3);
+    expect(hipHeight(p)).toBeGreaterThan(0.2);
+    const pl = layoutPuppet(p);
+    expect(Number.isFinite(pl.shinL.x + pl.shinL.y + pl.footR.x)).toBe(true);
+  });
+
+  it('a crouched actor can still step, and stays crouched afterwards', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    lowered(p, 0.6);
+    const y0 = p.y.x;
+    for (let i = 0; i < 90; i++) {
+      setTorsoTarget(p, (i / 60) * 1.5, STAND_Y - 0.6);
+      stepPuppet(p, 1 / 60, ctx);
+    }
+    settleTorso(p);
+    run(p, 1.5);
+    expect(Math.abs(p.y.x - y0)).toBeLessThan(0.05);
+    expect(p.x.x).toBeGreaterThan(1);
+    expect(Math.abs(layoutPuppet(p).footL.x - p.x.x)).toBeLessThan(0.7);
+  });
+
+  it('a small drop below standing straightens up on release; dragging up stands them again', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 0, STAND_Y - 0.05);
+    settleTorso(p);
+    expect(p.targetY).toBe(STAND_Y);
+    lowered(p, 0.7);
+    setTorsoTarget(p, 0, STAND_Y - 0.02);
+    settleTorso(p);
+    run(p, 1.5);
+    expect(p.y.x).toBeCloseTo(STAND_Y, 1);
+  });
+
+  it('lifting raises the feet off the floor and the legs dangle', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 0, STAND_Y + 1.6);
+    run(p, 1.5);
+    const pl = layoutPuppet(p);
+    expect(p.grounded).toBe(false);
+    expect(pl.footL.y).toBeGreaterThan(ANKLE_H + 0.8);
+    expect(p.falling).toBe(false);
+    // Held in the air for as long as the finger stays.
+    run(p, 2);
+    expect(p.y.x).toBeGreaterThan(STAND_Y + 1.5);
+  });
+
+  const drop = (h: number) => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 0, STAND_Y + h);
+    run(p, 1.5);
+    settleTorso(p);
+    return p;
+  };
+
+  it('released in the air it falls, lands at standing height with a knee dip, never through the floor', () => {
+    const p = drop(2);
+    expect(p.falling).toBe(true);
+    let minY = Infinity;
+    let landedAt = -1;
+    let left = false;
+    let t = 0;
+    let prevFalling = true;
+    for (let i = 0; i < 180; i++) {
+      stepPuppet(p, 1 / 60, ctx);
+      t += 1 / 60;
+      minY = Math.min(minY, p.y.x);
+      if (prevFalling && !p.falling) landedAt = t;
+      prevFalling = p.falling;
+      // After landing it never leaves the floor again.
+      if (landedAt > 0 && p.y.x > STAND_Y + 0.25) left = true;
+      expect(layoutPuppet(p).footL.y).toBeGreaterThan(ANKLE_H - 0.03);
+    }
+    // Free fall from 2 units at g=22 is about 0.43 s.
+    expect(landedAt).toBeGreaterThan(0.3);
+    expect(landedAt).toBeLessThan(0.8);
+    expect(left).toBe(false);
+    expect(minY).toBeGreaterThan(STAND_Y - 0.6);
+    expect(minY).toBeLessThan(STAND_Y - 0.05);
+    expect(p.y.x).toBeCloseTo(STAND_Y, 1);
+    expect(p.grounded).toBe(true);
+    expect(Math.abs(layoutPuppet(p).footL.y - ANKLE_H)).toBeLessThan(0.05);
+  });
+
+  it('accelerates while falling and has no second lift-off after landing', () => {
+    const p = drop(2.5);
+    const ys: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      stepPuppet(p, 1 / 60, ctx);
+      ys.push(p.y.x);
+    }
+    const d = ys.map((y, i) => (i ? (ys[i - 1] ?? 0) - y : 0));
+    expect(d[8] ?? 0).toBeGreaterThan(d[2] ?? 0);
+    const land = ys.findIndex((y) => y < STAND_Y + 0.1);
+    for (const y of ys.slice(land + 20)) expect(y).toBeLessThan(STAND_Y + 0.08);
+  });
+
+  it('a drag can catch the actor mid-fall', () => {
+    const p = drop(2.4);
+    run(p, 0.2);
+    expect(p.falling).toBe(true);
+    const yMid = p.y.x;
+    expect(yMid).toBeGreaterThan(STAND_Y + 0.3);
+    setTorsoTarget(p, 0, STAND_Y + 2);
+    expect(p.falling).toBe(false);
+    run(p, 1.5);
+    expect(p.y.x).toBeGreaterThan(STAND_Y + 1.8);
+    expect(p.grounded).toBe(false);
+  });
+
+  it('released exactly at standing height does nothing special', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 1);
+    setTorsoTarget(p, 0, STAND_Y);
+    settleTorso(p);
+    expect(p.falling).toBe(false);
+    expect(p.targetY).toBe(STAND_Y);
+  });
+
+  it('a foot hold still lets go when the actor is lifted', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'legL', -0.3, ANKLE_H);
+    setTorsoTarget(p, 0, STAND_Y + 2);
+    run(p, 1.5);
+    expect(p.limbs.legL.hold).toBeNull();
+  });
+});
