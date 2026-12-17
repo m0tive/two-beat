@@ -332,6 +332,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
 | **Later** | Editor phases 3–5, musical mode, stress scoring beyond M0, customisation, spectators, gallery | |
 
 ## 18. Risks and open questions
+- **Cue-driven camera:** cut to the wide shot to watch others' lines and zoom in on your actor as your cue approaches. Auto zoom, or player zooms in themselves and risks missing the cue (losing a point)?
 - **Syllable detection quality** on real speech, at real speed, on phone mics. M0 tests this.
 - **iOS Safari:** whether it honours the mic settings, the earpiece routing problem, recovering after switching apps.
 - **Testing platforms:** the developer is on Android, so Android comes first. Chrome on Android tends to honour the audio constraints, but round-trip audio latency varies widely across models (tens of ms to 200+). iOS testing relies on a volunteer running the self-guided diagnostics page (Step 0a) and sharing its copyable report. All iOS browsers use WebKit outside the EU, so Safari covers almost all iPhone users. A cloud device farm can check layout but not mic behaviour.

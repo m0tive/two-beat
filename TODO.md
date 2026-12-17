@@ -51,6 +51,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Later / ideas
 
+- **Cue-driven camera (M2 or later):** when it's not your line, cut out to the wide shot so you watch the others perform; as your cue approaches, zoom in on your actor for your line or stage direction. Open question: zoom automatically, or make zooming in yourself part of the challenge (a missed cue costs a point). See DESIGN §18.
 - **Performance phase:** compressed GPU textures (KTX2/Basis) in atlases for the drawn art; move any remaining canvas painting off the main thread (OffscreenCanvas in a worker); measure on real phones (Firefox and Chrome on Android, iPhone).
 - Entrances from the flies and through a trapdoor.
 - Pose flicks, perhaps.
