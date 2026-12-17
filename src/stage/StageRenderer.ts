@@ -25,7 +25,7 @@ import {
 import { Baker } from './bake.ts';
 import { CARD_TILE, cutEdge, guideLine, openingOutline, OUTER } from './boxGeometry.ts';
 import { FOV_DEG, V_STRETCH } from './cameraRig.ts';
-import { ell, makeCanvas, setCpuCanvas, stroke } from './crayon.ts';
+import { makeCanvas, setCpuCanvas } from './crayon.ts';
 import {
   arrowsCanvas,
   cutHereCanvas,
@@ -49,7 +49,6 @@ import {
 import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { PARTS, type PartSpec } from './skeleton.ts';
-import { makeRng } from './rng.ts';
 import { poseOf, type StageSim } from './stageSim.ts';
 import { bitmapTexture, dataTexture, readPixels, toTexture, type PixelSource } from './textures.ts';
 import { DEFAULT_GL_OPTIONS, describeGlOptions, type GlOptions } from './glOptions.ts';
@@ -226,8 +225,6 @@ export class StageRenderer {
   private camera: PerspectiveCamera;
   private disposables: { dispose(): void }[] = [];
   private rigs: PuppetRig[] = [];
-  private ring: Mesh;
-  private ringMat: MeshBasicMaterial;
   private msaa: boolean;
   /** Pixel ratio actually used (capped; lower on Firefox). */
   readonly pixelRatio: number;
@@ -322,9 +319,6 @@ export class StageRenderer {
     sim.puppets.forEach((p, i) =>
       this.rigs.push(this.buildPuppet(p, PALETTES[i % PALETTES.length] ?? PRINCE)),
     );
-    const ring = this.buildRing();
-    this.ring = ring.mesh;
-    this.ringMat = ring.mat;
   }
 
   private track<T extends { dispose(): void }>(d: T): T {
@@ -1083,22 +1077,6 @@ export class StageRenderer {
     return { mesh, pos, uv, rects: atlasRects(), shadow, name: p.name, pal, mat };
   }
 
-  private buildRing() {
-    const [c, ctx] = makeCanvas(128, 256);
-    const rng = makeRng(5);
-    ctx.setLineDash([14, 10]);
-    const pts = ell(64, 128, 54, 118, 28);
-    stroke(ctx, [...pts, pts[0] ?? [0, 0]], '#ff2fa0', 7, rng, 0.95, 1.5);
-    const tex = this.track(toTexture(c, { mip: false }));
-    const mat = this.track(
-      new MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }),
-    );
-    const mesh = new Mesh(this.track(new PlaneGeometry(2.6, 5.2)), mat);
-    mesh.renderOrder = 10;
-    this.groups.actors.add(mesh);
-    return { mesh, mat };
-  }
-
   resize(width: number, height: number) {
     if (this.disposed) return;
     const w = Math.max(1, width);
@@ -1127,16 +1105,6 @@ export class StageRenderer {
       const rig = this.rigs[i];
       if (rig) this.poseRig(rig, p);
     });
-    // A pink ring on your puppet in the wide shot says "tap me".
-    const sel = sim.puppets[sim.selected];
-    const wide = sim.camera.mode === 'wide';
-    this.ring.visible = wide && !!sel && this.ready;
-    if (sel) {
-      this.ring.position.set(sel.x.x, sel.y.x + 0.2, sel.planeZ + 0.3);
-      const pulse = 1 + Math.sin(sim.time * 4) * 0.04;
-      this.ring.scale.set(pulse, pulse, 1);
-      this.ringMat.opacity = 0.85;
-    }
     const moving = this.stepReveals();
     // Reveals that land in one frame share its timing entry (so none is lost).
     const tag = this.revealTags.length ? `render reveal ${this.revealTags.join('+')}` : null;

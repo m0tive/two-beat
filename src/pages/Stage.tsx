@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { Link } from 'react-router';
 import { live } from '../stage/liveCounters.ts';
 import type { HeadLook } from '../stage/puppetSim.ts';
@@ -6,6 +12,17 @@ import { StageRenderer } from '../stage/StageRenderer.ts';
 import { BUILD, builtText } from '../build.ts';
 import { buildDiagnostics } from '../stage/diagnostics.ts';
 import { loadFonts } from '../stage/fonts.ts';
+import { jointsOf } from '../stage/puppetSim.ts';
+import { HEAD_H } from '../stage/skeleton.ts';
+import {
+  layoutPin,
+  nextPinStyle,
+  PIN_COLOURS,
+  PIN_STYLE_NAMES,
+  pinStyleFrom,
+  type PinBox,
+  type PinStyle,
+} from '../stage/pins.ts';
 import { readGlOptions } from '../stage/glOptions.ts';
 import { GROUP_BLURB, GROUP_LABEL, GROUPS, type GroupId } from '../stage/loadPlan.ts';
 import { bakeSummary, glSummary, groupSummary, summary } from '../stage/startupPerf.ts';
@@ -22,6 +39,7 @@ import {
   selectPuppet,
   setWide,
   stepSim,
+  toScreen,
   type StageSim,
 } from '../stage/stageSim.ts';
 import { useNoTouchGestures } from '../ui/useNoTouchGestures.ts';
@@ -78,6 +96,32 @@ function copyText(text: string) {
 
 const LOOKS: HeadLook[] = ['auto', 'left', 'right'];
 
+/** Room a pin's body needs on screen (px): its tip is the anchor, the body rises above it. */
+const PIN_BOX: PinBox = { halfW: 36, up: 52, down: 4, topPad: 40, bottomPad: 6 };
+
+/**
+ * Place each pin over its actor's head. Called every frame from the render loop: it writes DOM
+ * transforms directly (no React state), and only touches attributes when their value changes.
+ */
+function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
+  const zoomed = sim.camera.mode === 'zoom';
+  els.forEach((el, i) => {
+    const p = sim.puppets[i];
+    if (!el || !p) return;
+    const neck = jointsOf(p).neck;
+    const s = toScreen(sim, neck.x, neck.y + HEAD_H + 0.05, p.planeZ + 0.3);
+    const at = layoutPin(s.x, s.y, sim.view, PIN_BOX);
+    el.style.transform = `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0)`;
+    const set = (k: string, v: string) => {
+      if (el.dataset[k] !== v) el.dataset[k] = v;
+    };
+    set('edge', String(at.edge));
+    set('you', i === sim.selected ? '1' : '0');
+    set('zoom', zoomed ? '1' : '0');
+    set('on', '1');
+  });
+}
+
 /**
  * M1 prototype: a back-garden cardboard stage seen by a phone-sized camera. Tap your puppet to
  * zoom in, drag it to place it, drag a hand or foot to pin it, tap a pinned limb to let go.
@@ -89,6 +133,8 @@ export default function Stage() {
   const teardownRef = useRef<(() => void) | null>(null);
   const fpsRef = useRef<HTMLSpanElement>(null);
   const simRef = useRef<StageSim | null>(null);
+  const pinRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [pinStyle, setPinStyle] = useState<PinStyle>(() => pinStyleFrom(window.location.href));
 
   const [selected, setSelected] = useState(0);
   const [zoomed, setZoomed] = useState(false);
@@ -223,6 +269,7 @@ export default function Stage() {
         stepSim(sim, dt);
         rd.render();
         if (!rd.ready) return;
+        placePins(sim, pinRefs.current);
         frames++;
         acc += dt;
         if (acc >= 0.5) {
@@ -415,6 +462,30 @@ export default function Stage() {
         ) : (
           !picked && <p className="stage-hint">tap your puppet</p>
         )}
+        {/* Player pins: game UI over each head, placed every frame by the render loop. They only
+            appear once the actors have landed, and never take a tap. */}
+        {ready && (
+          <div className={`pins pins-${pinStyle}`} aria-hidden="true">
+            {PUPPET_NAMES.map((n, i) => (
+              <div
+                key={n}
+                className="pin"
+                data-slot={i}
+                ref={(el) => {
+                  pinRefs.current[i] = el;
+                }}
+                style={{ '--pin': PIN_COLOURS[i] } as CSSProperties}
+              >
+                <div className="pin-card">
+                  <span className="pin-arrow pin-arrow-l">◀</span>
+                  <span className="pin-badge">{selected === i ? 'YOU' : `P${i + 1}`}</span>
+                  <span className="pin-label">{selected === i ? 'YOU' : n}</span>
+                  <span className="pin-arrow pin-arrow-r">▶</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {/* placeholder until M2: the spoken-line prompt, to judge its placement in the zoomed shot */}
         {ready && showLine && (
           <p className={`stage-line${zoomed ? ' shown' : ''}`} aria-hidden={!zoomed}>
@@ -489,6 +560,12 @@ export default function Stage() {
                   {l}
                 </button>
               ))}
+            </div>
+            <div className="stage-debug-row">
+              <span>Pins:</span>
+              <button type="button" onClick={() => setPinStyle((p) => nextPinStyle(p))}>
+                {pinStyle} · {PIN_STYLE_NAMES[pinStyle]} (tap to cycle)
+              </button>
             </div>
             <div className="stage-debug-row">
               <button type="button" onClick={() => simRef.current && resetPoses(simRef.current)}>

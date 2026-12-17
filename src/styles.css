@@ -1398,6 +1398,254 @@ textarea.mono {
   opacity: 1;
 }
 
+/* ---- Player pins: game UI over each actor's head (placed every frame by the render loop) ---- */
+.pins {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s;
+  will-change: transform;
+}
+
+.pin[data-on='1'] {
+  opacity: 1;
+}
+
+/* Zoomed: the line is the focus, so the others go and yours shrinks to a quiet marker. */
+.pin[data-zoom='1'][data-you='0'] {
+  opacity: 0;
+}
+
+.pin-card {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+  font-family: var(--font-marker);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--ink);
+  scale: 0.86;
+  opacity: 0.92;
+  transition:
+    scale 0.3s,
+    opacity 0.3s;
+}
+
+.pin[data-you='1'] .pin-card {
+  scale: 1.12;
+  opacity: 1;
+  animation: pin-bob 1.3s ease-in-out infinite;
+}
+
+.pin[data-you='1'][data-zoom='1'] .pin-card {
+  scale: 0.8;
+  animation: none;
+}
+
+@keyframes pin-bob {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin[data-you='1'] .pin-card {
+    animation: none;
+  }
+}
+
+.pin-arrow {
+  display: none;
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  font-size: 0.8rem;
+  color: var(--pin);
+  text-shadow:
+    1px 0 var(--ink),
+    -1px 0 var(--ink),
+    0 1px var(--ink),
+    0 -1px var(--ink);
+}
+
+.pin-arrow-l {
+  right: 100%;
+  margin-right: 4px;
+}
+
+.pin-arrow-r {
+  left: 100%;
+  margin-left: 4px;
+}
+
+.pin[data-edge='-1'] .pin-arrow-l,
+.pin[data-edge='1'] .pin-arrow-r {
+  display: block;
+}
+
+/* a: classic map pin, a teardrop in the player colour with the name above */
+.pins-a .pin-badge {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 7px;
+  font-size: 0;
+}
+
+.pins-a .pin-badge::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--pin);
+  border: 2.5px solid var(--ink);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+}
+
+.pins-a .pin-badge::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+.pins-a .pin-label {
+  margin-bottom: 4px;
+  font-size: 0.85rem;
+  color: #fff;
+  paint-order: stroke;
+  -webkit-text-stroke: 4px var(--ink);
+}
+
+/* b: paper tag in the chip family, with a small pointer */
+.pins-b .pin-badge {
+  display: none;
+}
+
+.pins-b .pin-label {
+  position: relative;
+  margin-bottom: 9px;
+  padding: 4px 11px 3px;
+  font-size: 0.9rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-top: 5px solid var(--pin);
+  transform: rotate(-2deg);
+}
+
+.pins-b .pin-label::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -6px 0 0 -6px;
+  background: var(--paper);
+  border: solid var(--ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.pins-b .pin[data-you='1'] .pin-label {
+  color: #fff;
+  background: var(--pin);
+  -webkit-text-stroke: 0.5px var(--ink);
+}
+
+.pins-b .pin[data-you='1'] .pin-label::after {
+  background: var(--pin);
+}
+
+/* c: flat game chevron with a small name plate */
+.pins-c .pin-badge {
+  width: 30px;
+  height: 20px;
+  margin-bottom: 2px;
+  font-size: 0;
+  background: var(--pin);
+  clip-path: polygon(0 0, 50% 62%, 100% 0, 100% 38%, 50% 100%, 0 38%);
+}
+
+.pins-c .pin-card {
+  filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1px var(--ink));
+}
+
+.pins-c .pin-label {
+  margin-bottom: 3px;
+  padding: 3px 8px 2px;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--pin);
+}
+
+.pins-c .pin[data-you='0'] .pin-label {
+  background: #3a342d;
+}
+
+.pins-c .pin[data-you='0'] .pin-badge {
+  background: #3a342d;
+}
+
+/* d: round number badge with a thin pointer */
+.pins-d .pin-label {
+  display: none;
+}
+
+.pins-d .pin-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 8px;
+  font-size: 0.78rem;
+  color: #fff;
+  background: var(--pin);
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+}
+
+.pins-d .pin[data-you='1'] .pin-badge {
+  width: 38px;
+  height: 38px;
+  font-size: 0.78rem;
+}
+
+.pins-d .pin-badge::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin: 0 0 0 -4px;
+  border: 4px solid transparent;
+  border-top: 8px solid var(--ink);
+  border-bottom: 0;
+}
+
 .stage-error {
   position: absolute;
   inset: 18% 8% auto;

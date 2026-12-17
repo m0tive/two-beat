@@ -51,6 +51,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Later / ideas
 
+- **Multiple actors per player:** several "YOU" pins, each naming its character, and a "<Character> is next!" warning with a headshot before a cue, so the player has to find and grab the right actor (ties in with the casting screen, M2b, and doubled parts).
+- Interaction: only your own actor is interactive (drag, pick); the other actors are unclickable. M1 still lets every actor be dragged, which is deliberate for now.
 - **Scene picker and casting screen (M2b, after M2):** scene card with title, source play and summary; actor headshots to pick your part (or a group of doubled parts). Becomes the multiplayer lobby in M4. See DESIGN §12 and §17.
 - **Cue-driven camera (M2 or later):** when it's not your line, cut out to the wide shot so you watch the others perform; as your cue approaches, zoom in on your actor for your line or stage direction. Open question: zoom automatically, or make zooming in yourself part of the challenge (a missed cue costs a point). See DESIGN §18.
 - **Performance phase:** compressed GPU textures (KTX2/Basis) in atlases for the drawn art; move any remaining canvas painting off the main thread (OffscreenCanvas in a worker); measure on real phones (Firefox and Chrome on Android, iPhone).
@@ -71,6 +73,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 - Firefox for Android: right after load it showed 30 fps with CPU-backed canvases against 49 with `gl-canvas=gpu` (one reading each). Check whether it settles, or whether CPU canvases cost something every frame.
 
 ## Done (recent)
+
+- Player pins (`pins.ts`, styles `?pins=a|b|c|d`, Debug cycle button) replace the pink selection ring: HTML markers above each head, projected every frame without React state, clamped to the screen edge with an arrow, shown once the actors have landed; the chosen style is still to be picked.
 
 - Torso handling: a crouch (drag down) is kept on release instead of snapping to standing; a lifted actor falls under gravity when released (`falling` in `PuppetState`, `FALL_GRAVITY` 22, landing dip) instead of hovering, and can be caught mid-fall; releasing the up/down keys counts as a release.
 - Legs: knees always bend forward (toward the toes, which now follow the facing; `solveKnee`), dangling legs keep a slight forward bend, and a leg whose knee rises above the waist is drawn in front of the torso (hysteresis band, per leg).
