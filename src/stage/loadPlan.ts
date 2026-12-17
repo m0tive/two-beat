@@ -93,17 +93,20 @@ export interface SliceHooks {
 /**
  * Run tasks from the front of the queue until `budgetMs` has been spent (always at least one, so
  * a slice never stalls). Returns how many ran. A throwing task is reported, not rethrown: its
- * piece simply stays out of the picture and the rest of the stage still loads.
+ * piece simply stays out of the picture and the rest of the stage still loads. Once `signal` is
+ * aborted no further task starts (the queue is left as it is for the caller to drop).
  */
 export function runSlice(
   queue: LoadTask[],
   budgetMs: number,
   now: () => number,
   hooks: SliceHooks,
+  signal?: { readonly aborted: boolean },
 ): number {
   const start = now();
   let ran = 0;
-  while (queue.length) {
+  // `signal` is checked before every task, so an abort lands within one task (the finest step).
+  while (queue.length && !signal?.aborted) {
     const task = queue.shift() as LoadTask;
     const t0 = now();
     let error: unknown = null;

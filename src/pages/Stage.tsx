@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router';
+import { live } from '../stage/liveCounters.ts';
 import type { HeadLook } from '../stage/puppetSim.ts';
 import { StageRenderer } from '../stage/StageRenderer.ts';
 import { BUILD, builtText } from '../build.ts';
@@ -10,6 +11,7 @@ import { groupSummary, summary } from '../stage/startupPerf.ts';
 import {
   createStageSim,
   cycleSelected,
+  lookWheel,
   pointerCancel,
   pointerDown,
   pointerMove,
@@ -80,7 +82,8 @@ const LOOKS: HeadLook[] = ['auto', 'left', 'right'];
 export default function Stage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** Stops everything the stage runs (idempotent). Back calls it on press, before navigating. */
+  const teardownRef = useRef<(() => void) | null>(null);
   const fpsRef = useRef<HTMLSpanElement>(null);
   const simRef = useRef<StageSim | null>(null);
 
@@ -103,9 +106,15 @@ export default function Stage() {
   useNoTouchGestures(rootRef, { blockTaps: false });
 
   useEffect(() => {
-    const canvas = canvasRef.current;
     const view = viewRef.current;
-    if (!canvas || !view) return;
+    if (!view) return;
+    // The canvas belongs to this effect run, so its WebGL context can be released for good when
+    // the run ends (a canvas React keeps would stay lost across a StrictMode remount).
+    const canvas = document.createElement('canvas');
+    canvas.className = 'stage-canvas';
+    canvas.setAttribute('aria-label', 'Cardboard stage with two puppets');
+    view.prepend(canvas);
+    const abort = new AbortController();
     const sim = createStageSim();
     simRef.current = sim;
     sim.onSelect = setSelected;
@@ -119,15 +128,23 @@ export default function Stage() {
     sim.diag = diag;
     (window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage = sim;
     let raf = 0;
+    let loopLive = false;
     let renderer: StageRenderer | null = null;
     let dead = false;
+    const stopLoop = () => {
+      cancelAnimationFrame(raf);
+      if (loopLive) {
+        loopLive = false;
+        live().loops--;
+      }
+    };
     // Anything that goes wrong becomes a visible card, never a silent black screen.
     const fail = (what: string, e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e);
       diag.errors.push(`${what}: ${msg}`);
       if (dead) return;
       dead = true;
-      cancelAnimationFrame(raf);
+      stopLoop();
       setDetails(describeFailure(what, e, renderer, diag));
       setError(msg || what);
     };
@@ -139,11 +156,14 @@ export default function Stage() {
       renderer = new StageRenderer(canvas, sim);
     } catch (e) {
       fail('could not start WebGL', e);
-      return () => {
+      const cleanup = () => {
         window.removeEventListener('error', onWinError);
         window.removeEventListener('unhandledrejection', onRejection);
+        canvas.remove();
         simRef.current = null;
       };
+      teardownRef.current = cleanup;
+      return cleanup;
     }
     const rd = renderer;
     rendererRef.current = rd;
@@ -151,6 +171,7 @@ export default function Stage() {
     diag.failures = rd.failures;
     diag.progress = rd.progress;
     rd.onProgress = (p) => {
+      if (dead) return;
       setProgress({ done: p.done, total: p.total, group: rd.currentGroup });
       setReady(rd.ready);
       setPerfLine(summary(rd.perf));
@@ -158,12 +179,13 @@ export default function Stage() {
       if (rd.failures.length) setDetails(describeFailure('texture failures', null, rd, diag));
     };
     // Fonts first (short timeout), painting meanwhile; nothing is shown until the fonts are in.
-    const fonts = loadFonts().then((r) => {
+    const fonts = loadFonts(undefined, undefined, abort.signal).then((r) => {
+      if (dead) return;
       rd.perf.fonts = r;
       setFontsDone(true);
     });
     rd.start(fonts);
-    const slowTimer = window.setTimeout(() => setSlow(true), 8000);
+    const slowTimer = window.setTimeout(() => !dead && setSlow(true), 8000);
     const fit = () => {
       const r = view.getBoundingClientRect();
       rd.resize(r.width, r.height);
@@ -176,6 +198,7 @@ export default function Stage() {
     let frames = 0;
     let acc = 0;
     const loop = (now: number) => {
+      if (dead) return;
       raf = requestAnimationFrame(loop);
       try {
         const dt = Math.min(0.25, (now - last) / 1000);
@@ -197,7 +220,20 @@ export default function Stage() {
         fail('render loop', e);
       }
     };
+    loopLive = true;
+    live().loops++;
     raf = requestAnimationFrame(loop);
+
+    // Wheel and trackpad pinch (ctrl+wheel) look around in the wide shot. Not passive: the browser
+    // must not zoom the page.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (!rd.ready) return;
+      const r = view.getBoundingClientRect();
+      const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1;
+      lookWheel(sim, e.deltaY * px * (e.ctrlKey ? 3 : 1), e.clientX - r.left, e.clientY - r.top);
+    };
+    view.addEventListener('wheel', onWheel, { passive: false });
 
     const keys = (down: boolean) => (e: KeyboardEvent) => {
       const k = e.key;
@@ -230,21 +266,36 @@ export default function Stage() {
     };
     canvas.addEventListener('webglcontextlost', onLost);
 
-    return () => {
+    // One teardown for Back, unmount, the browser back gesture and errors: stop the paint queue,
+    // the font wait and the render loop; drop listeners; free every GPU resource. Idempotent.
+    let torn = false;
+    const teardown = () => {
+      if (torn) return;
+      torn = true;
       dead = true;
+      abort.abort();
       window.clearTimeout(slowTimer);
-      rendererRef.current = null;
-      cancelAnimationFrame(raf);
+      stopLoop();
       window.removeEventListener('error', onWinError);
       window.removeEventListener('unhandledrejection', onRejection);
+      window.removeEventListener('popstate', teardown);
       ro.disconnect();
       window.removeEventListener('keydown', kd);
       window.removeEventListener('keyup', ku);
+      view.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('webglcontextlost', onLost);
       rd.dispose();
+      canvas.remove();
+      rendererRef.current = null;
       simRef.current = null;
-      delete (window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage;
+      if ((window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage === sim)
+        delete (window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage;
+      if (teardownRef.current === teardown) teardownRef.current = null;
     };
+    teardownRef.current = teardown;
+    // The browser back gesture changes the history before React has re-rendered: stop right then.
+    window.addEventListener('popstate', teardown);
+    return teardown;
   }, []);
 
   // Pointer handling on the stage itself. pointercancel is a release, never a tap.
@@ -317,16 +368,15 @@ export default function Stage() {
         onPointerCancel={cancel}
         onLostPointerCapture={cancel}
       >
-        <canvas
-          ref={canvasRef}
-          className="stage-canvas"
-          aria-label="Cardboard stage with two puppets"
-        />
-        {(fontsDone || error) && (
-          <Link className="stage-chip stage-back" to="/" onPointerDown={stop}>
-            Back
-          </Link>
-        )}
+        {/* Back is there from the first frame, above the loader, and stops everything on press. */}
+        <Link
+          className="stage-chip stage-back"
+          to="/"
+          onPointerDown={stop}
+          onClick={() => teardownRef.current?.()}
+        >
+          Back
+        </Link>
         {ready && (
           <button
             type="button"

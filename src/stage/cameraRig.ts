@@ -1,3 +1,4 @@
+import { createLook, LOOK_REST, stepLook, type LookState, type LookTarget } from './lookAround.ts';
 import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
 
 /** The phone is a perspective camera in the audience looking into one whole stage. */
@@ -29,6 +30,8 @@ export interface CameraState {
   slot: number;
   /** Seconds left of whip stiffness after a cut. */
   whip: number;
+  /** Look-around offsets (pan and zoom) sprung on top of the wide shot. */
+  look: LookState;
 }
 
 export const createCamera = (aspect = 0.5): CameraState => ({
@@ -39,6 +42,7 @@ export const createCamera = (aspect = 0.5): CameraState => ({
   mode: 'wide',
   slot: 0,
   whip: 0,
+  look: createLook(),
 });
 
 /** Distance at which a `fit.w` by `fit.h` area on the focus plane fills the view (the tighter axis). */
@@ -82,6 +86,8 @@ export interface CameraInput {
   /** While the torso is being dragged: where the finger wants it. The camera chases this first. */
   lead: { x: number; y: number } | null;
   aspect: number;
+  /** What the look-around gesture asks of the wide shot right now (rest when omitted). */
+  look?: LookTarget;
 }
 
 /**
@@ -116,6 +122,8 @@ export function stepCamera(cam: CameraState, inp: CameraInput, dt: number): void
     }
     gx = clamp(gx, -CAM_LIMIT_X, CAM_LIMIT_X);
   }
+  // Look-around springs always run (so they settle after a cut); cameraPose applies them.
+  stepLook(cam.look, zoom ? LOOK_REST : (inp.look ?? LOOK_REST), dt);
   const chase = zoom && inp.lead !== null;
   const whipping = cam.whip > 0;
   const k = whipping ? 200 : chase ? 90 : 24;
@@ -148,15 +156,21 @@ export interface CamPose {
 export function cameraPose(cam: CameraState, aspect: number): CamPose {
   const wide = wideDistance(aspect);
   const zoom = zoomDistance(aspect);
-  const t = clamp((cam.dist.x - zoom) / Math.max(0.001, wide - zoom), 0, 1);
+  // Look-around: zoom about the pinch centre (the point under it stays put), then pan the picture.
+  const s = Math.exp(cam.look.z.x);
+  const d = cam.dist.x / s;
+  const half0 = viewHalfSize(cam.dist.x, aspect);
+  const halfD = viewHalfSize(d, aspect);
+  const fx = cam.fx.x + cam.look.cx * half0.w * (1 - 1 / s) - cam.look.x.x * halfD.w;
+  const fy = cam.fy.x + cam.look.cy * half0.h * (1 - 1 / s) - cam.look.y.x * halfD.h;
+  const t = clamp((d - zoom) / Math.max(0.001, wide - zoom), 0, 1);
   const el = ((EL_ZOOM + (EL_WIDE - EL_ZOOM) * t) * Math.PI) / 180;
-  const d = cam.dist.x;
   return {
-    px: cam.fx.x,
-    py: cam.fy.x + d * Math.sin(el),
+    px: fx,
+    py: fy + d * Math.sin(el),
     pz: cam.fz.x + d * Math.cos(el),
-    lx: cam.fx.x,
-    ly: cam.fy.x,
+    lx: fx,
+    ly: fy,
     lz: cam.fz.x,
     aspect,
   };

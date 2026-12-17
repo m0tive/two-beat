@@ -49,6 +49,7 @@ import {
   type LoadTask,
   type Tracker,
 } from './loadPlan.ts';
+import { live } from './liveCounters.ts';
 import { pixelRatioFor, wantsMsaa } from './quality.ts';
 
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
@@ -108,6 +109,7 @@ export class StageRenderer {
   private tracker: Tracker | null = null;
   private started = false;
   private disposed = false;
+  private abortCtl = new AbortController();
   private gateOpen = false;
   private completed: GroupId[] = [];
   private shown = new Set<GroupId>();
@@ -144,6 +146,7 @@ export class StageRenderer {
           powerPreference: 'high-performance',
         }),
     );
+    live().renderers++;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setClearColor(0x0d0b12, 1);
     this.camera = new PerspectiveCamera(FOV_DEG, 0.5, 0.5, 140);
@@ -274,6 +277,11 @@ export class StageRenderer {
       () => this.openGate(),
       () => this.openGate(),
     );
+    this.schedulePump();
+  }
+
+  private schedulePump() {
+    live().pumps++;
     yieldToEventLoop(this.pump);
   }
 
@@ -283,28 +291,35 @@ export class StageRenderer {
   }
 
   private pump = () => {
+    live().pumps--;
     if (this.disposed || !this.tracker) return;
     const tracker = this.tracker;
-    runSlice(this.tasks, SLICE_BUDGET_MS, () => performance.now(), {
-      onTask: (task, ms, error) => {
-        this.perf.entries.push({ name: task.name, ms });
-        if (ms > this.perf.longestMs) this.perf.longestMs = ms;
-        const gt = this.perf.groups[task.group];
-        if (gt) gt.busyMs += ms;
-        if (error) {
-          this.failures.push(
-            `${task.name}: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
-          );
-        }
-        this.progress.done++;
-        const finished = tracker.finish(task.group);
-        if (finished) {
-          this.completed.push(finished);
-          if (gt) gt.paintedAtMs = this.perf.now() - this.perf.t0;
-        }
-        this.currentGroup = tracker.current();
+    runSlice(
+      this.tasks,
+      SLICE_BUDGET_MS,
+      () => performance.now(),
+      {
+        onTask: (task, ms, error) => {
+          this.perf.entries.push({ name: task.name, ms });
+          if (ms > this.perf.longestMs) this.perf.longestMs = ms;
+          const gt = this.perf.groups[task.group];
+          if (gt) gt.busyMs += ms;
+          if (error) {
+            this.failures.push(
+              `${task.name}: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+            );
+          }
+          this.progress.done++;
+          const finished = tracker.finish(task.group);
+          if (finished) {
+            this.completed.push(finished);
+            if (gt) gt.paintedAtMs = this.perf.now() - this.perf.t0;
+          }
+          this.currentGroup = tracker.current();
+        },
       },
-    });
+      this.abortCtl.signal,
+    );
     // The loader bar only needs ~10 updates a second; each one is a React render.
     const t = performance.now();
     if (!this.tasks.length || t - this.lastEmitAt > 100) {
@@ -312,7 +327,7 @@ export class StageRenderer {
       this.onProgress?.(this.progress);
     }
     this.flushReveals();
-    if (this.tasks.length) yieldToEventLoop(this.pump);
+    if (this.tasks.length) this.schedulePump();
   };
 
   /** Show finished groups one at a time, each at least REVEAL_GAP_MS after the last. */
@@ -380,6 +395,7 @@ export class StageRenderer {
 
   /** While loading, the loop asks this before paying for a full render. */
   wantsRender(now: number): boolean {
+    if (this.disposed) return false;
     if (this.ready) return true;
     // Painting comes first: while art is still queued, fades are drawn at a lower rate.
     const gap = this.tasks.length ? LOADING_RENDER_GAP_BUSY_MS : LOADING_RENDER_GAP_MS;
@@ -460,6 +476,7 @@ export class StageRenderer {
   }
 
   resize(width: number, height: number) {
+    if (this.disposed) return;
     const w = Math.max(1, width);
     const h = Math.max(1, height);
     this.sim.view.w = w;
@@ -474,6 +491,7 @@ export class StageRenderer {
   }
 
   render() {
+    if (this.disposed) return;
     const sim = this.sim;
     const pose = poseOf(sim);
     this.camera.position.set(pose.px, pose.py, pose.pz);
@@ -596,15 +614,31 @@ export class StageRenderer {
     (rig.shadow.material as MeshBasicMaterial).opacity = k;
   }
 
+  /**
+   * Stop everything and give the GPU back: no further paint task starts, timers are cleared, every
+   * geometry, material and texture is disposed, and the WebGL context is released. Idempotent.
+   */
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.abortCtl.abort();
+    window.clearTimeout(this.revealTimer);
+    this.revealTimer = 0;
+    this.tasks.length = 0;
+    this.completed.length = 0;
+    this.anims.length = 0;
+    this.canvases.clear();
+    this.onProgress = null;
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
-    this.disposed = true;
     this.scene.traverse((o) => {
       const m = o as Mesh;
       if (m.material) (m.material as Material).dispose();
     });
+    this.scene.clear();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    live().renderers--;
   }
 }
 

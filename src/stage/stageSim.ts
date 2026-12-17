@@ -10,6 +10,7 @@ import {
   zoomTo,
   type CameraState,
 } from './cameraRig.ts';
+import { LookGesture } from './lookAround.ts';
 import { DragTracker, type Drag, type GrabPart } from './dragInput.ts';
 import {
   clampX,
@@ -44,6 +45,10 @@ export interface StageSim {
   /** Stage view size in CSS px. */
   view: { w: number; h: number };
   drags: DragTracker;
+  /** Wide-shot look-around (drag on empty stage to pan, pinch to zoom; springs back). */
+  look: LookGesture;
+  /** Pointers that must be ignored until they lift (a second finger on empty stage mid-drag). */
+  ignored: Set<number>;
   headLook: HeadLook;
   /** -1, 0 or 1: arrow keys held (x), and up or down (y, +1 lifts). */
   keyX: number;
@@ -71,6 +76,8 @@ export function createStageSim(view = { w: 390, h: 760 }): StageSim {
     camera: createCamera(view.w / view.h),
     view: { ...view },
     drags: new DragTracker(),
+    look: new LookGesture(),
+    ignored: new Set(),
     headLook: 'auto',
     keyX: 0,
     keyY: 0,
@@ -162,6 +169,7 @@ export function selectPuppet(sim: StageSim, index: number, zoom = true): boolean
   sim.selected = index;
   if (zoom) {
     const wasWide = sim.camera.mode !== 'zoom';
+    sim.look.reset();
     zoomTo(sim.camera, index);
     if (changed && !wasWide) whipPan(sim.camera);
     sim.onMode?.(true);
@@ -195,6 +203,19 @@ export function pointerDown(
   t: number,
 ): Pick | null {
   const pick = pickAt(sim, px, py);
+  if (sim.camera.mode === 'wide') {
+    sim.look.setView(sim.view.w, sim.view.h);
+    // A finger joining an existing look-around always joins it (that is the pinch); a finger on
+    // empty stage starts one, unless a puppet is already being dragged (then it is ignored).
+    if (sim.look.count > 0 || (!pick && sim.drags.active === 0)) {
+      if (!sim.look.down(pointerId, px, py, t)) sim.ignored.add(pointerId);
+      return null;
+    }
+    if (!pick) {
+      sim.ignored.add(pointerId);
+      return null;
+    }
+  }
   let grabDX = 0;
   let grabDY = 0;
   if (pick) {
@@ -220,6 +241,11 @@ export function pointerDown(
 }
 
 export function pointerMove(sim: StageSim, pointerId: number, px: number, py: number): void {
+  if (sim.ignored.has(pointerId)) return;
+  if (sim.look.has(pointerId)) {
+    sim.look.move(pointerId, px, py);
+    return;
+  }
   sim.drags.move(pointerId, px, py);
   applyDrags(sim);
 }
@@ -250,6 +276,11 @@ function finishDrag(sim: StageSim, d: Drag): void {
 }
 
 export function pointerUp(sim: StageSim, pointerId: number, t: number): void {
+  if (sim.ignored.delete(pointerId)) return;
+  if (sim.look.has(pointerId)) {
+    sim.look.up(pointerId, t);
+    return;
+  }
   const r = sim.drags.end(pointerId, t);
   if (!r) return;
   const { drag, tap } = r;
@@ -269,8 +300,20 @@ export function pointerUp(sim: StageSim, pointerId: number, t: number): void {
 
 /** pointercancel is a release, never a tap. */
 export function pointerCancel(sim: StageSim, pointerId: number): void {
+  if (sim.ignored.delete(pointerId)) return;
+  if (sim.look.has(pointerId)) {
+    sim.look.cancel(pointerId);
+    return;
+  }
   const d = sim.drags.cancel(pointerId);
   if (d) finishDrag(sim, d);
+}
+
+/** Mouse wheel or trackpad pinch (ctrl+wheel) on the wide shot: zoom a little, then spring back. */
+export function lookWheel(sim: StageSim, deltaPx: number, px: number, py: number): void {
+  if (sim.camera.mode !== 'wide' || sim.drags.active > 0) return;
+  sim.look.setView(sim.view.w, sim.view.h);
+  sim.look.wheel(deltaPx, px, py);
 }
 
 /** Which way each puppet looks: toward the nearest other actor. */
@@ -292,6 +335,7 @@ export function stepSim(sim: StageSim, dt: number): void {
     sel.targetY = clampY(sel.targetY + sim.keyY * KEY_SPEED * 0.6 * d);
   }
   applyDrags(sim);
+  sim.look.tick(d);
   for (const p of sim.puppets) {
     stepPuppet(p, d, { lookAtX: lookTarget(sim, p), headLook: sim.headLook });
   }
@@ -304,6 +348,7 @@ export function stepSim(sim: StageSim, dt: number): void {
       subject: sel ? { x: sel.x.x, y: sel.y.x, z: sel.planeZ } : null,
       lead: leading && sel ? { x: sel.targetX, y: sel.targetY } : null,
       aspect: aspectOf(sim),
+      look: sim.camera.mode === 'wide' ? sim.look.target() : undefined,
     },
     d,
   );

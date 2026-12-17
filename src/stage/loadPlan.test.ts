@@ -115,3 +115,33 @@ describe('revealProgress', () => {
     expect(mid).toBeLessThan(1);
   });
 });
+
+describe('abort', () => {
+  it('runSlice starts no task once the signal is aborted', () => {
+    const ran: string[] = [];
+    const ctl = new AbortController();
+    const queue = [
+      task('a', 'house', () => ran.push('a')),
+      task('b', 'house', () => {
+        ran.push('b');
+        ctl.abort();
+      }),
+      task('c', 'scenery', () => ran.push('c')),
+    ];
+    const n = runSlice(queue, 1e9, () => 0, { onTask: () => {} }, ctl.signal);
+    expect(ran).toEqual(['a', 'b']);
+    expect(n).toBe(2);
+    expect(queue.map((t) => t.name)).toEqual(['c']);
+    // And later slices do nothing at all.
+    expect(runSlice(queue, 1e9, () => 0, { onTask: () => {} }, ctl.signal)).toBe(0);
+    expect(ran).toEqual(['a', 'b']);
+  });
+
+  it('an already-aborted signal runs nothing', () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const queue = [task('a', 'house')];
+    expect(runSlice(queue, 50, () => 0, { onTask: () => {} }, ctl.signal)).toBe(0);
+    expect(queue).toHaveLength(1);
+  });
+});

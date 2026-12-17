@@ -6,6 +6,8 @@ import {
   pointerDown,
   pointerMove,
   pointerUp,
+  lookWheel,
+  poseOf,
   selectPuppet,
   stepSim,
   toScreen,
@@ -164,5 +166,112 @@ describe('gestures', () => {
     settle(sim, 4);
     expect(a.look).toBe(-1);
     expect(b.look).toBe(1);
+  });
+});
+
+describe('look around (wide shot)', () => {
+  const EMPTY = { x: 195, y: 90 };
+  const ready = () => {
+    const sim = createStageSim();
+    settle(sim);
+    expect(pickAt(sim, EMPTY.x, EMPTY.y)).toBeNull();
+    return sim;
+  };
+  const rest = (sim: StageSim) => poseOf(sim);
+
+  it('a drag on empty stage pans the camera and it springs back on release', () => {
+    const sim = ready();
+    const home = rest(sim);
+    pointerDown(sim, 1, EMPTY.x, EMPTY.y, 0);
+    for (let i = 1; i <= 10; i++) {
+      pointerMove(sim, 1, EMPTY.x + i * 12, EMPTY.y + i * 3);
+      stepSim(sim, 1 / 60);
+    }
+    settle(sim, 0.5);
+    const held = poseOf(sim);
+    // Finger right: picture right, so the camera moves left.
+    expect(held.px).toBeLessThan(home.px - 0.2);
+    expect(Math.abs(held.px - home.px)).toBeLessThan(4);
+    expect(sim.camera.mode).toBe('wide');
+    pointerUp(sim, 1, 900);
+    settle(sim, 4);
+    const back = poseOf(sim);
+    expect(back.px).toBeCloseTo(home.px, 2);
+    expect(back.py).toBeCloseTo(home.py, 2);
+    expect(back.pz).toBeCloseTo(home.pz, 2);
+  });
+
+  it('two fingers pinch in (camera closer), capped, and spring back', () => {
+    const sim = ready();
+    const home = rest(sim);
+    const dist = (p: typeof home) => Math.hypot(p.px - p.lx, p.py - p.ly, p.pz - p.lz);
+    pointerDown(sim, 1, 150, 300, 0);
+    pointerDown(sim, 2, 240, 300, 0);
+    for (let i = 1; i <= 20; i++) {
+      pointerMove(sim, 1, 150 - i * 6, 300);
+      pointerMove(sim, 2, 240 + i * 6, 300);
+      stepSim(sim, 1 / 60);
+    }
+    settle(sim, 0.6);
+    const pinched = poseOf(sim);
+    expect(dist(pinched)).toBeLessThan(dist(home) * 0.8);
+    expect(dist(pinched)).toBeGreaterThan(dist(home) / 1.55);
+    pointerUp(sim, 1, 500);
+    pointerUp(sim, 2, 500);
+    settle(sim, 4);
+    expect(dist(poseOf(sim))).toBeCloseTo(dist(home), 2);
+    expect(poseOf(sim).px).toBeCloseTo(home.px, 2);
+  });
+
+  it('a tap on a puppet still zooms to it; a tap on empty stage does nothing', () => {
+    const sim = ready();
+    tap(sim, EMPTY.x, EMPTY.y);
+    expect(sim.camera.mode).toBe('wide');
+    const s = at(sim, 0);
+    tap(sim, s.x, s.y, 2);
+    expect(sim.camera.mode).toBe('zoom');
+  });
+
+  it('a drag that starts on a puppet moves the puppet, not the camera', () => {
+    const sim = ready();
+    const home = rest(sim);
+    const s = at(sim, 0);
+    const p = sim.puppets[0];
+    if (!p) throw new Error();
+    pointerDown(sim, 1, s.x, s.y, 0);
+    for (let i = 1; i <= 8; i++) pointerMove(sim, 1, s.x + i * 10, s.y);
+    settle(sim, 0.5);
+    expect(p.targetX).toBeGreaterThan(-2.4 + 0.5);
+    expect(poseOf(sim).px).toBeCloseTo(home.px, 3);
+    // A second finger on empty stage mid-drag is ignored (the puppet drag carries on).
+    pointerDown(sim, 2, EMPTY.x, EMPTY.y, 10);
+    pointerMove(sim, 2, EMPTY.x + 80, EMPTY.y);
+    expect(sim.look.count).toBe(0);
+    pointerUp(sim, 2, 20);
+    expect(sim.drags.active).toBe(1);
+    pointerUp(sim, 1, 30);
+  });
+
+  it('drags on empty stage do not look around once zoomed', () => {
+    const sim = ready();
+    selectPuppet(sim, 0);
+    settle(sim);
+    const home = rest(sim);
+    pointerDown(sim, 1, EMPTY.x, EMPTY.y, 0);
+    pointerMove(sim, 1, EMPTY.x + 80, EMPTY.y);
+    settle(sim, 0.5);
+    expect(sim.look.count).toBe(0);
+    expect(poseOf(sim).px).toBeCloseTo(home.px, 3);
+  });
+
+  it('wheel zooms a little, then springs back after idling', () => {
+    const sim = ready();
+    const home = rest(sim);
+    const dist = (p: typeof home) => Math.hypot(p.px - p.lx, p.py - p.ly, p.pz - p.lz);
+    lookWheel(sim, -300, 195, 380);
+    settle(sim, 0.15);
+    expect(dist(poseOf(sim))).toBeLessThan(dist(home) * 0.95);
+    settle(sim, 4);
+    expect(dist(poseOf(sim))).toBeCloseTo(dist(home), 2);
   });
 });

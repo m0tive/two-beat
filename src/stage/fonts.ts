@@ -16,13 +16,18 @@ export function raceTimeout(
   p: Promise<unknown>,
   ms: number,
   setT: typeof setTimeout = setTimeout,
+  signal?: AbortSignal,
 ): Promise<{ timedOut: boolean }> {
   return new Promise((resolve) => {
     const timer = setT(() => resolve({ timedOut: true }), ms);
     const done = () => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
       resolve({ timedOut: false });
     };
+    // An abort ends the wait at once and clears the timer.
+    if (signal?.aborted) done();
+    else signal?.addEventListener('abort', done, { once: true });
     p.then(done, done);
   });
 }
@@ -36,12 +41,13 @@ export interface FontResult {
 export async function loadFonts(
   fonts: FontFaceSet | undefined = typeof document === 'undefined' ? undefined : document.fonts,
   timeoutMs = FONT_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<FontResult> {
   const t0 = performance.now();
   if (!fonts) return { ms: 0, timedOut: false };
   const work = Promise.all(FONT_SPECS.map((s) => fonts.load(s, FONT_SAMPLE))).then(
     () => fonts.ready,
   );
-  const r = await raceTimeout(work, timeoutMs);
+  const r = await raceTimeout(work, timeoutMs, setTimeout, signal);
   return { ms: performance.now() - t0, timedOut: r.timedOut };
 }
