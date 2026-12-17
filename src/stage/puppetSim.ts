@@ -15,6 +15,8 @@ import {
   UPPER_ARM,
   segEnd,
   solveIK2,
+  solveKnee,
+  legInFront,
   type IK2,
   type PartId,
   type Placement,
@@ -55,6 +57,8 @@ const STEP_LIFT = 0.12;
 const WALK_SPEED = 0.3;
 /** Relaxed arms: the forearm hangs this far (rad) forward of the upper arm, toward the facing. */
 export const REST_ELBOW_BEND = 0.28;
+/** Dangling legs keep a slight forward knee bend. */
+export const REST_KNEE_BEND = 0.14;
 /**
  * Elbow side. A held hand above `ELBOW_BOUNDARY_Y` (torso frame, torso centre = 0; the shoulder is at
  * 0.42, so this is about mid-chest) puts the elbow up/out; below it, the elbow hangs down. The side
@@ -113,6 +117,8 @@ export interface Limb {
   ik: boolean;
   /** Arms: remembered elbow side while held (true up/out, false down), null when not held. */
   elbowUp: boolean | null;
+  /** Legs: drawn in front of the torso (knee raised above the waist) rather than behind it. */
+  front: boolean;
   kin: [Kin, Kin, Kin];
 }
 
@@ -170,6 +176,7 @@ function newLimb(id: LimbId): Limb {
     lift: 0,
     ik: false,
     elbowUp: null,
+    front: false,
     kin: [newKin(), newKin(), newKin()],
   };
 }
@@ -517,7 +524,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   if (target) {
     const r = isArm
       ? solveArm(l, j, p, pivot, target, l1, l2)
-      : solveIK2(pivot.x, pivot.y, target.x, target.y, l1, l2, l.side);
+      : solveKnee(pivot.x, pivot.y, target.x, target.y, l1, l2, p.look);
     l.a1 = r.a1;
     l.a2 = r.a2;
     l.w1 = 0;
@@ -540,8 +547,10 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   }
 
   // Dangling: pendulums hanging from the torso, driven by how the pivots accelerate.
-  const lim1 = limit1(l.kind, l.side);
-  const rel = limitRel(l.side);
+  // Legs dangle with the knee toward the facing; arms keep their own side.
+  const ls: Side = isArm ? l.side : p.look;
+  const lim1 = limit1(l.kind, ls);
+  const rel = limitRel(ls);
   const c1 = accelOf(l.kin[0], pivot.x, pivot.y, dt);
   [l.a1, l.w1] = pendulum(l.a1, l.w1, c1.ax, c1.ay, l1 * 0.55, 2.2, dt);
   if (l.a1 < lim1.lo || l.a1 > lim1.hi) {
@@ -551,7 +560,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const e1 = segEnd(pivot.x, pivot.y, l1, l.a1);
   const c2 = accelOf(l.kin[1], e1.x, e1.y, dt);
   // Relaxed arms keep a slight forward bend: the forearm swings about a rest angle, not straight down.
-  const rest = isArm ? p.look * REST_ELBOW_BEND : 0;
+  const rest = isArm ? p.look * REST_ELBOW_BEND : -p.look * REST_KNEE_BEND;
   [l.a2, l.w2] = pendulum(l.a2 - rest, l.w2, c2.ax, c2.ay, l2 * 0.55, 2.4, dt);
   l.a2 += rest;
   const rel2 = l.a2 - l.a1;
@@ -618,6 +627,12 @@ export function setFacing(p: PuppetState, dir: -1 | 1): void {
     if (a.bodyHold) a.bodyHold = { x: -a.bodyHold.x, y: a.bodyHold.y };
     for (const k of a.kin) k.init = false;
   }
+  // A dangling leg keeps its knee forward: bend it the other way about the thigh.
+  for (const leg of [p.limbs.legL, p.limbs.legR]) {
+    if (leg.ik) continue;
+    leg.a2 = wrap(2 * leg.a1 - leg.a2);
+    leg.w2 = 2 * leg.w1 - leg.w2;
+  }
   syncBodyHolds(p);
 }
 
@@ -661,6 +676,10 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   syncBodyHolds(p);
   stepFeet(p, j, dt);
   for (const id of LIMB_IDS) stepLimb(p, p.limbs[id], j, dt);
+  for (const l of [p.limbs.legL, p.limbs.legR]) {
+    const h = j.hip[l.side];
+    l.front = legInFront(l.front, segEnd(h.x, h.y, THIGH, l.a1).y, h.y);
+  }
 
   // Head: profile, a loose wobble on the neck, and a paper-turn flip.
   stepSpring(p.headRot, p.tilt.x * 0.5, dt, 95, dampingFor(95, 0.3), -ax * 0.018);

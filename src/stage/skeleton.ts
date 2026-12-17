@@ -136,6 +136,39 @@ export interface IK2 {
 }
 
 /**
+ * Two-bone IK for a leg: the knee always bends forward, toward the way the toes point (`look`).
+ * "Forward" is the facing direction turned with the hip-to-ankle line, so a foot raised in front
+ * of the body puts the knee above that line and a foot kicked back puts it below, never reversed.
+ */
+export function solveKnee(
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+  l1: number,
+  l2: number,
+  look: Side,
+): IK2 {
+  const a = solveIK2(sx, sy, tx, ty, l1, l2, 1);
+  const b = solveIK2(sx, sy, tx, ty, l1, l2, -1);
+  // Front normal of the hip->ankle line: pointing straight down gives the facing direction.
+  const nx = -(ty - sy) * look;
+  const ny = (tx - sx) * look;
+  const dot = (r: IK2) => (r.jx - sx) * nx + (r.jy - sy) * ny;
+  return dot(a) >= dot(b) ? a : b;
+}
+
+/**
+ * Which side of the torso a leg is drawn on: in front once the knee rises above the waist, behind
+ * once it drops below, with a dead band between so it does not flicker at the boundary.
+ */
+export const LEG_FRONT_BAND = 0.12;
+export function legInFront(prev: boolean, kneeY: number, hipY: number): boolean {
+  if (prev) return kneeY > hipY - LEG_FRONT_BAND;
+  return kneeY > hipY + LEG_FRONT_BAND;
+}
+
+/**
  * Two-bone IK in the puppet plane. The middle joint bends to the outward side (`side`), so elbows
  * and knees point away from the body; for vertical limbs the sign breaks the tie.
  */

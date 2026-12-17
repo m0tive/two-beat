@@ -95,6 +95,8 @@ const DROP_Y: Record<GroupId, number> = { box: 0, scenery: 3.2, actors: 2.6 };
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
+/** Layers of a raised leg: over the torso (6), under the head (7). */
+const FRONT_LEG_LAYER = { thigh: 6.2, shin: 6.4, foot: 6.6 };
 
 /**
  * Bake sizes (px): modest, because first-use GPU cost is what slows phones. The card tile covers
@@ -1203,7 +1205,15 @@ export class StageRenderer {
     };
     PARTS.forEach((spec, q) => {
       const pl = place[spec.id];
-      const z = p.planeZ + spec.layer * LAYER_Z;
+      // A leg with its knee raised above the waist is drawn over the torso, in front of the chest.
+      const raised =
+        spec.side !== 0 &&
+        (spec.cell === 'thigh' || spec.cell === 'shin' || spec.cell === 'foot') &&
+        p.limbs[spec.side < 0 ? 'legL' : 'legR'].front;
+      const layer = raised
+        ? FRONT_LEG_LAYER[spec.cell as 'thigh' | 'shin' | 'foot'] + (spec.side + 1) * 0.02
+        : spec.layer;
+      const z = p.planeZ + layer * LAYER_Z;
       const ext = extent(spec);
       let x0 = ext[0];
       let x1 = ext[1];
@@ -1214,7 +1224,9 @@ export class StageRenderer {
       const mirror =
         p.look < 0 && spec.cell !== 'foot' && spec.cell !== 'thigh' && spec.cell !== 'shin';
       if (spec.cell === 'foot' || spec.cell === 'hand') {
-        if (spec.side < 0 !== (spec.cell === 'hand' && mirror)) {
+        // Shoes point the way the actor faces; hands keep their side.
+        const flipPart = spec.cell === 'foot' ? p.look < 0 : spec.side < 0 !== mirror;
+        if (flipPart) {
           [x0, x1] = [-x1, -x0];
           flip = true;
         }

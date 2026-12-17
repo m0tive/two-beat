@@ -18,7 +18,18 @@ import {
   type PuppetState,
   type StepContext,
 } from './puppetSim.ts';
-import { ANKLE_H, LEG_LEN, SHIN, STAND_Y, THIGH, UPPER_ARM, FORE_ARM } from './skeleton.ts';
+import {
+  ANKLE_H,
+  LEG_LEN,
+  SHIN,
+  STAND_Y,
+  THIGH,
+  UPPER_ARM,
+  FORE_ARM,
+  LEG_FRONT_BAND,
+  legInFront,
+  solveKnee,
+} from './skeleton.ts';
 
 const ctx: StepContext = { headLook: 'auto' };
 const run = (p: PuppetState, secs: number, c: StepContext = ctx) => {
@@ -35,9 +46,9 @@ describe('floor contact', () => {
     expect(pl.footR.y).toBeCloseTo(ANKLE_H, 1);
     const hipToAnkle = hipHeight(p);
     expect(hipToAnkle).toBeLessThan(LEG_LEN);
-    // The knee sits to the outside of the hip-ankle line.
-    expect(pl.shinR.x).toBeGreaterThan(pl.footR.x - 0.01);
-    expect(pl.shinL.x).toBeLessThan(pl.footL.x + 0.01);
+    // The knee sits forward of the hip-ankle line, toward the facing.
+    expect((pl.shinR.x - pl.footR.x) * p.look).toBeGreaterThan(0);
+    expect((pl.shinL.x - pl.footL.x) * p.look).toBeGreaterThan(0);
   });
 
   it('crouching bends the knees more but keeps the feet planted', () => {
@@ -514,5 +525,96 @@ describe('arms: relaxed bend and elbow stability', () => {
     setFacing(p, -1);
     run(p, 0.3, { headLook: 'left' });
     expect(p.limbs.armL.elbowUp).toBe(up);
+  });
+});
+
+describe('legs: forward knees and layering', () => {
+  /** Signed distance of the knee in front of the hip-ankle line (positive = the toe side). */
+  const kneeSide = (sx: number, sy: number, tx: number, ty: number, look: -1 | 1) => {
+    const r = solveKnee(sx, sy, tx, ty, THIGH, SHIN, look);
+    const nx = -(ty - sy) * look;
+    const ny = (tx - sx) * look;
+    return ((r.jx - sx) * nx + (r.jy - sy) * ny) / Math.hypot(tx - sx, ty - sy);
+  };
+
+  it('puts the knee on the toe side across standing, stepping, raised and kicked-back feet', () => {
+    const targets: [number, number][] = [
+      [0.1, -1.7], // standing, slightly bent
+      [0.5, -1.5], // mid step, ahead
+      [-0.4, -1.5], // mid step, behind
+      [1.4, -0.3], // foot held high in front
+      [1.2, 0.4], // above the hip, in front
+      [-1.5, -0.5], // foot held out behind
+      [-1.1, 0.2],
+    ];
+    for (const look of [-1, 1] as const) {
+      for (const [x, y] of targets) {
+        expect(kneeSide(0, 0, x * look, y, look)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('knee goes above the line for a foot raised in front, below for one kicked back', () => {
+    const up = solveKnee(0, 0, 1.4, -0.2, THIGH, SHIN, 1);
+    expect(up.jy).toBeGreaterThan(-0.2 * (up.jx / 1.4));
+    const back = solveKnee(0, 0, -1.4, -0.2, THIGH, SHIN, 1);
+    expect(back.jy).toBeLessThan(-0.2 * (back.jx / -1.4));
+  });
+
+  it('never flips solution along a smooth sweep of the foot', () => {
+    for (const look of [-1, 1] as const) {
+      let prev: ReturnType<typeof solveKnee> | null = null;
+      for (let a = 0; a <= 360; a += 1) {
+        const r = (LEG_LEN * 0.85) / 1;
+        const t = (a * Math.PI) / 180;
+        const k = solveKnee(0, 0, Math.sin(t) * r, -Math.cos(t) * r, THIGH, SHIN, look);
+        if (prev) expect(Math.hypot(k.jx - prev.jx, k.jy - prev.jy)).toBeLessThan(0.12);
+        prev = k;
+      }
+    }
+  });
+
+  it('a held-up foot bends the knee toward the facing and a dangling leg bends slightly forward', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setFacing(p, 1);
+    run(p, 1);
+    holdLimb(p, 'legR', p.x.x + 1.3, p.y.x - 0.1);
+    run(p, 1);
+    const pl = layoutPuppet(p);
+    expect(pl.shinR.y).toBeGreaterThan(p.y.x - 0.8);
+    expect(pl.shinR.x).toBeGreaterThan(p.x.x);
+    for (const look of [-1, 1] as const) {
+      const q = createPuppet(0, 'b', 0, 0);
+      setFacing(q, look);
+      setTorsoTarget(q, 0, STAND_Y + 2);
+      run(q, 3);
+      expect(q.grounded).toBe(false);
+      const l = layoutPuppet(q);
+      expect((l.shinL.x - l.footL.x) * look).toBeGreaterThan(0);
+      expect((l.shinR.x - l.footR.x) * look).toBeGreaterThan(0);
+    }
+  });
+
+  it('draws a leg in front only while the knee is above the waist, with hysteresis', () => {
+    expect(legInFront(false, 0, 0)).toBe(false);
+    expect(legInFront(false, LEG_FRONT_BAND * 0.5, 0)).toBe(false);
+    expect(legInFront(false, LEG_FRONT_BAND * 1.5, 0)).toBe(true);
+    expect(legInFront(true, LEG_FRONT_BAND * 0.5, 0)).toBe(true);
+    expect(legInFront(true, -LEG_FRONT_BAND * 0.5, 0)).toBe(true);
+    expect(legInFront(true, -LEG_FRONT_BAND * 1.5, 0)).toBe(false);
+  });
+
+  it('flags each leg independently as its foot is raised and lowered', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setFacing(p, 1);
+    run(p, 1);
+    expect(p.limbs.legL.front || p.limbs.legR.front).toBe(false);
+    holdLimb(p, 'legR', p.x.x + 1.3, p.y.x + 0.3);
+    run(p, 1);
+    expect(p.limbs.legR.front).toBe(true);
+    expect(p.limbs.legL.front).toBe(false);
+    releaseLimb(p, 'legR');
+    run(p, 2);
+    expect(p.limbs.legR.front).toBe(false);
   });
 });
