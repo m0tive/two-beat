@@ -264,6 +264,11 @@ PYRAMUS: Thus die I, thus, thus, thus.
 - Paper puppet actors on a makeshift cardboard stage.
 - **Puppets:**
   - All catalogue figures share **one jointed skeleton** (head, torso, arms, maybe legs), each part a paper cut-out on a pivot.
+  - **Built like shadow puppets** (for example Javanese wayang kulit), but shown as opaque painted cardboard on the stage, not as shadows behind a screen:
+    - a flat profile figure, with one rigid main piece for head, torso and legs;
+    - jointed arms (shoulder, elbow, optionally wrist), with visible pin rivets at the joints;
+    - a central rod up through the body and a thin rod to each hand, all held from below.
+  - Moving the main rod makes the arms swing loosely behind it.
   - A pose is a set of joint angles, so every pose works on every puppet.
   - Customisation means swapping cut-out pieces.
 - **Sets:** a predefined catalogue of "low-quality" cardboard Shakespearean scenes made of layered flats (backdrop, middle props, wings). The layers move at different speeds when the camera snaps.
