@@ -66,10 +66,11 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 - The `#/link` push-to-talk latency crept up to about 1 s with the fake mic in local tests. Not explained yet.
 - Firefox for Android hides local addresses (mDNS) unless the mic is live. We work around it by holding the mic open while connecting; see [docs/research/firefox-android-webrtc.md](docs/research/firefox-android-webrtc.md).
 
-- Firefox for Android startup: the first draws stall for 13–105 s (Chrome on the same phone: about 1 s). Device tests on the box build: `gl-compile=lazy` put 13 s into the scenery reveal render; `gl-mips=0` + async compile had every step short but a 13.5 s event-loop stall before the scenery reveal; `gl-tex=bitmap` moved the cost into createImageBitmap (about 3.2 s per puppet atlas, 0.5 s per bush, scaling with canvas size). So the cost is reading painted 2D canvases back from the GPU (Firefox paints them on the GPU), not shader compile. Trying CPU-backed canvases (`willReadFrequently`, new switch `gl-canvas=cpu|gpu`, default cpu). Longer term the drawn art arrives as images and the procedural textures are shaders, so no canvas readback is needed.
+- Firefox for Android: right after load it showed 30 fps with CPU-backed canvases against 49 with `gl-canvas=gpu` (one reading each). Check whether it settles, or whether CPU canvases cost something every frame.
 
 ## Done (recent)
 
+- Firefox for Android startup fixed: 16 s → 1.1 s on the test phone (Chrome 1.25–1.6 s). Cause: reading GPU-painted 2D canvases back for texture upload (13–105 s stalls). Fix: CPU-backed canvases (`willReadFrequently`), the default; `?gl-canvas=gpu` restores the old path. `gl-tex=bitmap` was slowest on both browsers and looked broken while loading on Firefox; don't use it.
 - M1 rework to the approved mock-ups: the phone is a camera onto the whole stage, crayon cut-out puppets with dangling legs and holds, depth planes, angled flats (see commit).
 - `TODO.md` added.
 - Cloudflare TURN Worker with a monthly cap: `worker/`, wired into `#/link` (4ca7750).
