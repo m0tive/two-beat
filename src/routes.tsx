@@ -17,6 +17,11 @@ export const routes: RouteObject[] = [
         lazy: async () => ({ Component: (await import('./pages/Link.tsx')).default }),
       },
       { path: '/m0', element: <Rehearsal /> },
+      // Lazy: three.js is only needed on the stage page, so keep it out of the main bundle.
+      {
+        path: '/m1',
+        lazy: async () => ({ Component: (await import('./pages/Stage.tsx')).default }),
+      },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

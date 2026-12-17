@@ -24,6 +24,13 @@ describe('routes', () => {
     expect(loaded.Component).toBe(Link);
   });
 
+  it('lazy-loads the stage prototype at /m1 and links it from the landing page', () => {
+    const route = matchRoutes(routes, '/m1')?.at(-1)?.route;
+    expect(typeof route?.lazy).toBe('function');
+    const router = createMemoryRouter(routes, { initialEntries: ['/'] });
+    expect(renderToString(<RouterProvider router={router} />)).toContain('href="/m1"');
+  });
+
   it('redirects unknown paths to the landing page', () => {
     const el = leafElement('/nope') as { type: unknown; props: { to: string } };
     expect(el.type).toBe(Navigate);

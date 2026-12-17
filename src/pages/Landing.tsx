@@ -37,6 +37,16 @@ export default function Landing() {
         </Link>
       </section>
       <section className="card">
+        <h2>The stage</h2>
+        <p>
+          A cardboard toy theatre with two rod puppets. Slide them left and right, switch between
+          them, and watch the camera whip across. Early and rough: placeholder art.
+        </p>
+        <Link className="btn big link-btn" to="/m1">
+          M1: stage and puppets (prototype)
+        </Link>
+      </section>
+      <section className="card">
         <h2>Test the connection</h2>
         <p>
           Two phones, one connection: does it hold, how far apart are the clocks, and can you talk?

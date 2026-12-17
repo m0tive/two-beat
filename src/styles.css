@@ -1261,3 +1261,168 @@ textarea.mono {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+/* ---- M1 stage prototype ---------------------------------------------------------------------- */
+.stage-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 520px);
+  margin: 0 auto;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  background: var(--kraft-bg);
+  background-blend-mode: multiply;
+}
+
+.stage-view {
+  position: relative;
+  flex: 0 0 60%;
+  min-height: 0;
+  background: #120e0a;
+  border-bottom: 4px solid var(--ink);
+  touch-action: none;
+}
+
+.stage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.stage-chip {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  z-index: 3;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  color: var(--ink);
+  background: var(--tape);
+  border: 0;
+  clip-path: var(--tape-clip);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.stage-back {
+  left: calc(10px + env(safe-area-inset-left));
+}
+
+.stage-debug-toggle {
+  right: calc(10px + env(safe-area-inset-right));
+}
+
+.stage-debug {
+  position: absolute;
+  top: calc(40px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  left: calc(8px + env(safe-area-inset-left));
+  z-index: 3;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink);
+  background: rgba(246, 241, 230, 0.93);
+  --muted: #4a3e30;
+}
+
+.stage-debug-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.stage-debug button {
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  background: var(--tape-deep);
+  border: 1px solid var(--ink);
+  cursor: pointer;
+}
+
+.stage-debug button.chosen {
+  background: var(--hl);
+  font-weight: 700;
+}
+
+.stage-mark-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 52px;
+  z-index: 2;
+  text-align: center;
+  font-family: var(--font-marker);
+  font-size: 0.85rem;
+  color: var(--paper);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+
+.stage-error {
+  position: absolute;
+  inset: 40% 12% auto;
+  margin: 0;
+  padding: 10px;
+  text-align: center;
+  background: var(--paper);
+  color: var(--bad-text);
+}
+
+.stage-thumbs {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
+    calc(12px + env(safe-area-inset-left));
+}
+
+.stage-speak,
+.stage-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 0;
+  font-family: var(--font-marker);
+  font-size: 1.15rem;
+  color: var(--ink);
+  background: var(--paper);
+  clip-path: var(--torn-b);
+  border: 0;
+  text-align: center;
+}
+
+.stage-speak:disabled {
+  opacity: 0.55;
+}
+
+.stage-speak small,
+.stage-zone small {
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.stage-zone {
+  touch-action: none;
+  background: var(--tape-deep);
+  cursor: grab;
+}
+
+.stage-zone span {
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+}
