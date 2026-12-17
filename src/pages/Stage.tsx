@@ -6,8 +6,9 @@ import { StageRenderer } from '../stage/StageRenderer.ts';
 import { BUILD, builtText } from '../build.ts';
 import { buildDiagnostics } from '../stage/diagnostics.ts';
 import { loadFonts } from '../stage/fonts.ts';
+import { readGlOptions } from '../stage/glOptions.ts';
 import { GROUP_BLURB, GROUP_LABEL, GROUPS, type GroupId } from '../stage/loadPlan.ts';
-import { groupSummary, summary } from '../stage/startupPerf.ts';
+import { bakeSummary, glSummary, groupSummary, summary } from '../stage/startupPerf.ts';
 import {
   createStageSim,
   cycleSelected,
@@ -53,6 +54,8 @@ function describeFailure(
     `failures: ${diag.failures.join('; ') || 'none'}`,
     `errors: ${diag.errors.join('; ')}`,
     r ? summary(r.perf) : '',
+    r ? bakeSummary(r.perf) : '',
+    r ? glSummary(r.perf) : '',
   ].join('\n');
 }
 
@@ -97,9 +100,11 @@ export default function Stage() {
   const [fontsDone, setFontsDone] = useState(false);
   const [slow, setSlow] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [progress, setProgress] = useState({ done: 0, total: 0, group: 'house' as GroupId | null });
+  const [progress, setProgress] = useState({ done: 0, total: 0, group: 'box' as GroupId | null });
   const [perfLine, setPerfLine] = useState('startup: ...');
   const [groupLine, setGroupLine] = useState('');
+  const [bakeLine, setBakeLine] = useState('');
+  const [glLine, setGlLine] = useState('');
   const rendererRef = useRef<StageRenderer | null>(null);
   const fpsText = useRef('n/a');
 
@@ -112,7 +117,7 @@ export default function Stage() {
     // the run ends (a canvas React keeps would stay lost across a StrictMode remount).
     const canvas = document.createElement('canvas');
     canvas.className = 'stage-canvas';
-    canvas.setAttribute('aria-label', 'Cardboard stage with two puppets');
+    canvas.setAttribute('aria-label', 'Cardboard box stage with puppets');
     view.prepend(canvas);
     const abort = new AbortController();
     const sim = createStageSim();
@@ -153,7 +158,7 @@ export default function Stage() {
     window.addEventListener('error', onWinError);
     window.addEventListener('unhandledrejection', onRejection);
     try {
-      renderer = new StageRenderer(canvas, sim);
+      renderer = new StageRenderer(canvas, sim, readGlOptions());
     } catch (e) {
       fail('could not start WebGL', e);
       const cleanup = () => {
@@ -170,12 +175,15 @@ export default function Stage() {
     diag.perf = rd.perf;
     diag.failures = rd.failures;
     diag.progress = rd.progress;
+    rd.onSlow = (msg) => diag.errors.push(msg);
     rd.onProgress = (p) => {
       if (dead) return;
       setProgress({ done: p.done, total: p.total, group: rd.currentGroup });
       setReady(rd.ready);
       setPerfLine(summary(rd.perf));
       setGroupLine(groupSummary(rd.perf, GROUP_LABEL, GROUPS));
+      setBakeLine(bakeSummary(rd.perf));
+      setGlLine(glSummary(rd.perf));
       if (rd.failures.length) setDetails(describeFailure('texture failures', null, rd, diag));
     };
     // Fonts first (short timeout), painting meanwhile; nothing is shown until the fonts are in.
@@ -414,6 +422,12 @@ export default function Stage() {
               <span>{groupLine}</span>
             </div>
             <div className="stage-debug-row">
+              <span>{bakeLine}</span>
+            </div>
+            <div className="stage-debug-row">
+              <span>{glLine}</span>
+            </div>
+            <div className="stage-debug-row">
               <span>{perfLine}</span>
             </div>
             <div className="stage-debug-row">
@@ -466,7 +480,10 @@ export default function Stage() {
               <span className="stage-spinner" aria-label="Loading" />
             ) : (
               <div className="stage-loader-card">
-                <strong>Setting the stage…</strong>
+                <strong>
+                  <span className="stage-spinner stage-spinner-small" aria-hidden="true" />
+                  Setting the stage…
+                </strong>
                 <span className="stage-loader-blurb">
                   {progress.group ? GROUP_BLURB[progress.group] : ''}
                 </span>

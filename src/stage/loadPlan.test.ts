@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   createTracker,
+  GROUP_LABEL,
+  GROUPS,
   groupOfKind,
   kindRank,
   orderTasks,
+  planLoadTick,
+  REVEAL_GAP_MS,
+  STALE_RENDER_MS,
   revealProgress,
   runSlice,
   type LoadTask,
 } from './loadPlan.ts';
-import { ALL_PIECES } from './set.ts';
+import { SCENERY } from './set.ts';
 
 const task = (name: string, group: LoadTask['group'], run = () => {}): LoadTask => ({
   name,
@@ -17,27 +22,28 @@ const task = (name: string, group: LoadTask['group'], run = () => {}): LoadTask 
 });
 
 describe('groups', () => {
-  it('puts floor, sky, curtains and house in the first group and props in scenery', () => {
-    for (const k of ['floor', 'sky', 'curtain', 'valance', 'audience', 'roof', 'lamps'] as const)
-      expect(groupOfKind(k)).toBe('house');
-    for (const k of ['hills', 'tree', 'castle', 'bush', 'crate', 'sun', 'bunting'] as const)
-      expect(groupOfKind(k)).toBe('scenery');
+  it('names the reveal groups box+lawn, scenery, actors in that order', () => {
+    expect(GROUPS).toEqual(['box', 'scenery', 'actors']);
+    expect(GROUP_LABEL.box).toBe('box+lawn');
   });
 
-  it('ranks every piece kind and starts with the floor', () => {
-    const house = ALL_PIECES.filter((p) => groupOfKind(p.kind) === 'house').map((p) => p.kind);
-    const first = [...house].sort((a, b) => kindRank(a) - kindRank(b))[0];
-    expect(first).toBe('floor');
-    for (const p of ALL_PIECES) expect(kindRank(p.kind)).toBeGreaterThanOrEqual(0);
+  it('puts every painted set piece in scenery (the box and lawn are baked, not painted)', () => {
+    for (const p of SCENERY) expect(groupOfKind(p.kind)).toBe('scenery');
+  });
+
+  it('ranks every piece kind and paints the back wall first', () => {
+    const first = [...SCENERY].sort((a, b) => kindRank(a.kind) - kindRank(b.kind))[0];
+    expect(first?.kind).toBe('backwall');
+    for (const p of SCENERY) expect(kindRank(p.kind)).toBeGreaterThanOrEqual(0);
   });
 
   it('orders tasks by group, keeping the order inside a group', () => {
     const t = [
       task('a1', 'actors'),
       task('s1', 'scenery'),
-      task('h1', 'house'),
+      task('h1', 'box'),
       task('s2', 'scenery'),
-      task('h2', 'house'),
+      task('h2', 'box'),
     ];
     expect(orderTasks(t).map((x) => x.name)).toEqual(['h1', 'h2', 's1', 's2', 'a1']);
   });
@@ -48,7 +54,7 @@ describe('runSlice', () => {
     let clock = 0;
     const ran: string[] = [];
     const mk = (n: string, cost: number) =>
-      task(n, 'house', () => {
+      task(n, 'box', () => {
         ran.push(n);
         clock += cost;
       });
@@ -65,8 +71,8 @@ describe('runSlice', () => {
     let clock = 0;
     const seen: [string, number, boolean][] = [];
     const q = [
-      task('ok', 'house', () => (clock += 7)),
-      task('bad', 'house', () => {
+      task('ok', 'box', () => (clock += 7)),
+      task('bad', 'box', () => {
         clock += 3;
         throw new Error('boom');
       }),
@@ -83,17 +89,17 @@ describe('runSlice', () => {
 describe('tracker', () => {
   it('counts progress and says when a group completes', () => {
     const tasks = [
-      task('h1', 'house'),
-      task('h2', 'house'),
+      task('h1', 'box'),
+      task('h2', 'box'),
       task('s1', 'scenery'),
       task('a1', 'actors'),
     ];
     const tr = createTracker(tasks);
     expect(tr.total()).toBe(4);
-    expect(tr.current()).toBe('house');
-    expect(tr.finish('house')).toBeNull();
-    expect(tr.groupFraction('house')).toBe(0.5);
-    expect(tr.finish('house')).toBe('house');
+    expect(tr.current()).toBe('box');
+    expect(tr.finish('box')).toBeNull();
+    expect(tr.groupFraction('box')).toBe(0.5);
+    expect(tr.finish('box')).toBe('box');
     expect(tr.current()).toBe('scenery');
     expect(tr.finish('scenery')).toBe('scenery');
     expect(tr.finish('actors')).toBe('actors');
@@ -121,8 +127,8 @@ describe('abort', () => {
     const ran: string[] = [];
     const ctl = new AbortController();
     const queue = [
-      task('a', 'house', () => ran.push('a')),
-      task('b', 'house', () => {
+      task('a', 'box', () => ran.push('a')),
+      task('b', 'box', () => {
         ran.push('b');
         ctl.abort();
       }),
@@ -140,8 +146,72 @@ describe('abort', () => {
   it('an already-aborted signal runs nothing', () => {
     const ctl = new AbortController();
     ctl.abort();
-    const queue = [task('a', 'house')];
+    const queue = [task('a', 'box')];
     expect(runSlice(queue, 50, () => 0, { onTask: () => {} }, ctl.signal)).toBe(0);
     expect(queue).toHaveLength(1);
+  });
+});
+
+describe('retrying tasks', () => {
+  it('puts a task that is not ready at the back and runs it once it is', () => {
+    let ready = false;
+    const order: string[] = [];
+    const queue = [
+      task('wait', 'box', () => (ready ? void order.push('wait') : 'retry')),
+      task('b', 'scenery', () => {
+        order.push('b');
+        ready = true;
+      }),
+    ];
+    const ran: string[] = [];
+    runSlice(queue, 1000, () => 0, { onTask: (t) => ran.push(t.name) });
+    expect(order).toEqual(['b', 'wait']);
+    expect(ran).toEqual(['b', 'wait']);
+    expect(queue).toHaveLength(0);
+  });
+
+  it('stops the slice when every remaining task is waiting, leaving them queued', () => {
+    const queue = [task('a', 'box', () => 'retry'), task('b', 'box', () => 'retry')];
+    const n = runSlice(queue, 1000, () => 0, { onTask: () => {} });
+    expect(n).toBe(0);
+    expect(queue.map((t) => t.name)).toEqual(['a', 'b']);
+  });
+});
+
+describe('planLoadTick', () => {
+  const base = {
+    now: 10_000,
+    ready: false,
+    gateOpen: true,
+    waiting: 1,
+    lastRevealAt: 0,
+    anims: 0,
+    dirty: false,
+    lastRenderAt: 10_000,
+  };
+
+  it('shows a waiting group once the gap has passed, on the timer alone', () => {
+    expect(planLoadTick(base).reveal).toBe(true);
+    expect(planLoadTick({ ...base, lastRevealAt: base.now - REVEAL_GAP_MS + 1 }).reveal).toBe(
+      false,
+    );
+    expect(planLoadTick({ ...base, gateOpen: false }).reveal).toBe(false);
+    expect(planLoadTick({ ...base, waiting: 0 }).reveal).toBe(false);
+  });
+
+  it('draws a frame itself only when something moves and rAF has not drawn lately', () => {
+    expect(planLoadTick({ ...base, anims: 1 }).render).toBe(false);
+    expect(
+      planLoadTick({ ...base, anims: 1, lastRenderAt: base.now - STALE_RENDER_MS }).render,
+    ).toBe(true);
+    expect(planLoadTick({ ...base, lastRenderAt: 0 }).render).toBe(false);
+    expect(planLoadTick({ ...base, dirty: true, lastRenderAt: 0 }).render).toBe(true);
+  });
+
+  it('does nothing once the stage is ready', () => {
+    expect(planLoadTick({ ...base, ready: true, anims: 2, lastRenderAt: 0 })).toEqual({
+      reveal: false,
+      render: false,
+    });
   });
 });

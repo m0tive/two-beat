@@ -14,9 +14,11 @@ export const LOOK_TAP_MAX_MS = 400;
 export const LOOK_DRAG_START_PX = 7;
 
 /** Caps on how far the picture can be pulled (NDC) and zoomed (log scale). */
-export const LOOK_CAP = { x: 0.3, y: 0.16, zoomIn: Math.log(1.5), zoomOut: Math.log(1.18) };
+export const LOOK_CAP = { x: 3.4, y: 0.22, zoomIn: Math.log(1.5), zoomOut: Math.log(1.18) };
 /** Initial slope of the rubber band: the picture follows this fraction of the finger at first. */
 export const LOOK_RESIST = 0.55;
+/** Pan moves the picture this many times the finger travel at first, so one swipe can reach the box edge. */
+export const LOOK_PAN_GAIN = 4;
 /** Log-zoom per wheel pixel (and per pixel of trackpad pinch, which arrives as ctrl+wheel). */
 export const WHEEL_ZOOM_PER_PX = 0.0035;
 /** Seconds after the last wheel event before the view springs back. */
@@ -272,8 +274,8 @@ export class LookGesture {
     const rawX = this.baseX + (c.x - this.anchorX);
     const rawY = this.baseY + (c.y - this.anchorY);
     return {
-      x: rubberBand(rawX / (this.view.w / 2), LOOK_CAP.x),
-      y: rubberBand(-rawY / (this.view.h / 2), LOOK_CAP.y),
+      x: rubberBand((rawX / (this.view.w / 2)) * LOOK_PAN_GAIN, LOOK_CAP.x),
+      y: rubberBand((-rawY / (this.view.h / 2)) * LOOK_PAN_GAIN * 0.5, LOOK_CAP.y),
       z: rubberBandAsym(this.rawZoom(), LOOK_CAP.zoomIn, LOOK_CAP.zoomOut),
       cx: this.cx,
       cy: this.cy,

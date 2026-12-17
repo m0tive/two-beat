@@ -1,20 +1,42 @@
 import { createLook, LOOK_REST, stepLook, type LookState, type LookTarget } from './lookAround.ts';
 import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
 
-/** The phone is a perspective camera in the audience looking into one whole stage. */
-export const FOV_DEG = 58;
+/**
+ * The phone is a perspective camera far out in front of the box, high up and looking down, with a
+ * long (narrow) lens so the box reads as a shallow diorama. World units: see set.ts (U = one actor).
+ */
+export const FOV_DEG = 16;
 const TAN_HALF = Math.tan((FOV_DEG * Math.PI) / 360);
+/**
+ * The picture is stretched vertically by 1/cos(elevation), so things standing upright are not
+ * foreshortened by the high camera while the floor still recedes (the way the mock-ups draw it).
+ * The renderer applies the same factor to its projection matrix.
+ */
+export const V_STRETCH = 1 / Math.cos((38 * Math.PI) / 180);
+const TAN_HALF_Y = TAN_HALF / V_STRETCH;
 
-/** What the camera has to fit: visible world size on the focus plane (width, height). */
-export const WIDE_FIT = { w: 9.4, h: 17 };
-export const ZOOM_FIT = { w: 4.7, h: 7.4 };
-/** Wide shot looks at this height; the zoomed shot looks this far below the torso. */
-export const WIDE_FOCUS_Y = 3.3;
-export const ZOOM_Y_OFFSET = 0.95;
-export const CAM_LIMIT_X = 6.2;
-/** Elevation of the camera above the focus, degrees (higher when wide, so the boards read). */
-const EL_WIDE = 11;
-const EL_ZOOM = 4;
+/**
+ * What the camera has to fit: visible world size on the focus plane (width, height). The wide shot
+ * shows the box's full height (a little above the top edge, a little lawn below the front lip) and
+ * about 40% of the opening's width (1.7 actors) on a portrait phone.
+ */
+export const WIDE_FIT = { w: 6.1, h: 13.8 };
+/** The zoomed shot: the actor fills about half the screen height. */
+export const ZOOM_FIT = { w: 3.2, h: 5.8 };
+/** Where the wide shot looks (the middle of the box, so the whole box height is framed). */
+export const WIDE_FOCUS_Y = 2.8;
+export const WIDE_FOCUS_Z = -2.7;
+/** The zoomed shot looks this far below the torso (negative: above it, so the actor sits low). */
+export const ZOOM_Y_OFFSET = -0.5;
+/** How far the camera's focus may be pulled sideways (past this the box edge and garden show). */
+export const CAM_LIMIT_X = 6.4;
+/** The wide shot sits this fraction of the way to the player (so it is centred near them). */
+export const WIDE_FOLLOW = 0.6;
+/** While a torso is dragged in the wide shot, the camera follows once it leaves this much of the half width. */
+export const WIDE_LEAD_MARGIN = 0.3;
+/** Elevation of the camera above the focus, degrees: about 38 wide, a little lower zoomed. */
+const EL_WIDE = 38;
+const EL_ZOOM = 32;
 
 export type CameraMode = 'wide' | 'zoom';
 
@@ -34,16 +56,19 @@ export interface CameraState {
   look: LookState;
 }
 
-export const createCamera = (aspect = 0.5): CameraState => ({
-  fx: { x: 0, v: 0 },
+export const createCamera = (aspect = 0.5, startX = 0): CameraState => ({
+  fx: { x: wideFocusX(startX), v: 0 },
   fy: { x: WIDE_FOCUS_Y, v: 0 },
-  fz: { x: 0, v: 0 },
+  fz: { x: WIDE_FOCUS_Z, v: 0 },
   dist: { x: fitDistance(WIDE_FIT, aspect), v: 0 },
   mode: 'wide',
   slot: 0,
   whip: 0,
   look: createLook(),
 });
+
+/** Where the wide shot looks across the box for a player standing at `x`. */
+export const wideFocusX = (x: number): number => clamp(x * WIDE_FOLLOW, -CAM_LIMIT_X, CAM_LIMIT_X);
 
 /** Distance at which a `fit.w` by `fit.h` area on the focus plane fills the view (the tighter axis). */
 export function fitDistance(fit: { w: number; h: number }, aspect: number): number {
@@ -55,7 +80,7 @@ export function fitDistance(fit: { w: number; h: number }, aspect: number): numb
 export const wideDistance = (aspect: number): number => fitDistance(WIDE_FIT, aspect);
 export const zoomDistance = (aspect: number): number => fitDistance(ZOOM_FIT, aspect);
 
-/** Half the visible width and height of the plane `dist` in front of the camera. */
+/** Half the visible width and height (world units; vertical in upright units) of the plane `dist` in front of the camera. */
 export function viewHalfSize(dist: number, aspect: number): { w: number; h: number } {
   const h = dist * TAN_HALF;
   return { w: h * aspect, h };
@@ -106,9 +131,9 @@ export function stepCamera(cam: CameraState, inp: CameraInput, dt: number): void
   cam.whip = Math.max(0, cam.whip - dt);
   const zoom = cam.mode === 'zoom' && inp.subject !== null;
   const aspect = inp.aspect;
-  let gx = 0;
+  let gx = inp.subject ? wideFocusX(inp.subject.x) : 0;
   let gy = WIDE_FOCUS_Y;
-  let gz = 0;
+  let gz = WIDE_FOCUS_Z;
   let gd = wideDistance(aspect);
   if (zoom && inp.subject) {
     gd = zoomDistance(aspect);
@@ -121,10 +146,18 @@ export function stepCamera(cam: CameraState, inp: CameraInput, dt: number): void
       gy = windowFollow(cam.fy.x, inp.lead.y - ZOOM_Y_OFFSET, half.h * 0.05);
     }
     gx = clamp(gx, -CAM_LIMIT_X, CAM_LIMIT_X);
+  } else if (inp.lead) {
+    // Dragging the player toward an edge of the box: the camera follows, so the edge shows.
+    const half = viewHalfSize(gd, aspect);
+    gx = clamp(
+      windowFollow(cam.fx.x, inp.lead.x, half.w * WIDE_LEAD_MARGIN),
+      -CAM_LIMIT_X,
+      CAM_LIMIT_X,
+    );
   }
   // Look-around springs always run (so they settle after a cut); cameraPose applies them.
   stepLook(cam.look, zoom ? LOOK_REST : (inp.look ?? LOOK_REST), dt);
-  const chase = zoom && inp.lead !== null;
+  const chase = inp.lead !== null;
   const whipping = cam.whip > 0;
   const k = whipping ? 200 : chase ? 90 : 24;
   const z = whipping ? 0.5 : chase ? 0.85 : 1;
@@ -206,8 +239,8 @@ export function project(
   const { f, r, u } = basis(c);
   const d = sub([x, y, z], [c.px, c.py, c.pz]);
   const depth = dot(d, f);
-  const s = 1 / Math.max(1e-6, depth * TAN_HALF);
-  return { nx: (dot(d, r) * s) / c.aspect, ny: dot(d, u) * s, depth };
+  const k = Math.max(1e-6, depth);
+  return { nx: dot(d, r) / (k * TAN_HALF) / c.aspect, ny: dot(d, u) / (k * TAN_HALF_Y), depth };
 }
 
 /** Where a ray through screen point (nx, ny) meets the plane z = `planeZ`; null if it never does. */
@@ -219,9 +252,9 @@ export function unproject(
 ): { x: number; y: number } | null {
   const { f, r, u } = basis(c);
   const dir: V3 = [
-    f[0] + r[0] * nx * TAN_HALF * c.aspect + u[0] * ny * TAN_HALF,
-    f[1] + r[1] * nx * TAN_HALF * c.aspect + u[1] * ny * TAN_HALF,
-    f[2] + r[2] * nx * TAN_HALF * c.aspect + u[2] * ny * TAN_HALF,
+    f[0] + r[0] * nx * TAN_HALF * c.aspect + u[0] * ny * TAN_HALF_Y,
+    f[1] + r[1] * nx * TAN_HALF * c.aspect + u[1] * ny * TAN_HALF_Y,
+    f[2] + r[2] * nx * TAN_HALF * c.aspect + u[2] * ny * TAN_HALF_Y,
   ];
   if (Math.abs(dir[2]) < 1e-6) return null;
   const t = (planeZ - c.pz) / dir[2];

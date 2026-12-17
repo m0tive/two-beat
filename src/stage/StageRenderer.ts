@@ -2,35 +2,57 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  DataTexture,
   DoubleSide,
   FrontSide,
   Group,
+  LineBasicMaterial,
+  LineLoop,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
+  Shape,
+  ShapeGeometry,
+  Path,
+  RepeatWrapping,
+  SRGBColorSpace,
   WebGLRenderer,
   type Material,
+  Texture,
 } from 'three';
-import { FOV_DEG } from './cameraRig.ts';
+import { Baker } from './bake.ts';
+import { CARD_TILE, cutEdge, guideLine, openingOutline, OUTER } from './boxGeometry.ts';
+import { FOV_DEG, V_STRETCH } from './cameraRig.ts';
 import { ell, makeCanvas, stroke } from './crayon.ts';
+import {
+  arrowsCanvas,
+  cutHereCanvas,
+  edgeCanvas,
+  labelCanvas,
+  stickerCanvas,
+  tapeCanvas,
+} from './decals.ts';
 import { layoutPuppet, LIMB_IDS, type PuppetState } from './puppetSim.ts';
 import {
   atlasRects,
   drawAtlas,
+  JESTER,
   LADY,
   PRINCE,
+  SQUIRE,
   type Atlas,
   type Cell,
   type Palette,
 } from './puppetArt.ts';
-import { ALL_PIECES, type SetPiece } from './set.ts';
+import { BOX, LAWN, SCENERY, U, type SetPiece } from './set.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { PARTS, type PartSpec } from './skeleton.ts';
 import { makeRng } from './rng.ts';
 import { poseOf, type StageSim } from './stageSim.ts';
-import { toTexture } from './textures.ts';
+import { bitmapTexture, dataTexture, readPixels, toTexture, type PixelSource } from './textures.ts';
+import { DEFAULT_GL_OPTIONS, describeGlOptions, type GlOptions } from './glOptions.ts';
 import { createPerf, timed, type PerfLog } from './startupPerf.ts';
 import {
   createTracker,
@@ -39,6 +61,8 @@ import {
   kindRank,
   LOADING_RENDER_GAP_BUSY_MS,
   LOADING_RENDER_GAP_MS,
+  LOAD_TICK_MS,
+  planLoadTick,
   orderTasks,
   REVEAL_GAP_MS,
   revealProgress,
@@ -52,18 +76,49 @@ import {
 import { live } from './liveCounters.ts';
 import { pixelRatioFor, wantsMsaa } from './quality.ts';
 
-type Canvas = HTMLCanvasElement | OffscreenCanvas;
+/** A painted canvas on its way to a texture: as is, as an ImageBitmap, or as raw pixels. */
+type Source = HTMLCanvasElement | ImageBitmap | PixelSource;
+
+/** Steps whose duration says the GPU (or its driver) is the problem. */
+const GPU_STEP = /^(compile|bake|gpu upload|render reveal)/;
+/** A GPU step longer than this is reported in the errors. */
+const SLOW_STEP_MS = 5000;
 
 /** Reused scratch for quad corners (poseRig runs every frame; no allocations there). */
 const QX = new Float32Array(4);
 const QY = new Float32Array(4);
 
 /** How far (world units, up) each group slides while it is revealed. */
-const SLIDE_Y: Record<GroupId, number> = { house: 0, scenery: -1.4, actors: -0.8 };
+const SLIDE_Y: Record<GroupId, number> = { box: 0, scenery: -1.4, actors: -0.8 };
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
-const AUDIENCE_TINT: Record<number, number> = { 1: 0.7, 2: 0.46, 3: 0.3 };
+
+/**
+ * Bake sizes (px): modest, because first-use GPU cost is what slows phones. The card tile covers
+ * CARD_TILE world units. Lawn and garden are out of focus anyway: small, no mipmaps.
+ */
+const BAKE = {
+  card: { w: 512, h: 512 },
+  floor: { w: 1024, h: 512 },
+  lawn: { w: 512, h: 256 },
+  garden: { w: 256, h: 128 },
+} as const;
+
+const WHITE = new Color(1, 1, 1);
+
+const PALETTES: Palette[] = [PRINCE, LADY, JESTER, SQUIRE];
+
+/** A material that fades in with its group: `tint` is its resting brightness. */
+interface Fade {
+  mat: MeshBasicMaterial;
+  tint: number;
+  /** Fades opacity (up to this) instead of brightness: for see-through decals and shadows. */
+  alpha?: number;
+  flat: Color;
+  /** Wears its real texture (set once the texture is on). */
+  textured: boolean;
+}
 
 interface PuppetRig {
   mesh: Mesh;
@@ -78,6 +133,83 @@ interface PuppetRig {
 
 const MARKERS = LIMB_IDS.length;
 
+type BakeName = keyof typeof BAKE;
+
+/** A soft dark blob, used for every shadow on the floor. */
+function shadowCanvas(): HTMLCanvasElement {
+  const [sc, sctx] = makeCanvas(128, 64);
+  const g = sctx.createRadialGradient(64, 32, 2, 64, 32, 60);
+  g.addColorStop(0, 'rgba(30,20,10,0.55)');
+  g.addColorStop(1, 'rgba(30,20,10,0)');
+  sctx.fillStyle = g;
+  sctx.fillRect(0, 0, 128, 64);
+  return sc;
+}
+
+/**
+ * One side wall of the box at x, running from the front (z = 0, top at yTop) back to z = -depth
+ * (top at yBack), with uvs in card-tile units. `facePlusX` is the way the visible face points.
+ */
+function sideGeo(
+  x: number,
+  yBottom: number,
+  yTop: number,
+  yBack: number,
+  depth: number,
+  facePlusX: boolean,
+): BufferGeometry {
+  const pts = [
+    [0, yBottom],
+    [-depth, yBottom],
+    [-depth, yBack],
+    [0, yTop],
+  ] as const;
+  const pos = new Float32Array(12);
+  const uv = new Float32Array(8);
+  pts.forEach(([z, y], i) => {
+    pos.set([x, y, z], i * 3);
+    uv.set([-z / CARD_TILE, y / CARD_TILE], i * 2);
+  });
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setAttribute('uv', new BufferAttribute(uv, 2));
+  g.setIndex(facePlusX ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
+  return g;
+}
+
+/** What the browser and GPU report, for the debug panel and Copy details (blocked strings are fine). */
+function readGlInfo(r: WebGLRenderer): Record<string, string | number | boolean> {
+  const gl = r.getContext();
+  const info: Record<string, string | number | boolean> = {};
+  const safe = (f: () => string | number | boolean) => {
+    try {
+      return f();
+    } catch {
+      return 'n/a';
+    }
+  };
+  info.webgl = r.capabilities.isWebGL2 ? 'WebGL2' : 'WebGL1';
+  info.version = safe(() => String(gl.getParameter(gl.VERSION)));
+  info.maxTextureSize = safe(() => Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+  info.maxAnisotropy = r.capabilities.getMaxAnisotropy();
+  info.parallelShaderCompile = !!gl.getExtension('KHR_parallel_shader_compile');
+  info.precision = r.capabilities.precision;
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  info.renderer = safe(() =>
+    String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+  );
+  info.vendor = safe(() => String(gl.getParameter(dbg ? dbg.UNMASKED_VENDOR_WEBGL : gl.VENDOR)));
+  return info;
+}
+
+/** Scale a plane's uvs so the card tile repeats every CARD_TILE world units. */
+function uvTile(g: PlaneGeometry): void {
+  const { width, height } = g.parameters;
+  const uv = g.getAttribute('uv') as BufferAttribute;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, (uv.getX(i) * width) / CARD_TILE, (uv.getY(i) * height) / CARD_TILE);
+}
+
 /** Everything that touches three.js. Reads the pure sim each frame; never owns game state. */
 export class StageRenderer {
   readonly renderer: WebGLRenderer;
@@ -91,20 +223,20 @@ export class StageRenderer {
   /** Pixel ratio actually used (capped; lower on Firefox). */
   readonly pixelRatio: number;
   private groups: Record<GroupId, Group> = {
-    house: new Group(),
+    box: new Group(),
     scenery: new Group(),
     actors: new Group(),
   };
   readonly perf: PerfLog = createPerf();
-  /** Textures painted so far out of the total; `done === total` once the crayon art is all in. */
+  /** Tasks done out of the total; `done === total` once everything is painted, baked and uploaded. */
   readonly progress = { done: 0, total: 0 };
-  /** Errors from painting or uploading; each affected piece keeps its flat-colour version. */
+  /** Errors from painting, baking or uploading; each affected piece keeps its flat-colour version. */
   readonly failures: string[] = [];
   onProgress: ((p: { done: number; total: number }) => void) | null = null;
   /** True once every group is painted, shown and faded in: the stage may be touched. */
   ready = false;
   /** Group being painted now (for the loader text), or null when done. */
-  currentGroup: GroupId | null = 'house';
+  currentGroup: GroupId | null = 'box';
   private tasks: LoadTask[] = [];
   private tracker: Tracker | null = null;
   private started = false;
@@ -115,24 +247,36 @@ export class StageRenderer {
   private shown = new Set<GroupId>();
   private lastRevealAt = -1e9;
   private revealTimer = 0;
-  private anims: {
-    group: GroupId;
-    start: number;
-    mats: { mat: MeshBasicMaterial; tint: number }[];
-  }[] = [];
+  private anims: { group: GroupId; start: number }[] = [];
   private dirty = true;
   private lastEmitAt = 0;
   private lastRenderAt = 0;
-  private revealTag: string | null = null;
-  private canvases = new Map<string, Canvas>();
+  private canvases = new Map<string, Source>();
+  private pendingBitmaps = new Set<string>();
+  private loadTimer = 0;
+  private lastBeat = 0;
+  /** Told when a GPU step takes over SLOW_STEP_MS (wired to the diagnostics errors). */
+  onSlow: ((msg: string) => void) | null = null;
+  private revealTags: string[] = [];
   private slots = new Map<string, { mat: MeshBasicMaterial; piece: SetPiece }[]>();
+  private fades: Record<GroupId, Fade[]> = { box: [], scenery: [], actors: [] };
+  private fadeOf = new Map<MeshBasicMaterial, Fade>();
+  private baker: Baker;
+  /** Card-textured materials, waiting for the card bake. */
+  private cardMats: Fade[] = [];
+  private bakeMats: Record<Exclude<BakeName, 'card'>, MeshBasicMaterial> | null = null;
+  private decalMats = new Map<string, MeshBasicMaterial>();
+  private shadowTex: Texture;
+  /** 1x1 stand-in map, so every material compiles its textured program up front. */
+  private blank: Texture;
 
   constructor(
     canvas: HTMLCanvasElement,
     private sim: StageSim,
+    private opts: GlOptions = DEFAULT_GL_OPTIONS,
   ) {
     const ua = navigator.userAgent;
-    const dpr = pixelRatioFor(ua, window.devicePixelRatio || 1);
+    const dpr = pixelRatioFor(ua, window.devicePixelRatio || 1, opts.pr);
     this.pixelRatio = dpr;
     this.msaa = wantsMsaa(ua, dpr);
     this.renderer = timed(
@@ -147,17 +291,26 @@ export class StageRenderer {
         }),
     );
     live().renderers++;
+    this.perf.options = describeGlOptions(opts);
+    this.perf.gl = readGlInfo(this.renderer);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setClearColor(0x0d0b12, 1);
-    this.camera = new PerspectiveCamera(FOV_DEG, 0.5, 0.5, 140);
+    this.camera = new PerspectiveCamera(FOV_DEG, 0.5, 10, 320);
     for (const g of GROUPS) {
       this.groups[g].visible = false;
       this.scene.add(this.groups[g]);
     }
-    timed(this.perf, 'build scene', () => this.buildTheatre());
-    const pals: Palette[] = [PRINCE, LADY];
+    this.baker = new Baker(this.renderer);
+    this.blank = this.track(new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1));
+    this.blank.colorSpace = SRGBColorSpace;
+    this.blank.needsUpdate = true;
+    this.shadowTex = this.track(toTexture(shadowCanvas(), { mip: false }));
+    timed(this.perf, 'build scene', () => {
+      this.buildBox();
+      this.buildScenery();
+    });
     sim.puppets.forEach((p, i) =>
-      this.rigs.push(this.buildPuppet(p, pals[i % pals.length] ?? PRINCE)),
+      this.rigs.push(this.buildPuppet(p, PALETTES[i % PALETTES.length] ?? PRINCE)),
     );
     const ring = this.buildRing();
     this.ring = ring.mesh;
@@ -169,57 +322,295 @@ export class StageRenderer {
     return d;
   }
 
-  /** The whole set as flat-coloured cards; the crayon art is swapped in by the paint queue. */
-  private buildTheatre() {
-    for (const piece of ALL_PIECES) {
-      const key = textureKey(piece);
-      const geo = this.track(new PlaneGeometry(piece.w, piece.h));
-      const soft = piece.kind === 'lamps';
-      const mat = this.track(
-        new MeshBasicMaterial({
-          alphaTest: soft ? 0 : 0.45,
-          transparent: soft,
-          depthWrite: !soft,
-          side: piece.kind === 'roof' || piece.kind === 'floor' ? DoubleSide : FrontSide,
-        }),
+  /** A textured card material; `flat` is its colour until the art arrives, `tint` after. */
+  private basic(
+    group: GroupId,
+    flat: string,
+    tint = 1,
+    opts: { transparent?: boolean; alpha?: number; alphaTest?: number; side?: 0 | 1 | 2 } = {},
+  ): MeshBasicMaterial {
+    const mat = this.track(
+      new MeshBasicMaterial({
+        color: new Color(flat),
+        map: this.blank,
+        transparent: !!opts.transparent,
+        alphaTest: opts.alphaTest ?? 0,
+        side: opts.side ?? FrontSide,
+        depthWrite: !opts.transparent,
+      }),
+    );
+    const fade: Fade = {
+      mat,
+      tint,
+      alpha: opts.transparent ? (opts.alpha ?? 1) : undefined,
+      flat: new Color(flat),
+      textured: false,
+    };
+    this.fades[group].push(fade);
+    this.fadeOf.set(mat, fade);
+    return mat;
+  }
+
+  private addMesh(group: GroupId, geo: BufferGeometry, mat: Material, name: string): Mesh {
+    const mesh = new Mesh(this.track(geo), mat);
+    mesh.name = name;
+    this.groups[group].add(mesh);
+    return mesh;
+  }
+
+  /** A card-textured surface: the card tile repeats every CARD_TILE world units. */
+  private cardSurface(
+    geo: BufferGeometry,
+    tint: number,
+    name: string,
+    place: (m: Mesh) => void,
+    group: GroupId = 'box',
+  ): Mesh {
+    const mat = this.basic(group, '#c09a64', tint);
+    this.cardMats.push(this.fades[group][this.fades[group].length - 1] as Fade);
+    const mesh = this.addMesh(group, geo, mat, name);
+    place(mesh);
+    return mesh;
+  }
+
+  /** The cardboard box, the floor drawn on it, the lawn and the garden, all as flat placeholders. */
+  private buildBox() {
+    const W = BOX.openW;
+    const D = BOX.depth;
+    const H = OUTER.yMax;
+    // Front face with the hand-cut opening (ShapeGeometry triangulates the hole).
+    const outline = openingOutline();
+    const shape = new Shape();
+    shape.moveTo(-OUTER.w / 2, OUTER.yMin);
+    shape.lineTo(OUTER.w / 2, OUTER.yMin);
+    shape.lineTo(OUTER.w / 2, OUTER.yMax);
+    shape.lineTo(-OUTER.w / 2, OUTER.yMax);
+    shape.closePath();
+    const hole = new Path();
+    // Holes wind the other way round; the outline is counter-clockwise, so walk it backwards.
+    const n = outline.pts.length / 2;
+    for (let i = n - 1; i >= 0; i--) {
+      const x = outline.pts[i * 2] as number;
+      const y = outline.pts[i * 2 + 1] as number;
+      if (i === n - 1) hole.moveTo(x, y);
+      else hole.lineTo(x, y);
+    }
+    hole.closePath();
+    shape.holes.push(hole);
+    const faceGeo = new ShapeGeometry(shape);
+    const fuv = faceGeo.getAttribute('uv') as BufferAttribute;
+    const fpos = faceGeo.getAttribute('position') as BufferAttribute;
+    for (let i = 0; i < fuv.count; i++)
+      fuv.setXY(i, fpos.getX(i) / CARD_TILE, fpos.getY(i) / CARD_TILE);
+    this.cardSurface(faceGeo, 1, 'box front', () => {});
+    // The cut edge of the card around the opening.
+    const edge = cutEdge(outline);
+    const eg = new BufferGeometry();
+    eg.setAttribute('position', new BufferAttribute(edge.positions, 3));
+    eg.setAttribute('uv', new BufferAttribute(edge.uv, 2));
+    eg.setIndex(edge.index);
+    const edgeMat = this.basic('box', '#ffffff', 0.95, { side: DoubleSide });
+    const edgeTex = this.track(toTexture(edgeCanvas(), { mip: false }));
+    edgeTex.wrapS = edgeTex.wrapT = RepeatWrapping;
+    edgeMat.map = edgeTex;
+    this.textured(edgeMat);
+    this.addMesh('box', eg, edgeMat, 'box cut edge');
+    // Outer top and sides, seen when the camera is high and when it pans past an edge.
+    // The lid is cut away behind a short strip at the front (flaps off), so the camera looks down
+    // into the box over the top edge instead of seeing a deep slab of lid.
+    const lidD = BOX.lidDepth;
+    this.cardSurface(new PlaneGeometry(OUTER.w, lidD), 1.04, 'box top', (m) => {
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(0, OUTER.yMax, -lidD / 2);
+      uvTile(m.geometry as PlaneGeometry);
+    });
+    for (const sx of [-1, 1] as const) {
+      // Side walls slope down toward the back, where the box is cut lower.
+      this.cardSurface(
+        sideGeo(sx * (OUTER.w / 2), OUTER.yMin, H, BOX.backH, D, sx > 0),
+        0.8,
+        `box side ${sx}`,
+        () => {},
       );
-      if (soft) mat.opacity = 0.4;
-      mat.color = new Color(FLAT_COLOUR[piece.kind]).multiplyScalar(this.tintOf(piece));
-      const mesh = new Mesh(geo, mat);
-      this.place(mesh, piece);
-      mesh.name = piece.id;
-      this.groups[groupOfKind(piece.kind)].add(mesh);
+      // Inner walls face the inside; darker, as the light does not get in.
+      this.cardSurface(
+        sideGeo(sx * (W / 2), 0, H, BOX.backH, D, sx < 0),
+        0.58,
+        `inner wall ${sx}`,
+        () => {},
+      );
+    }
+    // Floor: the boards are drawn on the card by the floor bake.
+    const floorMat = this.basic('box', '#b98a55', 1);
+    const floor = this.addMesh('box', new PlaneGeometry(W, D), floorMat, 'floor');
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -D / 2);
+    // The lawn and the far garden.
+    const lawnMat = this.basic('box', '#6f8a4e', 1);
+    const lawn = this.addMesh(
+      'box',
+      new PlaneGeometry(LAWN.halfW * 2, LAWN.frontZ - LAWN.backZ),
+      lawnMat,
+      'lawn',
+    );
+    lawn.rotation.x = -Math.PI / 2;
+    lawn.position.set(0, LAWN.y, (LAWN.frontZ + LAWN.backZ) / 2);
+    const gardenMat = this.basic('box', '#9bb5c4', 1);
+    const garden = this.addMesh(
+      'box',
+      new PlaneGeometry(LAWN.halfW * 2, LAWN.gardenH),
+      gardenMat,
+      'garden',
+    );
+    garden.position.set(0, LAWN.y + LAWN.gardenH / 2, LAWN.gardenZ);
+    this.bakeMats = { floor: floorMat, lawn: lawnMat, garden: gardenMat };
+    // Pencil guide line, round the opening and not quite followed.
+    const gg = new BufferGeometry();
+    gg.setAttribute('position', new BufferAttribute(new Float32Array(guideLine()), 3));
+    const gm = this.track(
+      new LineBasicMaterial({ color: 0x3b3532, transparent: true, opacity: 0.5 }),
+    );
+    const guide = new LineLoop(this.track(gg), gm);
+    guide.name = 'pencil guide';
+    this.groups.box.add(guide);
+    // Hand-placed details: label, sticker, arrows, tape, "cut here". Textures arrive with the paint queue.
+    const decal = (key: string, x: number, y: number, w: number, h: number, rot = 0) => {
+      const mat = this.decalMats.get(key) ?? this.basic('box', '#ffffff', 1, { transparent: true });
+      this.decalMats.set(key, mat);
+      const m = this.addMesh('box', new PlaneGeometry(w, h), mat, `decal ${key}`);
+      m.position.set(x, y, 0.03);
+      m.rotation.z = rot;
+      return m;
+    };
+    const lipY = OUTER.yMin + BOX.lip / 2;
+    decal('label', -6.3, lipY + 0.02, 2.9, 1.64, 0.025);
+    decal('sticker', 6.3, lipY - 0.04, 3.4, 1.7, -0.02);
+    decal('arrows', 0.6, lipY + 0.05, 6.4, 1.42, 0.01);
+    decal('cut', -5.8, BOX.openH + 0.8, 2.4, 0.56, 0.015);
+    const tape = (x: number, y: number, rot: number) => decal('tape', x, y, 1.9, 0.66, rot);
+    tape(-7.35, BOX.openH - 0.1, -0.7);
+    tape(7.35, BOX.openH - 0.1, 0.7);
+    tape(-8.05, 4.6, Math.PI / 2 + 0.05);
+    tape(8.05, 1.6, Math.PI / 2 - 0.06);
+    tape(-7.4, 0.5, 0.65);
+    this.baker.add({
+      name: 'card',
+      mode: 0,
+      width: BAKE.card.w,
+      height: BAKE.card.h,
+      repeat: true,
+      aniso: 8,
+    });
+    this.baker.add({
+      name: 'floor',
+      mode: 1,
+      mips: this.opts.mips,
+      width: BAKE.floor.w,
+      height: BAKE.floor.h,
+      uniforms: { uSize: [W, D] },
+      aniso: 8,
+    });
+    this.baker.add({
+      name: 'lawn',
+      mode: 2,
+      width: BAKE.lawn.w,
+      height: BAKE.lawn.h,
+      mips: false,
+      uniforms: {
+        uLawn: [LAWN.halfW, LAWN.frontZ, LAWN.backZ, 0],
+        uBox: [-OUTER.w / 2, 0, OUTER.w / 2, -D],
+      },
+    });
+    this.baker.add({
+      name: 'garden',
+      mode: 3,
+      width: BAKE.garden.w,
+      height: BAKE.garden.h,
+      mips: false,
+    });
+  }
+
+  /** The set as flat-coloured cards; the crayon art is swapped in by the paint queue. */
+  private buildScenery() {
+    for (const piece of SCENERY) {
+      const key = textureKey(piece);
+      const mat = this.basic('scenery', FLAT_COLOUR[piece.kind], piece.tint, { alphaTest: 0.45 });
+      const mesh = this.addMesh('scenery', new PlaneGeometry(piece.w, piece.h), mat, piece.id);
+      mesh.position.set(piece.x, piece.y + piece.h / 2, piece.z);
+      mesh.rotation.set(0, piece.yaw, piece.tilt, 'YXZ');
+      if (piece.flip) mesh.scale.x = -1;
       const list = this.slots.get(key) ?? [];
       list.push({ mat, piece });
       this.slots.set(key, list);
+      if (piece.kind === 'backwall') continue;
+      // A soft shadow on the floor and (for flats on the floor) a kraft tab they stand in.
+      const shMat = this.basic('scenery', '#ffffff', 1, { transparent: true, alpha: 0.5 });
+      shMat.map = this.shadowTex;
+      this.textured(shMat);
+      shMat.polygonOffset = true;
+      shMat.polygonOffsetFactor = -2;
+      const sh = this.addMesh(
+        'scenery',
+        new PlaneGeometry(piece.w * 1.1, 0.8 * Math.min(1, piece.w / U + 0.5)),
+        shMat,
+        `${piece.id} shadow`,
+      );
+      sh.rotation.set(-Math.PI / 2, piece.yaw, 0, 'YXZ');
+      sh.position.set(piece.x + 0.25, 0.011, piece.z + 0.05);
+      if (piece.layer === 'backdrop') continue;
+      this.cardSurface(
+        new PlaneGeometry(Math.min(piece.w * 0.6, 2.2), 0.28 * U),
+        1.08,
+        `${piece.id} tab`,
+        (m) => {
+          m.rotation.set(-Math.PI / 2, piece.yaw, 0, 'YXZ');
+          m.position.set(piece.x, 0.014, piece.z + 0.18);
+          uvTile(m.geometry as PlaneGeometry);
+        },
+        'scenery',
+      );
     }
   }
 
-  private tintOf(piece: SetPiece): number {
-    return piece.kind === 'audience' ? (AUDIENCE_TINT[piece.variant ?? 1] ?? 1) : piece.tint;
-  }
-
-  /** Paint tasks for every texture, in reveal order: house, then scenery, then actors. */
+  /** Compile, paint, bake and GPU-upload tasks for every texture, in reveal order. */
   private queueTasks(): LoadTask[] {
     const tasks: LoadTask[] = [];
+    // Box and lawn. Compiles go first, one step per material group so a slow driver is pinpointed
+    // (in async mode they overlap with the painting below), then the decals and the bakes.
+    if (this.opts.compile !== 'lazy') {
+      tasks.push({ name: 'compile bake shader', group: 'box', run: () => this.compileBake() });
+      for (const g of GROUPS)
+        tasks.push({ name: `compile ${g}`, group: 'box', run: () => this.compileGroup(g) });
+    }
+    tasks.push({ name: 'paint decals', group: 'box', run: () => this.paintDecals() });
+    tasks.push({ name: 'bake card', group: 'box', run: () => this.applyBake('card') });
+    for (const key of this.decalMats.keys())
+      tasks.push({
+        name: `gpu upload decal ${key}`,
+        group: 'box',
+        run: () => this.uploadDecal(key),
+      });
+    for (const n of ['floor', 'lawn', 'garden'] as const)
+      tasks.push({ name: `bake ${n}`, group: 'box', run: () => this.applyBake(n) });
+    // Scenery, crayon on canvas.
     const keys = [...this.slots.keys()];
     const kindOf = (k: string) => (this.slots.get(k) as { piece: SetPiece }[])[0]?.piece.kind;
-    keys.sort((a, b) => kindRank(kindOf(a) ?? 'roof') - kindRank(kindOf(b) ?? 'roof'));
+    keys.sort((a, b) => kindRank(kindOf(a) ?? 'crate') - kindRank(kindOf(b) ?? 'crate'));
     for (const key of keys) {
       const kind = kindOf(key);
       if (!kind) continue;
       const group = groupOfKind(kind);
       tasks.push({ name: `paint ${key}`, group, run: () => this.paintKey(key) });
-      tasks.push({ name: `upload ${key}`, group, run: () => this.uploadKey(key) });
+      tasks.push({ name: `gpu upload ${key}`, group, run: () => this.uploadKey(key) });
     }
     for (const rig of this.rigs) {
       tasks.push({
         name: `paint atlas ${rig.name}`,
         group: 'actors',
-        run: () => this.canvases.set(`atlas ${rig.name}`, drawAtlas(rig.pal).canvas),
+        run: () => this.stash(`atlas ${rig.name}`, drawAtlas(rig.pal).canvas),
       });
       tasks.push({
-        name: `upload atlas ${rig.name}`,
+        name: `gpu upload atlas ${rig.name}`,
         group: 'actors',
         run: () => this.uploadAtlas(rig),
       });
@@ -227,38 +618,161 @@ export class StageRenderer {
     return orderTasks(tasks);
   }
 
+  /** Record a GPU-side wait (an async compile finishing) next to the steps. */
+  private note(what: string, t0: number) {
+    if (!this.disposed) this.perf.entries.push({ name: what, ms: performance.now() - t0 });
+  }
+
+  private compileFailed(what: string) {
+    return (e: unknown) =>
+      this.failures.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  private compileBake() {
+    const t0 = performance.now();
+    if (this.opts.compile === 'sync') {
+      this.baker.compileSync();
+      return;
+    }
+    this.baker
+      .compile()
+      .then(
+        () => this.note('compile bake shader (until ready)', t0),
+        this.compileFailed('compile bake shader'),
+      );
+  }
+
+  /**
+   * Compile the materials of one group (only that group is shown for the call). `sync` blocks
+   * here, which is what to measure on a slow driver; `async` starts it and notes when it is ready.
+   */
+  private compileGroup(g: GroupId) {
+    const t0 = performance.now();
+    for (const x of GROUPS) this.groups[x].visible = x === g;
+    try {
+      if (this.opts.compile === 'sync') this.renderer.compile(this.scene, this.camera);
+      else
+        this.renderer
+          .compileAsync(this.scene, this.camera)
+          .then(
+            () => this.note(`compile ${g} (until ready)`, t0),
+            this.compileFailed(`compile ${g}`),
+          );
+    } finally {
+      for (const x of GROUPS) this.groups[x].visible = this.shown.has(x);
+    }
+  }
+
+  /** Run one shader bake and put its texture on the surfaces that wear it. */
+  private applyBake(name: BakeName) {
+    const tex = this.baker.run(name);
+    if (name === 'card') {
+      for (const f of this.cardMats) {
+        f.mat.map = tex;
+        f.textured = true;
+        f.mat.needsUpdate = true;
+      }
+      return;
+    }
+    const mat = this.bakeMats?.[name];
+    if (!mat) return;
+    mat.map = tex;
+    this.textured(mat);
+    mat.needsUpdate = true;
+  }
+
+  /**
+   * Keep a painted canvas for upload, in the form the gl-tex switch asks for: the canvas itself,
+   * an ImageBitmap (made asynchronously; the upload step retries until it is ready) or raw pixels.
+   */
+  private stash(key: string, canvas: HTMLCanvasElement) {
+    switch (this.opts.tex) {
+      case 'bitmap':
+        this.pendingBitmaps.add(key);
+        createImageBitmap(canvas, { imageOrientation: 'flipY', premultiplyAlpha: 'none' }).then(
+          (b) => {
+            this.pendingBitmaps.delete(key);
+            if (this.disposed) b.close();
+            else this.canvases.set(key, b);
+          },
+          (e: unknown) => {
+            this.pendingBitmaps.delete(key);
+            this.failures.push(`bitmap ${key}: ${e instanceof Error ? e.message : String(e)}`);
+          },
+        );
+        return;
+      case 'data':
+        this.canvases.set(key, readPixels(canvas));
+        return;
+      default:
+        this.canvases.set(key, canvas);
+    }
+  }
+
+  /** A texture from whatever `stash` kept; null while an ImageBitmap is still being made. */
+  private takeTexture(key: string, aniso: number): Texture | null {
+    const src = this.canvases.get(key);
+    if (!src) {
+      if (this.pendingBitmaps.has(key)) return null;
+      throw new Error('nothing painted');
+    }
+    this.canvases.delete(key);
+    const o = { aniso, mip: this.opts.mips };
+    if (src instanceof HTMLCanvasElement) return this.track(toTexture(src, o));
+    if ('data' in src) return this.track(dataTexture(src, o));
+    return this.track(bitmapTexture(src, o));
+  }
+
+  /** The GPU upload of one texture, as its own step (initTexture). 'retry' while it is not ready. */
+  private upload(key: string, aniso: number, apply: (t: Texture) => void): void | 'retry' {
+    const tex = this.takeTexture(key, aniso);
+    if (!tex) return 'retry';
+    this.renderer.initTexture(tex);
+    apply(tex);
+  }
+
+  private paintDecals() {
+    this.stash('decal label', labelCanvas());
+    this.stash('decal sticker', stickerCanvas());
+    this.stash('decal arrows', arrowsCanvas());
+    this.stash('decal tape', tapeCanvas());
+    this.stash('decal cut', cutHereCanvas());
+  }
+
+  private uploadDecal(key: string) {
+    const mat = this.decalMats.get(key);
+    if (!mat) throw new Error(`no decal ${key}`);
+    return this.upload(`decal ${key}`, 4, (tex) => {
+      mat.map = tex;
+      this.textured(mat);
+      mat.needsUpdate = true;
+    });
+  }
+
   private paintKey(key: string) {
     const first = this.slots.get(key)?.[0];
     if (!first) return;
-    this.canvases.set(key, drawPiece(first.piece));
+    this.stash(key, drawPiece(first.piece));
   }
 
   private uploadKey(key: string) {
     const list = this.slots.get(key);
-    const first = list?.[0];
-    const canvas = this.canvases.get(key);
-    if (!list || !first || !canvas) throw new Error('nothing painted');
-    const tex = this.track(
-      toTexture(canvas as HTMLCanvasElement, { aniso: first.piece.kind === 'floor' ? 8 : 4 }),
-    );
-    this.renderer.initTexture(tex);
-    this.canvases.delete(key);
-    for (const { mat, piece } of list) {
-      mat.map = tex;
-      mat.color.setScalar(this.tintOf(piece));
-      mat.needsUpdate = true;
-    }
+    if (!list) throw new Error('nothing painted');
+    return this.upload(key, 4, (tex) => {
+      for (const { mat } of list) {
+        mat.map = tex;
+        this.textured(mat);
+        mat.needsUpdate = true;
+      }
+    });
   }
 
   private uploadAtlas(rig: PuppetRig) {
-    const canvas = this.canvases.get(`atlas ${rig.name}`);
-    if (!canvas) throw new Error('nothing painted');
-    const tex = this.track(toTexture(canvas as HTMLCanvasElement, { aniso: 4 }));
-    this.renderer.initTexture(tex);
-    this.canvases.delete(`atlas ${rig.name}`);
-    rig.mat.map = tex;
-    rig.mat.color.setScalar(1);
-    rig.mat.needsUpdate = true;
+    return this.upload(`atlas ${rig.name}`, 4, (tex) => {
+      rig.mat.map = tex;
+      this.textured(rig.mat);
+      rig.mat.needsUpdate = true;
+    });
   }
 
   /**
@@ -277,7 +791,41 @@ export class StageRenderer {
       () => this.openGate(),
       () => this.openGate(),
     );
+    this.lastBeat = performance.now();
+    this.loadTimer = window.setInterval(() => this.loadTick(), LOAD_TICK_MS);
     this.schedulePump();
+  }
+
+  /**
+   * The loader's own clock. rAF may be throttled (a busy or hidden tab) and timeouts may run late,
+   * so reveals and their fades are also driven from this interval; it also notices when the main
+   * thread was blocked for a long time and records it.
+   */
+  private loadTick() {
+    if (this.disposed) return;
+    const now = performance.now();
+    const lag = now - this.lastBeat - LOAD_TICK_MS;
+    this.lastBeat = now;
+    if (lag > 1000 && this.perf.stalls.length < 20)
+      this.perf.stalls.push({ atMs: now - this.perf.t0, lagMs: lag });
+    const plan = planLoadTick({
+      now,
+      ready: this.ready,
+      gateOpen: this.gateOpen,
+      waiting: this.completed.length,
+      lastRevealAt: this.lastRevealAt,
+      anims: this.anims.length,
+      dirty: this.dirty,
+      lastRenderAt: this.lastRenderAt,
+    });
+    if (plan.reveal) this.flushReveals();
+    if (plan.render) this.render();
+    if (this.ready) this.stopLoadTimer();
+  }
+
+  private stopLoadTimer() {
+    window.clearInterval(this.loadTimer);
+    this.loadTimer = 0;
   }
 
   private schedulePump() {
@@ -294,13 +842,14 @@ export class StageRenderer {
     live().pumps--;
     if (this.disposed || !this.tracker) return;
     const tracker = this.tracker;
-    runSlice(
+    const ran = runSlice(
       this.tasks,
       SLICE_BUDGET_MS,
       () => performance.now(),
       {
         onTask: (task, ms, error) => {
           this.perf.entries.push({ name: task.name, ms });
+          this.watch(task.name, ms);
           if (ms > this.perf.longestMs) this.perf.longestMs = ms;
           const gt = this.perf.groups[task.group];
           if (gt) gt.busyMs += ms;
@@ -327,8 +876,22 @@ export class StageRenderer {
       this.onProgress?.(this.progress);
     }
     this.flushReveals();
-    if (this.tasks.length) this.schedulePump();
+    if (this.tasks.length) {
+      // Nothing ran (every task is waiting on an ImageBitmap): do not spin, check again shortly.
+      if (ran === 0) {
+        live().pumps++;
+        window.setTimeout(this.pump, 5);
+      } else this.schedulePump();
+    }
   };
+
+  /** A GPU step that takes over 5 s is a finding: say so in the errors. */
+  private watch(name: string, ms: number) {
+    if (ms < SLOW_STEP_MS || !GPU_STEP.test(name)) return;
+    const msg = `slow GPU step: ${name} took ${Math.round(ms)} ms`;
+    this.failures.push(msg);
+    this.onSlow?.(msg);
+  }
 
   /** Show finished groups one at a time, each at least REVEAL_GAP_MS after the last. */
   private flushReveals() {
@@ -347,22 +910,29 @@ export class StageRenderer {
     this.flushReveals();
   }
 
-  private reveal(g: GroupId, now: number) {
-    const mats: { mat: MeshBasicMaterial; tint: number }[] = [];
-    if (g === 'actors') {
-      for (const rig of this.rigs) mats.push({ mat: rig.mat, tint: 1 });
-    } else {
-      for (const list of this.slots.values())
-        for (const { mat, piece } of list)
-          if (groupOfKind(piece.kind) === g) mats.push({ mat, tint: this.tintOf(piece) });
+  /** Set a faded material's brightness (or opacity) for reveal progress k (0..1). */
+  private applyFade(f: Fade, k: number) {
+    if (f.alpha !== undefined) {
+      f.mat.opacity = f.textured ? f.alpha * k : 0;
+      return;
     }
-    for (const m of mats) m.mat.color.setScalar(0);
+    f.mat.color.copy(f.textured ? WHITE : f.flat).multiplyScalar(f.tint * k);
+  }
+
+  /** The material now wears its real texture (so it drops its flat placeholder colour). */
+  private textured(mat: MeshBasicMaterial) {
+    const f = this.fadeOf.get(mat);
+    if (f) f.textured = true;
+  }
+
+  private reveal(g: GroupId, now: number) {
+    for (const f of this.fades[g]) this.applyFade(f, 0);
     this.groups[g].visible = true;
     this.groups[g].position.y = SLIDE_Y[g];
-    this.anims.push({ group: g, start: now, mats });
+    this.anims.push({ group: g, start: now });
     this.shown.add(g);
     this.lastRevealAt = now;
-    this.revealTag = `render reveal ${g}`;
+    this.revealTags.push(g);
     this.dirty = true;
     const gt = this.perf.groups[g];
     if (gt) gt.shownAtMs = now - this.perf.t0;
@@ -374,7 +944,7 @@ export class StageRenderer {
     const now = performance.now();
     this.anims = this.anims.filter((a) => {
       const k = revealProgress(now, a.start);
-      for (const m of a.mats) m.mat.color.setScalar(m.tint * k);
+      for (const f of this.fades[a.group]) this.applyFade(f, k);
       this.groups[a.group].position.y = SLIDE_Y[a.group] * (1 - k);
       return k < 1;
     });
@@ -403,20 +973,6 @@ export class StageRenderer {
     return this.dirty || this.anims.length > 0;
   }
 
-  private place(mesh: Mesh, p: SetPiece) {
-    if (p.kind === 'floor') {
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(p.x, p.y + 0.001, p.z);
-    } else if (p.kind === 'roof') {
-      mesh.rotation.x = Math.PI / 2;
-      mesh.position.set(p.x, p.y, p.z);
-    } else {
-      mesh.position.set(p.x, p.y + p.h / 2, p.z);
-      mesh.rotation.set(0, p.yaw, p.tilt, 'YXZ');
-    }
-    if (p.flip) mesh.scale.x = -1;
-  }
-
   private buildPuppet(p: PuppetState, pal: Palette): PuppetRig {
     const quads = PARTS.length + MARKERS;
     const geo = this.track(new BufferGeometry());
@@ -430,22 +986,15 @@ export class StageRenderer {
     geo.setAttribute('position', pos);
     geo.setAttribute('uv', uv);
     geo.setIndex(new BufferAttribute(index, 1));
-    const mat = this.track(new MeshBasicMaterial({ alphaTest: 0.42, side: DoubleSide }));
+    const mat = this.basic('actors', '#ffffff', 1, { alphaTest: 0.42, side: DoubleSide });
     mat.alphaToCoverage = this.msaa;
     const mesh = new Mesh(geo, mat);
     mesh.frustumCulled = false;
     this.groups.actors.add(mesh);
 
-    const [sc, sctx] = makeCanvas(128, 64);
-    const g = sctx.createRadialGradient(64, 32, 2, 64, 32, 60);
-    g.addColorStop(0, 'rgba(30,20,10,0.55)');
-    g.addColorStop(1, 'rgba(30,20,10,0)');
-    sctx.fillStyle = g;
-    sctx.fillRect(0, 0, 128, 64);
-    const stex = this.track(toTexture(sc, { mip: false }));
     const smat = this.track(
       new MeshBasicMaterial({
-        map: stex,
+        map: this.shadowTex,
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
@@ -484,6 +1033,9 @@ export class StageRenderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // Stretch the picture vertically, so upright things are not foreshortened by the high camera.
+    this.camera.projectionMatrix.elements[5] *= V_STRETCH;
+    this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
   }
 
   get drawCalls(): number {
@@ -511,11 +1063,15 @@ export class StageRenderer {
       this.ringMat.opacity = 0.85;
     }
     const moving = this.stepReveals();
-    const tag = this.revealTag;
-    this.revealTag = null;
+    // Reveals that land in one frame share its timing entry (so none is lost).
+    const tag = this.revealTags.length ? `render reveal ${this.revealTags.join('+')}` : null;
+    this.revealTags.length = 0;
     const draw = () => this.renderer.render(this.scene, this.camera);
-    if (tag) timed(this.perf, tag, draw);
-    else draw();
+    if (tag) {
+      const t0 = performance.now();
+      timed(this.perf, tag, draw);
+      this.watch(tag, performance.now() - t0);
+    } else draw();
     this.lastRenderAt = performance.now();
     this.dirty = moving;
     if (this.perf.firstFrameMs === null && this.shown.size > 0) {
@@ -624,11 +1180,16 @@ export class StageRenderer {
     this.abortCtl.abort();
     window.clearTimeout(this.revealTimer);
     this.revealTimer = 0;
+    this.stopLoadTimer();
+    this.onSlow = null;
+    for (const v of this.canvases.values()) if ('close' in v) v.close();
+    this.pendingBitmaps.clear();
     this.tasks.length = 0;
     this.completed.length = 0;
     this.anims.length = 0;
     this.canvases.clear();
     this.onProgress = null;
+    this.baker.dispose();
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
     this.scene.traverse((o) => {

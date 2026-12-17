@@ -5,76 +5,54 @@
  */
 import type { PieceKind } from './set.ts';
 
-/** Reveal groups, in the order the stage is "set": the house first, then scenery, then actors. */
-export type GroupId = 'house' | 'scenery' | 'actors';
-export const GROUPS: readonly GroupId[] = ['house', 'scenery', 'actors'];
+/**
+ * Reveal groups, in the order the stage is "set": the box and lawn first (the GPU-baked card,
+ * floorboards, grass and garden), then the painted scenery, then the actors.
+ */
+export type GroupId = 'box' | 'scenery' | 'actors';
+export const GROUPS: readonly GroupId[] = ['box', 'scenery', 'actors'];
 
 export const GROUP_LABEL: Record<GroupId, string> = {
-  house: 'floor+house',
+  box: 'box+lawn',
   scenery: 'scenery',
   actors: 'actors',
 };
 
 /** What the loader says while each group is being painted. */
 export const GROUP_BLURB: Record<GroupId, string> = {
-  house: 'Hanging the curtains…',
+  box: 'Unpacking the box…',
   scenery: 'Placing the scenery…',
   actors: 'Waking the puppets…',
 };
 
-const SCENERY_KINDS: ReadonlySet<PieceKind> = new Set<PieceKind>([
-  'hills',
-  'tree',
-  'castle',
-  'crate',
-  'crateSmall',
-  'bush',
-  'sun',
-  'bunting',
-]);
-
-/** Floor, sky, curtains, proscenium, roof, lamps and audience are the house; the rest is scenery. */
-export function groupOfKind(kind: PieceKind): GroupId {
-  return SCENERY_KINDS.has(kind) ? 'scenery' : 'house';
+/** Every painted set piece is scenery; the box and lawn are baked and have no pieces. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function groupOfKind(_kind: PieceKind): GroupId {
+  return 'scenery';
 }
 
-/** Order inside the house group: what frames the shot first. */
-const HOUSE_ORDER: readonly PieceKind[] = [
-  'floor',
-  'sky',
-  'lip',
-  'footlights',
-  'curtain',
-  'valance',
-  'topbar',
-  'lamps',
-  'audience',
-  'wall',
-  'roof',
-];
+/** Paint order inside the scenery group: the backdrop first, then back to front. */
 const SCENERY_ORDER: readonly PieceKind[] = [
-  'hills',
+  'backwall',
+  'cutTree',
   'tree',
-  'castle',
-  'crate',
-  'crateSmall',
   'bush',
-  'sun',
-  'bunting',
+  'crateSmall',
+  'hedge',
+  'crate',
 ];
 
 /** Paint rank of a piece kind within the whole plan (lower first). */
 export function kindRank(kind: PieceKind): number {
-  const g = groupOfKind(kind);
-  const list = g === 'house' ? HOUSE_ORDER : SCENERY_ORDER;
-  const i = list.indexOf(kind);
-  return i < 0 ? list.length : i;
+  const i = SCENERY_ORDER.indexOf(kind);
+  return i < 0 ? SCENERY_ORDER.length : i;
 }
 
 export interface LoadTask {
   name: string;
   group: GroupId;
-  run: () => void;
+  /** Return 'retry' when the input is not ready yet (an async conversion): it goes to the back of the queue. */
+  run: () => void | 'retry';
 }
 
 /** Stable sort: group order first, then the original order inside a group. */
@@ -105,16 +83,25 @@ export function runSlice(
 ): number {
   const start = now();
   let ran = 0;
+  let retries = 0;
   // `signal` is checked before every task, so an abort lands within one task (the finest step).
   while (queue.length && !signal?.aborted) {
     const task = queue.shift() as LoadTask;
     const t0 = now();
     let error: unknown = null;
+    let result: void | 'retry' = undefined;
     try {
-      task.run();
+      result = task.run();
     } catch (e) {
       error = e ?? new Error('unknown error');
     }
+    if (result === 'retry') {
+      // Not ready: try again later, and stop the slice once everything left has said so.
+      queue.push(task);
+      if (++retries >= queue.length) break;
+      continue;
+    }
+    retries = 0;
     ran++;
     hooks.onTask(task, now() - t0, error);
     if (now() - start >= budgetMs) break;
@@ -135,10 +122,10 @@ export interface Tracker {
 }
 
 export function createTracker(tasks: readonly { group: GroupId }[]): Tracker {
-  const total: Record<GroupId, number> = { house: 0, scenery: 0, actors: 0 };
-  const done: Record<GroupId, number> = { house: 0, scenery: 0, actors: 0 };
+  const total: Record<GroupId, number> = { box: 0, scenery: 0, actors: 0 };
+  const done: Record<GroupId, number> = { box: 0, scenery: 0, actors: 0 };
   for (const t of tasks) total[t.group]++;
-  const sum = (r: Record<GroupId, number>) => r.house + r.scenery + r.actors;
+  const sum = (r: Record<GroupId, number>) => r.box + r.scenery + r.actors;
   return {
     finish(group) {
       done[group]++;
@@ -181,4 +168,37 @@ export const LOADING_RENDER_GAP_BUSY_MS = 130;
 export function revealProgress(now: number, start: number, dur = REVEAL_MS): number {
   const k = Math.min(1, Math.max(0, (now - start) / dur));
   return 1 - (1 - k) * (1 - k);
+}
+
+/** How stale a frame must be before the loading timer draws one itself (rAF may be throttled). */
+export const STALE_RENDER_MS = 250;
+/** Loading timer period. */
+export const LOAD_TICK_MS = 100;
+
+export interface LoadTickInput {
+  now: number;
+  ready: boolean;
+  gateOpen: boolean;
+  /** Groups that are painted and waiting to be shown. */
+  waiting: number;
+  lastRevealAt: number;
+  /** Reveal animations still running. */
+  anims: number;
+  /** Something changed since the last frame. */
+  dirty: boolean;
+  lastRenderAt: number;
+}
+
+/**
+ * What the loading timer should do. Reveals and their fades must not depend on rAF or on one long
+ * timeout: a browser that throttles either (a hidden or busy tab, a starved compositor) would stall
+ * the loader. So a plain interval shows waiting groups on time, and draws a frame itself when rAF
+ * has not delivered one lately.
+ */
+export function planLoadTick(i: LoadTickInput): { reveal: boolean; render: boolean } {
+  if (i.ready) return { reveal: false, render: false };
+  return {
+    reveal: i.gateOpen && i.waiting > 0 && i.now - i.lastRevealAt >= REVEAL_GAP_MS,
+    render: (i.anims > 0 || i.dirty) && i.now - i.lastRenderAt >= STALE_RENDER_MS,
+  };
 }

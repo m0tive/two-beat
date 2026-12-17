@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ATLAS_SIZE, atlasRects } from './puppetArt.ts';
-import { ALL_PIECES } from './set.ts';
+import { SCENERY } from './set.ts';
 import { FLAT_COLOUR } from './setArt.ts';
 
 describe('startup placeholders', () => {
@@ -16,6 +16,6 @@ describe('startup placeholders', () => {
   });
 
   it('has a flat colour for every kind of set piece', () => {
-    for (const p of ALL_PIECES) expect(FLAT_COLOUR[p.kind]).toMatch(/^#[0-9a-f]{6}$/);
+    for (const p of SCENERY) expect(FLAT_COLOUR[p.kind]).toMatch(/^#[0-9a-f]{6}$/);
   });
 });

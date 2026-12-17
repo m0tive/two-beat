@@ -1,67 +1,105 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_PIECES, drawOrder, faceCentreYaw, PLANE_Z, SCENERY, STAGE, THEATRE } from './set.ts';
+import {
+  BOX,
+  drawOrder,
+  LANE_DEPTH,
+  LAYER_DEPTH,
+  nearestZ,
+  PLANE_Z,
+  SCENERY,
+  U,
+  zAt,
+} from './set.ts';
 
-describe('set', () => {
+const depthU = (z: number) => -z / U;
+
+describe('box', () => {
+  it('is a landscape moving box, about 4.2 by 2.4 actors with a depth of 1.5', () => {
+    expect(BOX.openW / U).toBeCloseTo(4.2, 6);
+    expect(BOX.openH / U).toBeCloseTo(2.4, 6);
+    expect(BOX.depth / U).toBeCloseTo(1.5, 6);
+    expect(BOX.openW).toBeGreaterThan(BOX.openH * 1.5);
+    expect(BOX.thick).toBeGreaterThan(0);
+  });
+});
+
+describe('scenery', () => {
   it('has unique ids and sane sizes', () => {
-    expect(new Set(ALL_PIECES.map((s) => s.id)).size).toBe(ALL_PIECES.length);
-    for (const s of ALL_PIECES) {
+    expect(new Set(SCENERY.map((s) => s.id)).size).toBe(SCENERY.length);
+    for (const s of SCENERY) {
       expect(s.w).toBeGreaterThan(0);
       expect(s.h).toBeGreaterThan(0);
     }
   });
 
-  it('flats are angled to face in toward centre stage, not square to the audience', () => {
-    const flats = SCENERY.filter((s) => s.flat);
-    expect(flats.length).toBeGreaterThanOrEqual(5);
-    for (const f of flats) {
-      if (Math.abs(f.x) < 0.5) continue;
-      expect(Math.abs(f.yaw)).toBeGreaterThan(0.03);
-      // Left flats turn one way, right flats the other, both toward the middle.
-      expect(Math.sign(f.yaw)).toBe(-Math.sign(f.x));
-    }
-    expect(faceCentreYaw(-5, -3)).toBeGreaterThan(0);
-    expect(faceCentreYaw(5, -3)).toBeLessThan(0);
-  });
-
-  it('includes a crate, a tree and a castle flat, and a full theatre around the stage', () => {
-    const kinds = new Set(SCENERY.map((s) => s.kind));
-    for (const k of [
-      'crate',
-      'tree',
-      'castle',
-      'bush',
-      'sun',
-      'bunting',
-      'sky',
-      'hills',
-    ] as const) {
-      expect(kinds.has(k)).toBe(true);
-    }
-    const t = new Set(THEATRE.map((s) => s.kind));
-    for (const k of ['floor', 'topbar', 'valance', 'curtain', 'footlights', 'audience'] as const) {
-      expect(t.has(k)).toBe(true);
-    }
-  });
-
-  it('scenery stands between the backdrop and the front lip; the audience is in front of it', () => {
+  it('keeps every piece inside its layer: front 0-0.25, main 0.8-1.25, backdrop 1.35-1.5', () => {
     for (const s of SCENERY) {
-      expect(s.z).toBeGreaterThan(STAGE.backZ - 1);
-      expect(s.z).toBeLessThan(STAGE.frontZ);
+      const [lo, hi] = LAYER_DEPTH[s.layer];
+      expect(depthU(s.z)).toBeGreaterThanOrEqual(lo - 1e-9);
+      expect(depthU(s.z)).toBeLessThanOrEqual(hi + 1e-9);
     }
-    for (const s of THEATRE.filter((p) => p.kind === 'audience'))
-      expect(s.z).toBeGreaterThan(STAGE.frontZ);
   });
 
-  it('puppet planes: player 1 nearer the audience, both inside the stage', () => {
-    expect(PLANE_Z[0]).toBeGreaterThan(PLANE_Z[1]);
+  it('has front scenery (a hedge and a crate) that is short, so actors walk behind it', () => {
+    const front = SCENERY.filter((s) => s.layer === 'front');
+    expect(front.map((s) => s.kind).sort()).toEqual(['crate', 'hedge']);
+    for (const s of front) {
+      expect(s.h / U).toBeLessThanOrEqual(0.65);
+      for (const z of PLANE_Z) expect(s.z).toBeGreaterThan(z);
+    }
+  });
+
+  it('turns side flats 10-25 degrees toward the centre, inner end further back, never in front of 0.8', () => {
+    const flats = SCENERY.filter((s) => s.layer === 'main');
+    expect(flats.length).toBeGreaterThanOrEqual(4);
+    for (const f of flats) {
+      const deg = (Math.abs(f.yaw) * 180) / Math.PI;
+      expect(deg).toBeGreaterThanOrEqual(10 - 1e-9);
+      expect(deg).toBeLessThanOrEqual(25 + 1e-9);
+      // Left flats turn one way, right flats the other: both face the middle.
+      expect(Math.sign(f.yaw)).toBe(-Math.sign(f.x));
+      expect(depthU(nearestZ(f))).toBeGreaterThanOrEqual(0.8 - 0.02);
+    }
+  });
+
+  it('has an apple tree about 1.5 actors tall, the tallest main piece, and a backdrop with a cut-out', () => {
+    const main = SCENERY.filter((s) => s.layer === 'main');
+    const tallest = [...main].sort((a, b) => b.h - a.h)[0];
+    expect(tallest?.kind).toBe('tree');
+    expect((tallest?.h ?? 0) / U).toBeGreaterThan(1.4);
+    expect((tallest?.h ?? 0) / U).toBeLessThan(1.7);
+    const back = SCENERY.filter((s) => s.layer === 'backdrop');
+    expect(back.some((s) => s.kind === 'backwall')).toBe(true);
+    expect(back.some((s) => s.kind === 'cutTree')).toBe(true);
+    const wall = back.find((s) => s.kind === 'backwall');
+    expect(wall?.w).toBeCloseTo(BOX.openW, 6);
+  });
+});
+
+describe('actor lanes', () => {
+  it('give four lanes inside the actor band, 0.1 of an actor apart', () => {
+    expect(PLANE_Z).toHaveLength(4);
+    const [lo, hi] = LAYER_DEPTH.actors;
+    for (const d of LANE_DEPTH) {
+      expect(d).toBeGreaterThanOrEqual(lo);
+      expect(d).toBeLessThanOrEqual(hi);
+    }
+    const sorted = [...LANE_DEPTH].sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i++)
+      expect((sorted[i] ?? 0) - (sorted[i - 1] ?? 0)).toBeCloseTo(0.1, 6);
+    expect(PLANE_Z[0]).toBe(zAt(LANE_DEPTH[0] ?? 0));
+  });
+
+  it('keep actors between the front scenery and the main scenery', () => {
     for (const z of PLANE_Z) {
-      expect(z).toBeLessThan(STAGE.frontZ);
-      expect(z).toBeGreaterThan(STAGE.backZ);
+      for (const s of SCENERY.filter((p) => p.layer === 'front')) expect(z).toBeLessThan(s.z);
+      for (const s of SCENERY.filter((p) => p.layer === 'main'))
+        expect(z).toBeGreaterThan(nearestZ(s) - s.w);
     }
   });
 
   it('draw order puts the nearer puppet last, so it covers the one behind', () => {
-    expect(drawOrder([0.9, -0.7])).toEqual([1, 0]);
-    expect(drawOrder([-0.7, 0.9])).toEqual([0, 1]);
+    expect(drawOrder([-1.8, -2.4])).toEqual([1, 0]);
+    expect(drawOrder([-2.4, -1.8])).toEqual([0, 1]);
   });
 });

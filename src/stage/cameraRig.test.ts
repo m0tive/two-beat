@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { OUTER } from './boxGeometry.ts';
+import { BOX, U } from './set.ts';
+import { LOOK_CAP } from './lookAround.ts';
 import {
+  FOV_DEG,
   cameraPose,
   createCamera,
   fitDistance,
@@ -9,6 +13,7 @@ import {
   unitsPerPixel,
   unproject,
   wideDistance,
+  wideFocusX,
   windowFollow,
   zoomDistance,
   zoomOut,
@@ -41,7 +46,7 @@ describe('camera states', () => {
     zoomOut(cam);
     snapCamera(cam, { subject, lead: null, aspect: ASPECT });
     expect(cam.dist.x).toBeCloseTo(wideD, 1);
-    expect(cam.fx.x).toBeCloseTo(0, 1);
+    expect(cam.fx.x).toBeCloseTo(wideFocusX(subject.x), 1);
   });
 
   it('fits the tighter axis, so landscape does not zoom in too far', () => {
@@ -101,5 +106,87 @@ describe('projection', () => {
     const w = unitsPerPixel(cameraPose(wide, ASPECT), 0.9, 800);
     const z = unitsPerPixel(cameraPose(zoom, ASPECT), 0.9, 800);
     expect(z).toBeLessThan(w * 0.6);
+  });
+});
+
+describe('framing of the box', () => {
+  const A = 390 / 844;
+  const START = 1.4;
+  const wide = () => {
+    const cam = createCamera(A, START);
+    return { cam, pose: cameraPose(cam, A) };
+  };
+
+  it('the wide shot on a portrait phone shows the full box height and about 40% of its width', () => {
+    const { pose } = wide();
+    const bottom = project(pose, 0, -BOX.lip, 0).ny;
+    const top = project(pose, 0, OUTER.yMax, 0).ny;
+    const lid = project(pose, 0, OUTER.yMax, -BOX.lidDepth).ny;
+    // A little lawn under the front lip, and the top edge (lid and all) a little inside the frame.
+    expect(bottom).toBeGreaterThan(-1);
+    expect(bottom).toBeLessThan(-0.8);
+    expect(top).toBeGreaterThan(0.7);
+    expect(lid).toBeLessThan(1);
+    const l = unproject(pose, -1, 0, 0);
+    const r = unproject(pose, 1, 0, 0);
+    const frac = ((r?.x ?? 0) - (l?.x ?? 0)) / BOX.openW;
+    expect(frac).toBeGreaterThan(0.36);
+    expect(frac).toBeLessThan(0.46);
+  });
+
+  it('is centred near the player, and the side walls are not visible at rest', () => {
+    const { pose } = wide();
+    expect(pose.px).toBeCloseTo(wideFocusX(START), 5);
+    // The opening's side edges are out of frame, so are the inner walls beside them.
+    expect(project(pose, -BOX.openW / 2, 0, 0).nx).toBeLessThan(-1);
+    expect(project(pose, BOX.openW / 2, 0, 0).nx).toBeGreaterThan(1);
+  });
+
+  it('is a long lens: a shallow box, with the floor receding only a little', () => {
+    expect(FOV_DEG).toBeLessThan(25);
+    const { pose } = wide();
+    const front = project(pose, 0, 0, 0);
+    const back = project(pose, 0, 0, -BOX.depth);
+    // The back of the floor is higher on screen, by well under the screen height.
+    const rise = back.ny - front.ny;
+    expect(rise).toBeGreaterThan(0.2);
+    expect(rise).toBeLessThan(0.7);
+    // Back and front are nearly the same size (long lens): within 15%.
+    expect(back.depth / front.depth).toBeLessThan(1.15);
+  });
+
+  it('a full look-around pan reaches the box edge and the garden beyond it', () => {
+    const { cam } = wide();
+    cam.look.x.x = LOOK_CAP.x * 0.8;
+    const pose = cameraPose(cam, A);
+    expect(project(pose, -OUTER.w / 2, 0, 0).nx).toBeGreaterThan(-1);
+    expect(project(pose, -OUTER.w / 2 - 1.5, 0, 0).nx).toBeGreaterThan(-1);
+    // The inner left wall shows on the way (its far end is inside the opening's edge).
+    expect(project(pose, -BOX.openW / 2, 0, -BOX.depth).nx).toBeGreaterThan(-1);
+  });
+
+  it('dragging the player toward an edge lets the camera follow, so the edge shows', () => {
+    const cam = createCamera(A, START);
+    const inp = { subject: { x: 6.2, y: 2, z: -2 }, lead: { x: 6.2, y: 2 }, aspect: A };
+    for (let i = 0; i < 300; i++) stepCamera(cam, inp, 1 / 60);
+    const pose = cameraPose(cam, A);
+    expect(pose.px).toBeGreaterThan(wideFocusX(START) + 2);
+    // The right wall of the box is in view.
+    expect(project(pose, BOX.openW / 2, 0, -BOX.depth).nx).toBeLessThan(1);
+    expect(cam.mode).toBe('wide');
+  });
+
+  it('the zoomed shot puts the actor at about half the screen height with floor below', () => {
+    const cam = createCamera(A, START);
+    zoomTo(cam, 0);
+    const s = { x: START, y: 2.07, z: -0.55 * U };
+    snapCamera(cam, { subject: s, lead: null, aspect: A });
+    const pose = cameraPose(cam, A);
+    const feet = project(pose, s.x, 0, s.z).ny;
+    const head = project(pose, s.x, 3.6, s.z).ny;
+    expect((head - feet) / 2).toBeGreaterThan(0.45);
+    expect((head - feet) / 2).toBeLessThan(0.62);
+    expect(feet).toBeGreaterThan(-1);
+    expect(head).toBeLessThan(1);
   });
 });

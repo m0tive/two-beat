@@ -34,30 +34,54 @@ export interface Palette {
   seed: number;
 }
 
-/** Original character designs on the one shared skeleton. */
+/** Original character designs on the one shared skeleton, in the palette of the box. */
 export const PRINCE: Palette = {
-  robe: '#2f56d6',
-  trim: '#f2c628',
-  sleeve: '#2f56d6',
+  robe: '#45608c',
+  trim: '#d0a03c',
+  sleeve: '#45608c',
   skin: '#f0b98a',
   hair: '#7a4a24',
-  legs: '#2b47b8',
-  shoe: '#d8352a',
+  legs: '#34496f',
+  shoe: '#b4593e',
   hat: 'feather',
-  hatColor: '#e8402e',
+  hatColor: '#b4593e',
   seed: 101,
 };
 export const LADY: Palette = {
-  robe: '#f08a24',
-  trim: '#f6d34a',
-  sleeve: '#f08a24',
+  robe: '#b4593e',
+  trim: '#d0a03c',
+  sleeve: '#d0a03c',
   skin: '#f3c29a',
   hair: '#9a5a30',
-  legs: '#8a4fb8',
-  shoe: '#3c9a4a',
+  legs: '#8fa07a',
+  shoe: '#45608c',
   hat: 'crown',
-  hatColor: '#4cae4c',
+  hatColor: '#d0a03c',
   seed: 202,
+};
+export const JESTER: Palette = {
+  robe: '#d0a03c',
+  trim: '#b4593e',
+  sleeve: '#b4593e',
+  skin: '#e8b890',
+  hair: '#3b3532',
+  legs: '#45608c',
+  shoe: '#8a6238',
+  hat: 'feather',
+  hatColor: '#45608c',
+  seed: 303,
+};
+export const SQUIRE: Palette = {
+  robe: '#6f8a4e',
+  trim: '#f0e6cf',
+  sleeve: '#3b3532',
+  skin: '#e0ac82',
+  hair: '#8d8a82',
+  legs: '#3b3532',
+  shoe: '#8a6238',
+  hat: 'crown',
+  hatColor: '#8fa07a',
+  seed: 404,
 };
 
 export interface Rect {

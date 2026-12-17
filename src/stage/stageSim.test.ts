@@ -9,6 +9,7 @@ import {
   lookWheel,
   poseOf,
   selectPuppet,
+  START_X,
   stepSim,
   toScreen,
   type StageSim,
@@ -54,12 +55,14 @@ describe('picking', () => {
     p1.x.x = p1.targetX = 0;
     p2.x.x = p2.targetX = 0.1;
     settle(sim, 1);
+    // The lady is on the nearer lane, so she wins where they overlap.
+    expect(p2.planeZ).toBeGreaterThan(p1.planeZ);
     const s = at(sim, 0);
-    expect(pickAt(sim, s.x, s.y)?.puppet).toBe(0);
-    // Swap the planes and the other wins.
+    expect(pickAt(sim, s.x, s.y)?.puppet).toBe(1);
+    // Swap the lanes and the other wins.
     [p1.planeZ, p2.planeZ] = [p2.planeZ, p1.planeZ];
     const s2 = at(sim, 0);
-    expect(pickAt(sim, s2.x, s2.y)?.puppet).toBe(1);
+    expect(pickAt(sim, s2.x, s2.y)?.puppet).toBe(0);
   });
 });
 
@@ -156,6 +159,9 @@ describe('gestures', () => {
 
   it('puppets look at each other, and the head flips when they swap sides', () => {
     const sim = createStageSim();
+    // Just two actors on stage: each looks at the other.
+    sim.puppets.length = 2;
+    sim.puppets.forEach((p, i) => (p.targetX = p.x.x = [-2.4, 2.4][i] ?? 0));
     settle(sim);
     const [a, b] = sim.puppets;
     if (!a || !b) throw new Error();
@@ -241,8 +247,11 @@ describe('look around (wide shot)', () => {
     pointerDown(sim, 1, s.x, s.y, 0);
     for (let i = 1; i <= 8; i++) pointerMove(sim, 1, s.x + i * 10, s.y);
     settle(sim, 0.5);
-    expect(p.targetX).toBeGreaterThan(-2.4 + 0.5);
-    expect(poseOf(sim).px).toBeCloseTo(home.px, 3);
+    expect(p.targetX).toBeGreaterThan(START_X[0] + 0.5);
+    // It is a puppet drag: no look-around pan builds up.
+    expect(sim.look.count).toBe(0);
+    expect(sim.camera.look.x.x).toBeCloseTo(0, 3);
+    expect(home.px).toBeDefined();
     // A second finger on empty stage mid-drag is ignored (the puppet drag carries on).
     pointerDown(sim, 2, EMPTY.x, EMPTY.y, 10);
     pointerMove(sim, 2, EMPTY.x + 80, EMPTY.y);

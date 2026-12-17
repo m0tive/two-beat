@@ -1,144 +1,155 @@
 /**
- * The whole stage as data (world units; x across, y up, +z toward the audience). The puppets stand
- * on their own depth planes in the middle; scenery is a set of painted cardboard flats, each a
- * textured plane. Flats are NOT square to the audience: each is turned about Y to face in toward
- * centre stage, which gives a slight sense of depth. Pure data, so it is testable; the renderer
- * turns each piece into a plane.
+ * The whole stage as data. The world is a puppet show inside a cardboard moving box on a lawn
+ * (DESIGN section 15). Units are world units; `U` of them make one actor height. x runs across the
+ * box, y is up (the card floor is y = 0), and z is measured back from the front opening: the
+ * front of the box is z = 0 and the back wall is z = -BOX.depth. Pure data, so it is testable; the
+ * renderer turns each piece into a plane.
+ *
+ * Depth layers, in actor heights back from the front opening (see the set map with the mock-ups):
+ *   1. front scenery 0 to 0.25: short pieces that actors walk behind
+ *   2. actor band 0.35 to 0.7: one lane per actor, 0.1 apart
+ *   3. main scenery 0.8 to 1.25: side flats turned 10 to 25 degrees toward the centre
+ *   4. backdrop 1.35 to 1.5: the painted back wall, with cut-outs just in front of it
  */
 
-/** Puppet depth planes by slot: player 1 is nearer the audience than player 2. */
-export const PLANE_Z = [0.9, -0.7] as const;
+/** World units per actor height (the puppets are about this tall, hats and all). */
+export const U = 3.6;
 
-export const STAGE = {
-  frontZ: 3.4,
-  backZ: -6.2,
-  halfW: 9.5,
-  /** Proscenium opening. */
-  openHalfW: 7.2,
-  openTop: 7.6,
+/** Box dimensions in world units. */
+export const BOX = {
+  /** The hand-cut opening. */
+  openW: 4.2 * U,
+  openH: 2.4 * U,
+  depth: 1.5 * U,
+  /** Card left around the opening on each side, above it, and the front lip below the floor. */
+  sideMargin: 0.3 * U,
+  topMargin: 0.4 * U,
+  lip: 0.4 * U,
+  /** Card thickness: how deep the cut edge of the opening is. */
+  thick: 0.1 * U,
+  /** The lid is cut away behind this much of its front edge. */
+  lidDepth: 0.15 * U,
+  /** The back wall is cut lower than the front, so the camera looks over it to the lawn. */
+  backH: 1.9 * U,
 } as const;
 
-/** Point on the audience side that flats turn to face (mild, so flats stay readable). */
-export const FACE_X = 0;
-export const FACE_Z = 11;
+/** The lawn the box stands on, and where the garden and house stand far behind it. */
+export const LAWN = {
+  y: -BOX.lip,
+  halfW: 70,
+  frontZ: 40,
+  backZ: -42,
+  /** The blurred garden backdrop (sky, house, hedge) stands here. */
+  gardenZ: -42,
+  gardenH: 60,
+} as const;
 
-/** Yaw (about Y) that turns a flat at (x, z) to face in toward centre stage. */
-export const faceCentreYaw = (x: number, z: number): number => Math.atan2(FACE_X - x, FACE_Z - z);
+export type LayerId = 'front' | 'actors' | 'main' | 'backdrop';
 
-export type PieceKind =
-  | 'sky'
-  | 'hills'
-  | 'tree'
-  | 'castle'
-  | 'crate'
-  | 'crateSmall'
-  | 'bush'
-  | 'sun'
-  | 'bunting'
-  | 'floor'
-  | 'lip'
-  | 'footlights'
-  | 'topbar'
-  | 'valance'
-  | 'curtain'
-  | 'lamps'
-  | 'roof'
-  | 'wall'
-  | 'audience';
+/** Depth ranges (actor heights back from the front opening) of each layer. */
+export const LAYER_DEPTH: Record<LayerId, readonly [number, number]> = {
+  front: [0, 0.25],
+  actors: [0.35, 0.7],
+  main: [0.8, 1.25],
+  backdrop: [1.35, 1.5],
+};
+
+/** z of a depth (in actor heights) behind the front opening. */
+export const zAt = (depthU: number): number => -depthU * U;
+
+/** Puppet lanes by slot (z of each actor's plane): one lane each, 0.1 of an actor apart. */
+export const LANE_DEPTH = [0.55, 0.45, 0.35, 0.65] as const;
+export const PLANE_Z: readonly number[] = LANE_DEPTH.map(zAt);
+
+export const STAGE = {
+  /** Where the floor starts and ends (front opening and back wall). */
+  frontZ: 0,
+  backZ: -BOX.depth,
+  /** Inner half-width of the box. */
+  halfW: BOX.openW / 2,
+  openHalfW: BOX.openW / 2,
+  openTop: BOX.openH,
+} as const;
+
+export type PieceKind = 'backwall' | 'tree' | 'cutTree' | 'crate' | 'crateSmall' | 'bush' | 'hedge';
 
 export interface SetPiece {
   id: string;
   kind: PieceKind;
-  /** Centre of the bottom edge (centre for horizontal pieces). */
+  layer: LayerId;
+  /** Centre of the bottom edge. */
   x: number;
   y: number;
   z: number;
   w: number;
   h: number;
-  /** Turn about Y; flats face centre stage unless `square` is set. */
+  /** Turn about Y: flats are turned toward the centre of the box (inner end further back). */
   yaw: number;
   /** Hand-cut wobble about the view axis, radians. */
   tilt: number;
   flip?: boolean;
   /** Which way the draw function is seeded or varied. */
   variant?: number;
-  /** Atmosphere tint (1 = none). */
+  /** Shade of the card (1 = as painted; the back wall sits a little darker). */
   tint: number;
-  /** A flat that stands on the floor and turns to face the centre. */
-  flat: boolean;
 }
 
-const flat = (
+const deg = (d: number): number => (d * Math.PI) / 180;
+
+const piece = (
   id: string,
   kind: PieceKind,
+  layer: LayerId,
   x: number,
-  z: number,
+  depthU: number,
   w: number,
   h: number,
   extra: Partial<SetPiece> = {},
 ): SetPiece => ({
   id,
   kind,
-  x,
+  layer,
+  x: x * U,
   y: 0,
-  z,
-  w,
-  h,
-  yaw: faceCentreYaw(x, z),
+  z: zAt(depthU),
+  w: w * U,
+  h: h * U,
+  yaw: 0,
   tilt: 0,
   tint: 1,
-  flat: true,
   ...extra,
 });
 
-const square = (
-  id: string,
-  kind: PieceKind,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  extra: Partial<SetPiece> = {},
-): SetPiece => ({ id, kind, x, y, z, w, h, yaw: 0, tilt: 0, tint: 1, flat: false, ...extra });
-
-/** Painted scenery on the stage floor, back to front. */
+/** Painted scenery, back to front. Sizes and x are in actor heights; yaw is toward centre. */
 export const SCENERY: readonly SetPiece[] = [
-  square('sky', 'sky', 0, -1, -6.5, 27, 10.8),
-  square('hills', 'hills', 0, 0, -6.1, 25, 3.6),
-  square('sun', 'sun', 4.4, 4.9, -5.8, 2.7, 2.7, { tilt: 0.06 }),
-  flat('tree', 'tree', -5.1, -3.6, 3.7, 6.5, { tilt: 0.01 }),
-  flat('castle', 'castle', 1.7, -3.9, 3.7, 4.7, { tilt: -0.012 }),
-  flat('bush-back', 'bush', 5.4, -2.6, 3.0, 1.8, { variant: 5, tilt: -0.02 }),
-  flat('bush-mid', 'bush', -2.3, -2.4, 2.2, 1.35, { variant: 7, flip: true, tilt: 0.03 }),
-  flat('crate', 'crate', 5.3, -0.3, 1.5, 1.5, { tilt: 0.02 }),
-  flat('crate-small', 'crateSmall', 6.3, 0.2, 1.0, 0.95, { tilt: -0.04 }),
-  flat('bush-front', 'bush', -6.1, -0.9, 2.3, 1.4, { variant: 9, tilt: 0.025 }),
-  square('bunting', 'bunting', 0, 5.0, -2.8, 16, 1.7),
+  piece('backwall', 'backwall', 'backdrop', 0, 1.5, 4.2, 1.9, { tint: 0.94 }),
+  piece('cut-tree', 'cutTree', 'backdrop', 1.65, 1.4, 0.8, 1.0, { tilt: 0.02, tint: 0.92 }),
+  piece('tree', 'tree', 'main', -1.3, 1.02, 0.95, 1.55, { yaw: deg(23), tilt: 0.01 }),
+  piece('bush-mid', 'bush', 'main', -0.3, 1.1, 0.9, 0.55, {
+    yaw: deg(14),
+    variant: 7,
+    flip: true,
+    tilt: 0.03,
+  }),
+  piece('bush-right', 'bush', 'main', 1.0, 1.0, 0.95, 0.58, {
+    yaw: deg(-17),
+    variant: 5,
+    tilt: -0.02,
+  }),
+  piece('crate-small', 'crateSmall', 'main', 1.85, 1.05, 0.32, 0.32, {
+    yaw: deg(-10),
+    tilt: -0.04,
+  }),
+  piece('hedge', 'hedge', 'front', -1.25, 0.2, 1.15, 0.6, { variant: 9, tilt: 0.01 }),
+  piece('crate', 'crate', 'front', 1.5, 0.12, 0.5, 0.5, { tilt: 0.05 }),
 ];
-
-/** The theatre around the stage: floor, front lip, proscenium, curtains, house. */
-export const THEATRE: readonly SetPiece[] = [
-  square('floor', 'floor', 0, 0, (STAGE.frontZ + STAGE.backZ) / 2, 19, STAGE.frontZ - STAGE.backZ),
-  square('lip', 'lip', 0, -1.1, STAGE.frontZ, 19.4, 1.1),
-  square('footlights', 'footlights', 0, 0, STAGE.frontZ - 0.15, 15.5, 0.55),
-  square('valance', 'valance', 0, 6.35, 3.0, 20, 1.4),
-  square('topbar', 'topbar', 0, 7.7, 3.1, 21, 1.7),
-  square('curtain-l', 'curtain', -8.55, -0.2, 2.9, 3.3, 8.2, { variant: 1 }),
-  square('curtain-r', 'curtain', 8.55, -0.2, 2.9, 3.3, 8.2, { variant: 2, flip: true }),
-  square('backwall', 'wall', 0, 9.3, 2.95, 40, 4),
-  square('lamps', 'lamps', 0, 9.4, 3.3, 19, 3),
-  { ...square('roof', 'roof', 0, 12.4, 8, 34, 40), yaw: 0 },
-  square('wall-l', 'wall', -15, -3, 8, 40, 16, { yaw: Math.PI / 2 }),
-  square('wall-r', 'wall', 15, -3, 8, 40, 16, { yaw: -Math.PI / 2 }),
-  square('house-1', 'audience', 0, -1.7, 5.7, 19, 2.6, { variant: 1 }),
-  square('house-2', 'audience', 0, -2.4, 7.4, 24, 3.1, { variant: 2 }),
-  square('house-3', 'audience', 0, -3.1, 9.2, 30, 3.8, { variant: 3 }),
-];
-
-export const ALL_PIECES: readonly SetPiece[] = [...SCENERY, ...THEATRE];
 
 /** Puppet slots from nearest the audience to furthest: the nearer one draws in front. */
 export function drawOrder(planes: readonly number[]): number[] {
-  return planes.map((_, i) => i).sort((a, b) => (planes[a] ?? 0) - (planes[b] ?? 0));
+  return planes.map((_, i) => i).sort((a, b) => (planes[a] ?? 0) - (planes[b] ?? 0) || a - b);
+}
+
+/** The world z of a piece's end nearest the audience (flats are turned, so one end is nearer). */
+export function nearestZ(p: SetPiece): number {
+  return p.z + (p.w / 2) * Math.abs(Math.sin(p.yaw));
 }

@@ -3,6 +3,7 @@ import {
   classifyPress,
   createLook,
   LOOK_CAP,
+  LOOK_PAN_GAIN,
   LOOK_RESIST,
   LookGesture,
   lookAtRest,
@@ -85,8 +86,9 @@ describe('LookGesture', () => {
     const small = g.target();
     expect(small.held).toBe(true);
     expect(small.x).toBeGreaterThan(0);
-    // 60 px of 200 px half-width = 0.3 NDC of finger; the picture moves less.
-    expect(small.x).toBeLessThan(0.3);
+    // 60 px of 200 px half-width = 0.3 NDC of finger; the picture moves LOOK_PAN_GAIN times that
+    // at most (a swipe has to be able to reach the box edge), and less as it nears the cap.
+    expect(small.x).toBeLessThan(0.3 * LOOK_PAN_GAIN);
     g.move(1, 2000, 400);
     expect(g.target().x).toBeLessThan(LOOK_CAP.x);
     expect(g.target().x).toBeGreaterThan(LOOK_CAP.x * 0.95);

@@ -8,6 +8,7 @@ import {
   whipPan,
   zoomOut,
   zoomTo,
+  type CamPose,
   type CameraState,
 } from './cameraRig.ts';
 import { LookGesture } from './lookAround.ts';
@@ -35,7 +36,10 @@ import { ANKLE_H } from './skeleton.ts';
 /** Arrow-key speed for the dragged torso, world units per second. */
 export const KEY_SPEED = 6;
 
-export const PUPPET_NAMES = ['Prince', 'Lady'] as const;
+/** Slot 0 is the player's own puppet; the rest are extra actors on their own lanes. */
+export const PUPPET_NAMES = ['Prince', 'Lady', 'Jester', 'Squire'] as const;
+/** Where each puppet starts (x). The player stands a little right of centre. */
+export const START_X = [1.4, -1.6, 4.9, -4.8] as const;
 
 export interface StageSim {
   puppets: PuppetState[];
@@ -56,6 +60,8 @@ export interface StageSim {
   time: number;
   onSelect: ((index: number) => void) | null;
   onMode: ((zoomed: boolean) => void) | null;
+  /** Debug only: draw (and pick) from this camera pose instead of the rig's (whole-world shots). */
+  debugPose?: CamPose | null;
   /** Startup timings, paint failures and errors, for the debug panel and test scripts. */
   diag?: {
     perf: StartupPerf | null;
@@ -66,14 +72,13 @@ export interface StageSim {
 }
 
 export function createStageSim(view = { w: 390, h: 760 }): StageSim {
-  const puppets = [
-    createPuppet(0, PUPPET_NAMES[0], -2.4, PLANE_Z[0]),
-    createPuppet(1, PUPPET_NAMES[1], 2.4, PLANE_Z[1]),
-  ];
+  const puppets = PUPPET_NAMES.map((name, i) =>
+    createPuppet(i, name, START_X[i] ?? 0, PLANE_Z[i] ?? 0),
+  );
   return {
     puppets,
     selected: 0,
-    camera: createCamera(view.w / view.h),
+    camera: createCamera(view.w / view.h, START_X[0]),
     view: { ...view },
     drags: new DragTracker(),
     look: new LookGesture(),
@@ -88,7 +93,7 @@ export function createStageSim(view = { w: 390, h: 760 }): StageSim {
 }
 
 export const aspectOf = (sim: StageSim): number => sim.view.w / Math.max(1, sim.view.h);
-export const poseOf = (sim: StageSim) => cameraPose(sim.camera, aspectOf(sim));
+export const poseOf = (sim: StageSim) => sim.debugPose ?? cameraPose(sim.camera, aspectOf(sim));
 
 const ndc = (sim: StageSim, px: number, py: number) => ({
   nx: (px / Math.max(1, sim.view.w)) * 2 - 1,
@@ -341,7 +346,7 @@ export function stepSim(sim: StageSim, dt: number): void {
   }
   const leading = sim.drags
     .moving()
-    .find((dr) => dr.part === 'torso' && dr.puppet === sim.camera.slot);
+    .find((dr) => dr.part === 'torso' && dr.puppet === sim.selected);
   stepCamera(
     sim.camera,
     {

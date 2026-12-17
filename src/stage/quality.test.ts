@@ -13,6 +13,10 @@ describe('quality', () => {
     expect(pixelRatioFor(CH, 1)).toBe(1);
     expect(pixelRatioFor(CH, 0)).toBe(1);
   });
+  it('lets the gl-pr switch override the pixel ratio', () => {
+    expect(pixelRatioFor(FF, 2.6, 1)).toBe(1);
+    expect(pixelRatioFor(CH, 2.6, 3)).toBe(3);
+  });
   it('uses multisampling only on low-density Chromium-style screens', () => {
     expect(wantsMsaa(CH, 1)).toBe(true);
     expect(wantsMsaa(CH, 2)).toBe(false);
