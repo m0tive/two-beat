@@ -95,6 +95,8 @@ export interface PuppetState {
   /** Facing bookkeeping: last seen torso target x, and signed travel since the last clear move. */
   lastTargetX: number;
   moveAcc: number;
+  /** Seconds since the torso target last moved. */
+  moveIdle: number;
   grounded: boolean;
   limbs: Record<LimbId, Limb>;
   time: number;
@@ -142,6 +144,7 @@ export function createPuppet(id: number, name: string, x: number, planeZ: number
     face: { x: x < 0 ? 1 : -1, v: 0 },
     lastTargetX: x,
     moveAcc: 0,
+    moveIdle: 0,
     grounded: true,
     limbs,
     time: 0,
@@ -399,8 +402,13 @@ export interface StepContext {
   headLook: HeadLook;
 }
 
-/** Travel (world units) in one direction before the facing flips; smaller jitters are ignored. */
-export const FACE_FLIP_DIST = 0.35;
+/**
+ * Travel (world units of torso target) in one direction before the facing flips: a short deliberate
+ * drag does it, a tap or finger jitter (well under this) does not.
+ */
+export const FACE_FLIP_DIST = 0.1;
+/** Seconds without movement after which a half-finished drag is forgotten (a pause is not a drag). */
+export const FACE_IDLE = 0.4;
 
 /**
  * Turn the puppet to face `dir`. The whole upper body flips: the arms swap sides with their angles
@@ -437,9 +445,11 @@ function followMove(p: PuppetState, dt: number): 0 | -1 | 1 {
   const dx = p.targetX - p.lastTargetX;
   p.lastTargetX = p.targetX;
   if (dx === 0) {
-    p.moveAcc *= Math.exp(-dt * 4);
+    p.moveIdle += dt;
+    if (p.moveIdle > FACE_IDLE) p.moveAcc = 0;
     return 0;
   }
+  p.moveIdle = 0;
   if (dx * p.moveAcc < 0) p.moveAcc = 0;
   p.moveAcc += dx;
   return Math.abs(p.moveAcc) > FACE_FLIP_DIST ? (p.moveAcc > 0 ? 1 : -1) : 0;

@@ -122,18 +122,22 @@ describe('framing of the box', () => {
     const bottom = project(pose, 0, -BOX.lip, 0).ny;
     const frontTop = project(pose, 0, OUTER.yMax, 0).ny;
     const top = project(pose, 0, OUTER.yMax, -BOX.depth - BOX.thick).ny;
-    // A little lawn under the front lip, the front frame's top edge well inside the picture, and
-    // the back rim near the top with a strip of lawn above it.
-    expect(frontTop).toBeGreaterThan(0.1);
-    expect(frontTop).toBeLessThan(0.6);
-    expect(bottom).toBeGreaterThan(-1);
-    expect(bottom).toBeLessThan(-0.8);
-    expect(top).toBeGreaterThan(0.72);
-    expect(top).toBeLessThan(0.92);
+    // The cardboard frame (top bar to lip) is about centred; only a thin strip of rear rim and
+    // distant lawn shows above, and a little lawn below the lip.
+    expect((frontTop + bottom) / 2).toBeGreaterThan(-0.2);
+    expect((frontTop + bottom) / 2).toBeLessThan(0.1);
+    expect(frontTop).toBeGreaterThan(0.45);
+    expect(frontTop).toBeLessThan(0.8);
+    expect(bottom).toBeGreaterThan(-0.9);
+    expect(bottom).toBeLessThan(-0.6);
+    expect(top).toBeGreaterThan(0.88);
+    expect(top).toBeLessThan(0.99);
+    // Still open-topped: the back rim shows clearly above the front bar, with the backdrop between.
+    expect(top - frontTop).toBeGreaterThan(0.2);
     const l = unproject(pose, -1, 0, 0);
     const r = unproject(pose, 1, 0, 0);
     const frac = ((r?.x ?? 0) - (l?.x ?? 0)) / BOX.openW;
-    expect(frac).toBeGreaterThan(0.45);
+    expect(frac).toBeGreaterThan(0.4);
     expect(frac).toBeLessThan(0.6);
   });
 

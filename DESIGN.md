@@ -277,7 +277,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - **Floorboards** are drawn on the card, so the card's brown is the wood.
   - **Outside the box** the real world is only hinted at, out of focus: grass along the bottom, lawn at the sides, a house just visible over the top.
   - **Palette:** kraft and fluting browns, cream paper, masking-tape beige, sage, lawn green, dusty sky blue, ochre, terracotta, faded indigo, pencil charcoal.
-  - **Camera:** high and looking slightly down (about 38°) with a long lens, so the box reads as a shallow diorama, smaller than life.
+  - **Camera:** high and looking slightly down (about 24°, a low camera so only a thin strip of the box top shows) with a long lens, so the box reads as a shallow diorama, smaller than life.
 - **Depth layers** (measured from the front of the box, in actor heights; a top-down map lives with the mock-ups):
   1. **Front scenery** (0–0.25): one or two short pieces (about half an actor tall), such as a low hedge or a crate, that actors can walk behind.
   2. **Actor band** (0.35–0.7): one thin lane per actor, about 0.1 apart, so actors simply pass each other.

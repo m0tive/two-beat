@@ -20,11 +20,11 @@ const TAN_HALF_Y = TAN_HALF / V_STRETCH;
  * shows the whole open-topped box (front lip to back rim, a little lawn beyond the rim and below the
  * lip) and about half of the opening's width on a portrait phone.
  */
-export const WIDE_FIT = { w: 6.1, h: 17.8 };
+export const WIDE_FIT = { w: 6.1, h: 18.6 };
 /** The zoomed shot: the actor fills about half the screen height. */
 export const ZOOM_FIT = { w: 3.2, h: 5.8 };
 /** Where the wide shot looks (the middle of the box, so the whole box height is framed). */
-export const WIDE_FOCUS_Y = 4.6;
+export const WIDE_FOCUS_Y = 3.7;
 export const WIDE_FOCUS_Z = -2.7;
 /** The zoomed shot looks this far below the torso (negative: above it, so the actor sits low). */
 export const ZOOM_Y_OFFSET = -0.5;
@@ -34,8 +34,8 @@ export const CAM_LIMIT_X = 6.4;
 export const WIDE_FOLLOW = 0.6;
 /** While a torso is dragged in the wide shot, the camera follows once it leaves this much of the half width. */
 export const WIDE_LEAD_MARGIN = 0.3;
-/** Elevation of the camera above the focus, degrees: about 38 wide, a little lower zoomed. */
-const EL_WIDE = 38;
+/** Elevation of the camera above the focus, degrees: about 24 wide (a low camera, so little of the box top shows), a little higher zoomed. */
+const EL_WIDE = 24;
 const EL_ZOOM = 32;
 
 export type CameraMode = 'wide' | 'zoom';
@@ -167,7 +167,7 @@ export function stepCamera(cam: CameraState, inp: CameraInput, dt: number): void
   // Zooming overshoots a touch, then settles: a stagehand yanking the spotlight.
   const kd = whipping ? 90 : 40;
   stepSpring(cam.dist, gd, dt, kd, dampingFor(kd, whipping ? 0.5 : 0.8));
-  cam.dist.x = clamp(cam.dist.x, 3, 60);
+  cam.dist.x = clamp(cam.dist.x, 3, 90);
 }
 
 /** Immediately place the camera on its goal (tests and mode changes without animation). */

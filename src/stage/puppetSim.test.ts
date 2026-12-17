@@ -222,9 +222,32 @@ describe('facing', () => {
   it('ignores tiny jitter', () => {
     const p = createPuppet(0, 'a', 0, 0);
     drag(p, 3);
-    for (let i = 0; i < 20; i++) drag(p, 3 + (i % 2 ? -0.1 : 0.1), 0.1);
+    for (let i = 0; i < 20; i++) drag(p, 3 + (i % 2 ? -0.04 : 0.04), 0.1);
     expect(p.look).toBe(1);
-    drag(p, 2.8);
+    drag(p, 2.95);
+    expect(p.look).toBe(1);
+  });
+
+  it('a short, even slow, drag flips it (how a player fixes a wrong-way actor)', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    drag(p, 3);
+    expect(p.look).toBe(1);
+    // 0.25 units leftwards over a second, in small steps.
+    for (let i = 1; i <= 10; i++) drag(p, 3 - i * 0.025, 0.1);
+    expect(p.look).toBe(-1);
+    // And back the other way, a quick short flick.
+    drag(p, 2.75 + 0.2, 0.3);
+    expect(p.look).toBe(1);
+  });
+
+  it('a tap (no movement) does not turn it, and a pause forgets a half-drag', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    drag(p, 3);
+    run(p, 2);
+    expect(p.look).toBe(1);
+    drag(p, 3 - 0.07, 0.1);
+    run(p, 1);
+    drag(p, 3 - 0.14, 0.1);
     expect(p.look).toBe(1);
   });
 
