@@ -66,6 +66,8 @@ import {
   orderTasks,
   REVEAL_GAP_MS,
   revealProgress,
+  dropOffset,
+  DROP_MS,
   runSlice,
   SLICE_BUDGET_MS,
   yieldToEventLoop,
@@ -89,7 +91,8 @@ const QX = new Float32Array(4);
 const QY = new Float32Array(4);
 
 /** How far (world units, up) each group slides while it is revealed. */
-const SLIDE_Y: Record<GroupId, number> = { box: 0, scenery: -1.4, actors: -0.8 };
+/** Scenery and actors are lowered into the open box from above, as if placed by hand. */
+const DROP_Y: Record<GroupId, number> = { box: 0, scenery: 3.2, actors: 2.6 };
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
@@ -999,7 +1002,7 @@ export class StageRenderer {
   private reveal(g: GroupId, now: number) {
     for (const f of this.fades[g]) this.applyFade(f, 0);
     this.groups[g].visible = true;
-    this.groups[g].position.y = SLIDE_Y[g];
+    this.groups[g].position.y = DROP_Y[g];
     this.anims.push({ group: g, start: now });
     this.shown.add(g);
     this.lastRevealAt = now;
@@ -1016,8 +1019,9 @@ export class StageRenderer {
     this.anims = this.anims.filter((a) => {
       const k = revealProgress(now, a.start);
       for (const f of this.fades[a.group]) this.applyFade(f, k);
-      this.groups[a.group].position.y = SLIDE_Y[a.group] * (1 - k);
-      return k < 1;
+      const d = dropOffset(now, a.start);
+      this.groups[a.group].position.y = DROP_Y[a.group] * d;
+      return k < 1 || now - a.start < DROP_MS;
     });
     if (!this.anims.length) this.dirty = true;
     if (

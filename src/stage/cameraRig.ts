@@ -99,10 +99,16 @@ export function zoomOut(cam: CameraState): void {
   cam.whip = 0.45;
 }
 
-/** The stagehand yanks the camera across: stiff, bouncy, with a zoom overshoot. */
+/** Zoom spring (cuts and whips): a slight overshoot and back-off, settled in about 0.6 s. */
+export const ZOOM_K = 70;
+export const ZOOM_ZETA = 0.78;
+/** Inward velocity kick on a whip cut. */
+const ZOOM_KICK = 1.5;
+
+/** The stagehand yanks the camera across: stiff, with a slight zoom overshoot. */
 export function whipPan(cam: CameraState): void {
   cam.whip = 0.7;
-  cam.dist.v -= 5;
+  cam.dist.v -= ZOOM_KICK;
 }
 
 export interface CameraInput {
@@ -160,13 +166,12 @@ export function stepCamera(cam: CameraState, inp: CameraInput, dt: number): void
   const chase = inp.lead !== null;
   const whipping = cam.whip > 0;
   const k = whipping ? 200 : chase ? 90 : 24;
-  const z = whipping ? 0.5 : chase ? 0.85 : 1;
+  const z = whipping ? 0.7 : chase ? 0.85 : 1;
   stepSpring(cam.fx, gx, dt, k, dampingFor(k, z));
   stepSpring(cam.fy, gy, dt, k, dampingFor(k, z));
   stepSpring(cam.fz, gz, dt, 40, dampingFor(40, 1));
   // Zooming overshoots a touch, then settles: a stagehand yanking the spotlight.
-  const kd = whipping ? 90 : 40;
-  stepSpring(cam.dist, gd, dt, kd, dampingFor(kd, whipping ? 0.5 : 0.8));
+  stepSpring(cam.dist, gd, dt, ZOOM_K, dampingFor(ZOOM_K, ZOOM_ZETA));
   cam.dist.x = clamp(cam.dist.x, 3, 90);
 }
 

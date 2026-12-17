@@ -17,6 +17,7 @@ import {
   windowFollow,
   zoomDistance,
   zoomOut,
+  whipPan,
   zoomTo,
 } from './cameraRig.ts';
 
@@ -47,6 +48,36 @@ describe('camera states', () => {
     snapCamera(cam, { subject, lead: null, aspect: ASPECT });
     expect(cam.dist.x).toBeCloseTo(wideD, 1);
     expect(cam.fx.x).toBeCloseTo(wideFocusX(subject.x), 1);
+  });
+
+  it('zooms in and out with only a slight overshoot, settled in about 0.6 s', () => {
+    const wideCam = createCamera(ASPECT);
+    snapCamera(wideCam, { subject, lead: null, aspect: ASPECT });
+    const wideD = wideCam.dist.x;
+    const zoomD = zoomDistance(ASPECT);
+    for (const out of [false, true]) {
+      const cam = createCamera(ASPECT);
+      snapCamera(cam, { subject, lead: null, aspect: ASPECT });
+      if (out) {
+        zoomTo(cam, 0);
+        snapCamera(cam, { subject, lead: null, aspect: ASPECT });
+        zoomOut(cam);
+      } else {
+        zoomTo(cam, 0);
+        whipPan(cam);
+      }
+      const from = out ? zoomD : wideD;
+      const to = out ? wideD : zoomD;
+      let worst = 0;
+      let settledAt = 0;
+      for (let i = 1; i <= 120; i++) {
+        stepCamera(cam, { subject, lead: null, aspect: ASPECT }, 1 / 60);
+        worst = Math.max(worst, (cam.dist.x - to) * Math.sign(from - to) * -1);
+        if (Math.abs(cam.dist.x - to) > 0.04 * Math.abs(from - to)) settledAt = i / 60;
+      }
+      expect(worst / Math.abs(from - to)).toBeLessThan(0.06);
+      expect(settledAt).toBeLessThan(0.7);
+    }
   });
 
   it('fits the tighter axis, so landscape does not zoom in too far', () => {

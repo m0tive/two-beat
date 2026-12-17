@@ -10,6 +10,8 @@ import {
   REVEAL_GAP_MS,
   STALE_RENDER_MS,
   revealProgress,
+  dropOffset,
+  DROP_MS,
   runSlice,
   type LoadTask,
 } from './loadPlan.ts';
@@ -109,6 +111,22 @@ describe('tracker', () => {
 
   it('treats an empty plan as complete', () => {
     expect(createTracker([]).fraction()).toBe(1);
+  });
+});
+
+describe('dropOffset', () => {
+  it('falls from above, lands, bounces slightly and rests', () => {
+    expect(dropOffset(0, 0)).toBe(1);
+    expect(dropOffset(DROP_MS, 0)).toBeCloseTo(0, 9);
+    expect(dropOffset(DROP_MS * 2, 0)).toBeCloseTo(0, 9);
+    // Accelerating: less of the drop is covered in the first half of the fall than the second.
+    const q = dropOffset(DROP_MS * 0.36, 0);
+    expect(q).toBeGreaterThan(0.5);
+    let max = 0;
+    for (let t = DROP_MS * 0.75; t <= DROP_MS; t += 5) max = Math.max(max, dropOffset(t, 0));
+    expect(max).toBeGreaterThan(0);
+    expect(max).toBeLessThan(0.06);
+    for (let t = 0; t <= DROP_MS; t += 5) expect(dropOffset(t, 0)).toBeGreaterThanOrEqual(0);
   });
 });
 

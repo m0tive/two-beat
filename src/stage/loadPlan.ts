@@ -170,6 +170,27 @@ export function revealProgress(now: number, start: number, dur = REVEAL_MS): num
   return 1 - (1 - k) * (1 - k);
 }
 
+/** How long a placed group takes to drop in from above and settle. */
+export const DROP_MS = 520;
+/** Where the drop lands, as a fraction of DROP_MS; the rest is a small bounce. */
+const DROP_LAND = 0.72;
+/** Bounce height after landing, as a fraction of the drop height. */
+const DROP_BOUNCE = 0.035;
+
+/**
+ * Height left to fall (1 = start, 0 = resting) for a group being placed into the box from above:
+ * it falls under "gravity" (ease-in), lands, and gives one small bounce before it rests.
+ */
+export function dropOffset(now: number, start: number, dur = DROP_MS): number {
+  const t = Math.min(1, Math.max(0, (now - start) / dur));
+  if (t < DROP_LAND) {
+    const u = t / DROP_LAND;
+    return 1 - u * u;
+  }
+  const v = (t - DROP_LAND) / (1 - DROP_LAND);
+  return DROP_BOUNCE * Math.sin(Math.PI * v);
+}
+
 /** How stale a frame must be before the loading timer draws one itself (rAF may be throttled). */
 export const STALE_RENDER_MS = 250;
 /** Loading timer period. */

@@ -70,6 +70,9 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
+- Loading: scenery and actors are lowered into the open box from above with a small bounce (as if placed by hand), instead of sliding up from below.
+- Walking steps one foot at a time: the leading foot steps first as the torso pulls away, the trailing foot when its leg is about straight (98% of reach); 0.15-0.25 s arcs, one foot always planted, feet settle under the body when the drag stops; pinned feet never auto-step.
+- Zoom-in/out spring is calmer: damping 0.78 (about 2% overshoot, settled in ~0.6 s), smaller whip kick; look-release and drag-follow springs untouched.
 - Puppets face the way they were last moved (no snapping to nearby actors); a flip mirrors head, torso, arms and arm poses, while legs and pinned feet stay put.
 - The box is an open-topped cuboid: full-height walls with a visible rim, the front an inset frame, the floor running into wings behind the frame.
 - Firefox for Android startup fixed: 16 s → 1.1 s on the test phone (Chrome 1.25–1.6 s). Cause: reading GPU-painted 2D canvases back for texture upload (13–105 s stalls). Fix: CPU-backed canvases (`willReadFrequently`), the default; `?gl-canvas=gpu` restores the old path. `gl-tex=bitmap` was slowest on both browsers and looked broken while loading on Firefox; don't use it.

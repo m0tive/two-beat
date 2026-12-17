@@ -35,6 +35,23 @@ export const STRAIN_RELEASE = 1.45;
 const LIFT_MARGIN = 0.3;
 const LAND_MARGIN = 0.05;
 const STANCE = 0.3;
+/** Own-hip offset of a settled foot, toward its side (feet rest at torso x +- STANCE). */
+const SETTLE_OFF = STANCE - HIP.x;
+/** A planted foot must step once its leg is this far extended (hip to ankle, as a fraction of leg length). */
+export const STEP_EXTENSION = 0.98;
+/** The leading foot of a fresh walk steps once the torso is this far past the midpoint of the feet. */
+const LEAD_TRIGGER = 0.18;
+/** A step lands this far ahead of its own hip (plus a lead for the torso's speed). */
+const LAND_AHEAD = 0.28;
+/** A resting foot further than this from its settled spot takes a small step to it. */
+const SETTLE_DIST = 0.3;
+/** Step duration (s): slower drags take longer; faster ones shorten it. */
+export const STEP_DUR_MAX = 0.25;
+export const STEP_DUR_MIN = 0.15;
+/** Arc height of a step, as a fraction of leg length. */
+const STEP_LIFT = 0.12;
+/** Torso speed (units/s) above which it counts as travelling. */
+const WALK_SPEED = 0.3;
 
 export type LimbId = 'armL' | 'armR' | 'legL' | 'legR';
 export const LIMB_IDS: readonly LimbId[] = ['armL', 'armR', 'legL', 'legR'];
@@ -71,7 +88,14 @@ export interface Limb {
   bodyHold: Hold | null;
   /** Legs: the planted ankle, sprung. */
   foot: Spring;
-  footTarget: number;
+  /** Legs: step state. While `stepping`, the foot arcs from `stepFrom` to `stepTo` over `stepDur`. */
+  stepping: boolean;
+  stepFrom: number;
+  stepTo: number;
+  stepT: number;
+  stepDur: number;
+  /** Height of the foot above the floor line while stepping. */
+  lift: number;
   /** Whether the limb is being posed by IK this step (held or planted). */
   ik: boolean;
   kin: [Kin, Kin, Kin];
@@ -101,6 +125,8 @@ export interface PuppetState {
   limbs: Record<LimbId, Limb>;
   time: number;
   seed: number;
+  /** The leg that took the last step of this walk (the other goes next); null when standing still. */
+  lastStep: LimbId | null;
   /** Seconds since the torso was last dragged hard (for idle sway). */
   accum: number;
 }
@@ -121,7 +147,12 @@ function newLimb(id: LimbId): Limb {
     hold: null,
     bodyHold: null,
     foot: { x: 0, v: 0 },
-    footTarget: 0,
+    stepping: false,
+    stepFrom: 0,
+    stepTo: 0,
+    stepT: 0,
+    stepDur: STEP_DUR_MAX,
+    lift: 0,
     ik: false,
     kin: [newKin(), newKin(), newKin()],
   };
@@ -150,11 +181,11 @@ export function createPuppet(id: number, name: string, x: number, planeZ: number
     time: 0,
     seed: id * 1.7,
     accum: 0,
+    lastStep: null,
   };
   for (const l of LIMB_IDS) {
     if (limbs[l].kind === 'leg') {
       limbs[l].foot.x = x + limbs[l].side * STANCE;
-      limbs[l].footTarget = limbs[l].foot.x;
     }
   }
   return p;
@@ -301,6 +332,97 @@ const wrap = (a: number): number => {
   return r;
 };
 
+const legExtension = (j: Joints, l: Limb): number => {
+  const h = j.hip[l.side];
+  return Math.hypot(h.x - l.foot.x, h.y - ANKLE_H) / LEG_LEN;
+};
+
+function beginStep(p: PuppetState, l: Limb, to: number, speed: number): void {
+  l.stepping = true;
+  l.stepFrom = l.foot.x;
+  l.stepTo = to;
+  l.stepT = 0;
+  l.stepDur = clamp(STEP_DUR_MAX - 0.04 * speed, STEP_DUR_MIN, STEP_DUR_MAX);
+  p.lastStep = l.id;
+}
+
+/**
+ * Feet take turns: one steps while the other stays planted (a fast fling may shuffle both). The
+ * leading foot goes first as the torso pulls away from the support; the trailing foot goes when its
+ * leg is nearly straight. At rest, a foot left far from under the body takes a small step.
+ */
+function stepFeet(p: PuppetState, j: Joints, dt: number): void {
+  const legs = [p.limbs.legL, p.limbs.legR];
+  // Advance steps in progress.
+  for (const l of legs) {
+    if (!l.stepping) continue;
+    if (l.hold || !p.grounded) {
+      l.stepping = false;
+      l.lift = 0;
+      continue;
+    }
+    l.stepT += dt;
+    const t = clamp(l.stepT / l.stepDur, 0, 1);
+    const e = t * t * (3 - 2 * t);
+    l.foot.x = l.stepFrom + (l.stepTo - l.stepFrom) * e;
+    l.lift = Math.sin(Math.PI * t) * STEP_LIFT * LEG_LEN;
+    if (t >= 1) {
+      l.stepping = false;
+      l.lift = 0;
+      l.foot.x = l.stepTo;
+    }
+  }
+  if (!p.grounded) return;
+  const vx = p.x.v;
+  const speed = Math.abs(vx);
+  const gap = p.targetX - p.x.x;
+  const dir = speed > WALK_SPEED ? Math.sign(vx) : Math.abs(gap) > 0.25 ? Math.sign(gap) : 0;
+  if (dir === 0) p.lastStep = null;
+  const free = legs.filter((l) => !l.hold);
+  const planted = free.filter((l) => !l.stepping);
+  const anyStepping = free.some((l) => l.stepping);
+  const hipX = (j.hip[-1].x + j.hip[1].x) / 2;
+  // Where a foot lands: a stride ahead of its own hip, no further than the leg can reach.
+  const landFor = (l: Limb): number => {
+    const h = j.hip[l.side];
+    if (dir === 0) return h.x + l.side * SETTLE_OFF;
+    const hy = h.y - ANKLE_H;
+    const room = Math.sqrt(Math.max(0, (STEP_EXTENSION * LEG_LEN) ** 2 - hy * hy));
+    const lead = h.x + vx * 0.1;
+    return clamp(lead + dir * LAND_AHEAD, lead - room, lead + room);
+  };
+  const extended = (l: Limb) => legExtension(j, l) >= STEP_EXTENSION;
+  if (!anyStepping) {
+    let pick: Limb | null = null;
+    if (dir !== 0) {
+      const cand = planted.filter((l) => l.id !== p.lastStep);
+      const [c0, c1] = cand;
+      if (p.lastStep === null && c0 && c1) {
+        // A fresh walk: the leading foot steps once the torso has pulled away from the support.
+        const mid = (c0.foot.x + c1.foot.x) / 2;
+        if (dir * (hipX - mid) > LEAD_TRIGGER) pick = c0.foot.x * dir >= c1.foot.x * dir ? c0 : c1;
+      }
+      if (!pick) pick = cand.find(extended) ?? null;
+      if (!pick) pick = planted.find(extended) ?? null;
+    } else {
+      let worst = 0;
+      for (const l of planted) {
+        const d = Math.abs(l.foot.x - landFor(l));
+        if ((d > SETTLE_DIST || (extended(l) && d > 0.05)) && d > worst) {
+          worst = d;
+          pick = l;
+        }
+      }
+    }
+    if (pick) beginStep(p, pick, landFor(pick), speed);
+  } else {
+    // Fast fling: a planted foot stretched far past its reach shuffles along too.
+    for (const l of planted) {
+      if (legExtension(j, l) > 1.12) beginStep(p, l, landFor(l), speed);
+    }
+  }
+}
+
 function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const isArm = l.kind === 'arm';
   const pivot = isArm ? j.shoulder[l.side] : j.hip[l.side];
@@ -315,18 +437,14 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   let target: Hold | null = l.hold;
   let flatFoot = false;
   if (!target && !isArm && p.grounded) {
-    const hipX = (j.hip[-1].x + j.hip[1].x) / 2;
-    // Step when the torso has walked away from the planted foot.
-    if (Math.abs(hipX + l.side * STANCE - l.footTarget) > 0.75) {
-      l.footTarget = hipX + l.side * STANCE + clamp(p.x.v, -2, 2) * 0.12;
-    }
-    stepSpring(l.foot, l.footTarget, dt, 320, dampingFor(320, 0.8));
-    target = { x: l.foot.x, y: ANKLE_H + Math.min(0.22, Math.abs(l.foot.v) * 0.05) };
+    l.lift = l.stepping ? l.lift : 0;
+    target = { x: l.foot.x, y: ANKLE_H + l.lift };
     flatFoot = true;
   } else if (!isArm && target) {
     l.foot.x = target.x;
     l.foot.v = 0;
-    l.footTarget = target.x;
+    l.stepping = false;
+    l.lift = 0;
     flatFoot = target.y <= ANKLE_H + 0.02;
   } else if (!isArm) {
     // Keep the planted ankle near the swinging foot so landing does not snap.
@@ -334,7 +452,8 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
     const f = segEnd(e.x, e.y, l2, l.a2);
     l.foot.x = f.x;
     l.foot.v = 0;
-    l.footTarget = f.x;
+    l.stepping = false;
+    l.lift = 0;
   }
 
   l.ik = target !== null;
@@ -478,6 +597,7 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
 
   const j = jointsOf(p);
   syncBodyHolds(p);
+  stepFeet(p, j, dt);
   for (const id of LIMB_IDS) stepLimb(p, p.limbs[id], j, dt);
 
   // Head: profile, a loose wobble on the neck, and a paper-turn flip.

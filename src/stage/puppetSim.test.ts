@@ -12,6 +12,8 @@ import {
   settleTorso,
   stepPuppet,
   STAGE_HALF_X,
+  STEP_DUR_MAX,
+  STEP_EXTENSION,
   STRAIN_RELEASE,
   type PuppetState,
   type StepContext,
@@ -277,3 +279,157 @@ function handPoint(p: PuppetState, id: 'armL' | 'armR') {
   const f = pl[id === 'armL' ? 'foreArmL' : 'foreArmR'];
   return { x: f.x + Math.sin(f.rot) * FORE_ARM, y: f.y - Math.cos(f.rot) * FORE_ARM };
 }
+
+describe('walking: one foot at a time', () => {
+  /** Drag the torso at `speed` units/s from its place for `secs`, recording each frame. */
+  function drag(p: PuppetState, speed: number, secs: number) {
+    const x0 = p.targetX;
+    const frames: {
+      l: boolean;
+      r: boolean;
+      lx: number;
+      rx: number;
+      hx: number;
+    }[] = [];
+    for (let i = 0; i < secs * 60; i++) {
+      setTorsoTarget(p, x0 + (i / 60) * speed, STAND_Y);
+      stepPuppet(p, 1 / 60, ctx);
+      frames.push({
+        l: p.limbs.legL.stepping,
+        r: p.limbs.legR.stepping,
+        lx: p.limbs.legL.foot.x,
+        rx: p.limbs.legR.foot.x,
+        hx: p.x.x,
+      });
+    }
+    return frames;
+  }
+  /** Start indices of each step, with which foot took it. */
+  const stepsOf = (fr: ReturnType<typeof drag>) => {
+    const out: ('L' | 'R')[] = [];
+    fr.forEach((f, i) => {
+      const q = fr[i - 1];
+      if (f.l && !q?.l) out.push('L');
+      if (f.r && !q?.r) out.push('R');
+    });
+    return out;
+  };
+
+  it('never has both feet in the air, and the feet alternate', () => {
+    for (const speed of [1, 2]) {
+      const p = createPuppet(0, 'a', -3, 0);
+      run(p, 1);
+      const fr = drag(p, speed, 3);
+      expect(fr.some((f) => f.l && f.r)).toBe(false);
+      const steps = stepsOf(fr);
+      expect(steps.length).toBeGreaterThanOrEqual(4);
+      for (let i = 1; i < steps.length; i++) expect(steps[i]).not.toBe(steps[i - 1]);
+    }
+  });
+
+  it('the leading foot steps first, ahead of the torso; the trailing foot goes once its leg is stretched', () => {
+    const p = createPuppet(0, 'a', -3, 0);
+    run(p, 1);
+    // Feet start side by side (R is ahead in x); drag right: R leads. Then drag left from here: L leads.
+    const first = stepsOf(drag(p, 1.5, 1))[0];
+    expect(first).toBe('R');
+    const q = createPuppet(0, 'a', 3, 0);
+    run(q, 1);
+    expect(stepsOf(drag(q, -1.5, 1))[0]).toBe('L');
+    // Every later step starts from a leg that was (nearly) fully extended.
+    const w = createPuppet(0, 'a', -3, 0);
+    run(w, 1);
+    let seen = 0;
+    const ext = (k: 'legL' | 'legR') => {
+      const hip = layoutPuppet(w)[k === 'legL' ? 'thighL' : 'thighR'];
+      return Math.hypot(hip.x - w.limbs[k].foot.x, hip.y - ANKLE_H) / LEG_LEN;
+    };
+    for (let i = 0; i < 180; i++) {
+      setTorsoTarget(w, -3 + (i / 60) * 1.5, STAND_Y);
+      const before = { legL: w.limbs.legL.stepping, legR: w.limbs.legR.stepping };
+      const e = { legL: ext('legL'), legR: ext('legR') };
+      stepPuppet(w, 1 / 60, ctx);
+      for (const k of ['legL', 'legR'] as const) {
+        if (w.limbs[k].stepping && !before[k]) {
+          seen++;
+          // The first step of a walk is the lead foot's; every later one needs a stretched leg.
+          if (seen > 1) expect(e[k]).toBeGreaterThan(STEP_EXTENSION - 0.03);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(3);
+  });
+
+  it('a step takes a short time, and the foot arcs off the floor', () => {
+    const p = createPuppet(0, 'a', -3, 0);
+    run(p, 1);
+    let maxLift = 0;
+    const len = { legL: 0, legR: 0 };
+    let longest = 0;
+    for (let i = 0; i < 180; i++) {
+      setTorsoTarget(p, -3 + (i / 60) * 1.5, STAND_Y);
+      stepPuppet(p, 1 / 60, ctx);
+      for (const k of ['legL', 'legR'] as const) {
+        len[k] = p.limbs[k].stepping ? len[k] + 1 / 60 : 0;
+        longest = Math.max(longest, len[k]);
+      }
+      maxLift = Math.max(maxLift, p.limbs.legL.lift, p.limbs.legR.lift);
+    }
+    expect(longest).toBeLessThan(STEP_DUR_MAX + 0.05);
+    expect(longest).toBeGreaterThan(0.1);
+    expect(maxLift).toBeGreaterThan(0.1 * LEG_LEN);
+    expect(maxLift).toBeLessThan(0.15 * LEG_LEN);
+  });
+
+  it('settles both feet under the body when the drag stops', () => {
+    const p = createPuppet(0, 'a', -3, 0);
+    run(p, 1);
+    drag(p, 2, 2);
+    run(p, 1.5);
+    expect(p.limbs.legL.stepping || p.limbs.legR.stepping).toBe(false);
+    const pl = layoutPuppet(p);
+    for (const [leg, hip] of [
+      ['legL', pl.thighL],
+      ['legR', pl.thighR],
+    ] as const) {
+      expect(Math.abs(p.limbs[leg].foot.x - hip.x)).toBeLessThan(0.45);
+    }
+  });
+
+  it('a pinned foot never auto-steps while the other still walks', () => {
+    const p = createPuppet(0, 'a', -3, 0);
+    run(p, 1);
+    holdLimb(p, 'legL', -3.3, ANKLE_H);
+    const fr = drag(p, 1, 1.2);
+    expect(fr.some((f) => f.l)).toBe(false);
+    expect(p.limbs.legL.hold).not.toBeNull();
+    expect(p.limbs.legL.foot.x).toBeCloseTo(-3.3, 5);
+    expect(fr.some((f) => f.r)).toBe(true);
+  });
+
+  it('strain release lets go of a pinned foot, which then steps normally', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'legL', -0.3, ANKLE_H);
+    run(p, 0.5);
+    setTorsoTarget(p, 6, STAND_Y);
+    const fr = [] as boolean[];
+    for (let i = 0; i < 240; i++) {
+      stepPuppet(p, 1 / 60, ctx);
+      fr.push(p.limbs.legL.stepping);
+    }
+    expect(p.limbs.legL.hold).toBeNull();
+    expect(fr.some(Boolean)).toBe(true);
+  });
+
+  it('feet follow travel direction, not facing', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 1);
+    setFacing(p, -1);
+    setTorsoTarget(p, 3, STAND_Y);
+    run(p, 0.3);
+    // Facing flips with the drag, but whichever way, the lead foot is the forward one in x.
+    const f = p.limbs;
+    const stepper = f.legL.stepping ? f.legL : f.legR;
+    expect(stepper.stepTo).toBeGreaterThan(stepper.stepFrom);
+  });
+});
