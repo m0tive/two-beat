@@ -416,14 +416,7 @@ export class StageRenderer {
     this.textured(edgeMat);
     this.addMesh('box', eg, edgeMat, 'box cut edge');
     // Outer top and sides, seen when the camera is high and when it pans past an edge.
-    // The lid is cut away behind a short strip at the front (flaps off), so the camera looks down
-    // into the box over the top edge instead of seeing a deep slab of lid.
-    const lidD = BOX.lidDepth;
-    this.cardSurface(new PlaneGeometry(OUTER.w, lidD), 1.04, 'box top', (m) => {
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(0, OUTER.yMax, -lidD / 2);
-      uvTile(m.geometry as PlaneGeometry);
-    });
+    // The top is open (no lid): the camera looks down into the box over the thin front frame.
     for (const sx of [-1, 1] as const) {
       // Side walls slope down toward the back, where the box is cut lower.
       this.cardSurface(
@@ -483,16 +476,12 @@ export class StageRenderer {
       return m;
     };
     const lipY = OUTER.yMin + BOX.lip / 2;
-    decal('label', -6.3, lipY + 0.02, 2.9, 1.64, 0.025);
-    decal('sticker', 6.3, lipY - 0.04, 3.4, 1.7, -0.02);
-    decal('arrows', 0.6, lipY + 0.05, 6.4, 1.42, 0.01);
-    decal('cut', -5.8, BOX.openH + 0.8, 2.4, 0.56, 0.015);
-    const tape = (x: number, y: number, rot: number) => decal('tape', x, y, 1.9, 0.66, rot);
-    tape(-7.35, BOX.openH - 0.1, -0.7);
-    tape(7.35, BOX.openH - 0.1, 0.7);
-    tape(-8.05, 4.6, Math.PI / 2 + 0.05);
-    tape(8.05, 1.6, Math.PI / 2 - 0.06);
-    tape(-7.4, 0.5, 0.65);
+    decal('label', 6.3, lipY + 0.02, 2.9, 1.64, Math.PI + 0.025);
+    decal('sticker', -6.3, lipY - 0.04, 3.4, 1.7, Math.PI - 0.02);
+    decal('arrows', 0.6, lipY + 0.05, 6.4, 1.42, Math.PI + 0.01);
+    decal('cut', -5.8, BOX.openH + BOX.topMargin / 2, 1.9, 0.44, 0.015);
+    // One strip of brown parcel tape over the top edge of the card, well away from the opening.
+    decal('tape', 1.8, OUTER.yMax - BOX.topMargin / 2, 0.6, 0.5, Math.PI / 2 + 0.04);
     this.baker.add({
       name: 'card',
       mode: 0,

@@ -24,7 +24,7 @@ export const WIDE_FIT = { w: 6.1, h: 13.8 };
 /** The zoomed shot: the actor fills about half the screen height. */
 export const ZOOM_FIT = { w: 3.2, h: 5.8 };
 /** Where the wide shot looks (the middle of the box, so the whole box height is framed). */
-export const WIDE_FOCUS_Y = 2.8;
+export const WIDE_FOCUS_Y = 2.2;
 export const WIDE_FOCUS_Z = -2.7;
 /** The zoomed shot looks this far below the torso (negative: above it, so the actor sits low). */
 export const ZOOM_Y_OFFSET = -0.5;

@@ -121,12 +121,11 @@ describe('framing of the box', () => {
     const { pose } = wide();
     const bottom = project(pose, 0, -BOX.lip, 0).ny;
     const top = project(pose, 0, OUTER.yMax, 0).ny;
-    const lid = project(pose, 0, OUTER.yMax, -BOX.lidDepth).ny;
-    // A little lawn under the front lip, and the top edge (lid and all) a little inside the frame.
+    // A little lawn under the front lip, and the top edge a little inside the frame.
     expect(bottom).toBeGreaterThan(-1);
     expect(bottom).toBeLessThan(-0.8);
     expect(top).toBeGreaterThan(0.7);
-    expect(lid).toBeLessThan(1);
+    expect(top).toBeLessThan(0.9);
     const l = unproject(pose, -1, 0, 0);
     const r = unproject(pose, 1, 0, 0);
     const frac = ((r?.x ?? 0) - (l?.x ?? 0)) / BOX.openW;

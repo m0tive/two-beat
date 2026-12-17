@@ -23,14 +23,12 @@ export const BOX = {
   depth: 1.5 * U,
   /** Card left around the opening on each side, above it, and the front lip below the floor. */
   sideMargin: 0.3 * U,
-  topMargin: 0.4 * U,
+  topMargin: 0.13 * U,
   lip: 0.4 * U,
   /** Card thickness: how deep the cut edge of the opening is. */
   thick: 0.1 * U,
-  /** The lid is cut away behind this much of its front edge. */
-  lidDepth: 0.15 * U,
   /** The back wall is cut lower than the front, so the camera looks over it to the lawn. */
-  backH: 1.9 * U,
+  backH: 1.45 * U,
 } as const;
 
 /** The lawn the box stands on, and where the garden and house stand far behind it. */
@@ -122,7 +120,7 @@ const piece = (
 
 /** Painted scenery, back to front. Sizes and x are in actor heights; yaw is toward centre. */
 export const SCENERY: readonly SetPiece[] = [
-  piece('backwall', 'backwall', 'backdrop', 0, 1.5, 4.2, 1.9, { tint: 0.94 }),
+  piece('backwall', 'backwall', 'backdrop', 0, 1.5, 4.2, 1.45, { tint: 0.94 }),
   piece('cut-tree', 'cutTree', 'backdrop', 1.65, 1.4, 0.8, 1.0, { tilt: 0.02, tint: 0.92 }),
   piece('tree', 'tree', 'main', -1.3, 1.02, 0.95, 1.55, { yaw: deg(23), tilt: 0.01 }),
   piece('bush-mid', 'bush', 'main', -0.3, 1.1, 0.9, 0.55, {

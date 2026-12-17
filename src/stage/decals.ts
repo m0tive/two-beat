@@ -1,6 +1,6 @@
 /**
  * Small hand-placed details on the box, painted onto little canvases: the torn delivery label, the
- * torn "FRAGI" sticker fragment, the "THIS WAY UP" arrows, masking tape and a pencilled "cut here".
+ * torn "FRAGI" sticker fragment, the "THIS WAY UP" arrows, parcel tape and a pencilled "cut here".
  * Nothing real: no brands, no addresses.
  */
 import { makeCanvas, type Ctx } from './crayon.ts';
@@ -129,21 +129,21 @@ export function arrowsCanvas(): Canvas {
   return c;
 }
 
-/** A strip of masking tape with torn ends. 160 x 56. */
+/** A strip of brown parcel tape with torn ends. 160 x 56. */
 export function tapeCanvas(): Canvas {
   const [c, ctx] = makeCanvas(160, 56);
   const rng = makeRng(88);
   const l = tornEdge(8, 52, 4, 4, rng);
   const r = tornEdge(152, 4, 52, 4, rng);
   poly(ctx, [[8, 4], ...r, ...l]);
-  ctx.fillStyle = 'rgba(229,211,163,0.86)';
+  ctx.fillStyle = 'rgba(168,120,66,0.96)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(138,106,58,0.45)';
+  ctx.strokeStyle = 'rgba(92,60,28,0.5)';
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
   for (let x = 0; x < 160; x += 3) ctx.fillRect(x, 0, 1, 56);
   ctx.restore();
   return c;
