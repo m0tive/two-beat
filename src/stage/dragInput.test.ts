@@ -1,52 +1,51 @@
 import { describe, expect, it } from 'vitest';
-import { DragTracker, zoneGain, ZONE_SPAN } from './dragInput.ts';
-import { STAGE_MAX_X } from './puppetSim.ts';
+import { DragTracker, DRAG_START_PX, TAP_MAX_PX, type NewDrag } from './dragInput.ts';
 
-const base = {
+const base: NewDrag = {
   pointerId: 1,
-  source: 'zone' as const,
   puppet: 0,
+  part: 'torso',
   startX: 100,
   startY: 100,
   startT: 0,
-  startTarget: 0,
-  gain: 0.05,
+  grabDX: 0,
+  grabDY: 0,
+  wasHeld: false,
 };
 
 describe('drag tracker', () => {
-  it('maps finger travel to a relative target and clamps', () => {
-    const t = new DragTracker();
-    t.start(base);
-    expect(t.move(1, 120, 100)?.targetX).toBeCloseTo(1);
-    expect(t.move(1, 100 + 10000, 100)?.targetX).toBe(STAGE_MAX_X);
-    expect(t.move(2, 0, 0)).toBeNull();
-  });
-
-  it('a short, still press is a tap', () => {
+  it('a short quick press is a tap; a long travel is not', () => {
     const t = new DragTracker();
     t.start(base);
     t.move(1, 103, 102);
-    expect(t.end(1, 200)?.tap).toBe(true);
-    expect(t.active).toBe(0);
+    expect(t.end(1, 120)?.tap).toBe(true);
+    t.start(base);
+    t.move(1, 100 + TAP_MAX_PX + 20, 100);
+    expect(t.end(1, 120)?.tap).toBe(false);
   });
 
-  it('moving, or holding too long, is not a tap', () => {
+  it('a slow press is not a tap', () => {
     const t = new DragTracker();
     t.start(base);
-    t.move(1, 160, 100);
-    expect(t.end(1, 100)?.tap).toBe(false);
-    t.start(base);
-    expect(t.end(1, 900)?.tap).toBe(false);
+    expect(t.end(1, 1000)?.tap).toBe(false);
   });
 
-  it('cancel releases without producing a tap', () => {
+  it('only counts as moving after the start threshold, and never for empty stage', () => {
     const t = new DragTracker();
     t.start(base);
-    t.cancel(1);
+    t.start({ ...base, pointerId: 2, part: null, puppet: -1 });
+    t.move(1, 100 + DRAG_START_PX - 1, 100);
+    t.move(2, 300, 300);
+    expect(t.moving()).toHaveLength(0);
+    t.move(1, 100 + DRAG_START_PX + 3, 100);
+    expect(t.moving().map((d) => d.pointerId)).toEqual([1]);
+  });
+
+  it('cancel drops the drag without a tap result', () => {
+    const t = new DragTracker();
+    t.start(base);
+    expect(t.cancel(1)?.pointerId).toBe(1);
     expect(t.end(1, 10)).toBeNull();
-  });
-
-  it('zone gain spans the stage across the zone width', () => {
-    expect(zoneGain(200) * 200).toBeCloseTo(ZONE_SPAN);
+    expect(t.active).toBe(0);
   });
 });

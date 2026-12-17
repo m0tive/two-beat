@@ -1,67 +1,42 @@
 import {
-  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
   Color,
   DoubleSide,
+  FrontSide,
   Mesh,
   MeshBasicMaterial,
-  Object3D,
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
   WebGLRenderer,
-  type CanvasTexture,
   type Material,
 } from 'three';
-import { CAM_Y, FOV_DEG, cameraDistance, screenToStage, viewHalfSize } from './cameraRig.ts';
-import { MARKS } from './marks.ts';
-import type { PuppetState } from './puppetSim.ts';
-import { SET, type SetPiece } from './set.ts';
-import { BONES, handRod, solve, type BoneSpec, type PartId } from './skeleton.ts';
-import { marksOccupied, type StageSim } from './stageSim.ts';
-import {
-  LADY,
-  PRINCE,
-  drawBackdrop,
-  drawBush,
-  drawFloor,
-  drawMark,
-  drawPart,
-  drawPool,
-  drawProscenium,
-  drawTeaser,
-  drawWall,
-  drawWing,
-  toTexture,
-  type Palette,
-} from './textures.ts';
+import { FOV_DEG } from './cameraRig.ts';
+import { ell, makeCanvas, stroke } from './crayon.ts';
+import { layoutPuppet, LIMB_IDS, type PuppetState } from './puppetSim.ts';
+import { drawAtlas, LADY, PRINCE, type Atlas, type Cell, type Palette } from './puppetArt.ts';
+import { ALL_PIECES, type SetPiece } from './set.ts';
+import { drawPiece, textureKey } from './setArt.ts';
+import { PARTS, type PartSpec } from './skeleton.ts';
+import { makeRng } from './rng.ts';
+import { poseOf, type StageSim } from './stageSim.ts';
+import { toTexture } from './textures.ts';
 
-const ROD_COLOR = 0x2a211a;
-const PUPPET_ORDER = [100, 140];
-const SELECTED_BONUS = 60;
-/** Floor decals (pool, tape marks): after the back flats, before the puppets. */
-const ORDER_DECAL = 50;
-const ORDER_FRONT = 500;
+/** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
+const LAYER_Z = 0.012;
+const AUDIENCE_TINT: Record<number, number> = { 1: 0.7, 2: 0.46, 3: 0.3 };
 
 interface PuppetRig {
-  group: Object3D;
-  parts: Partial<Record<PartId, Mesh>>;
-  rods: { L: Mesh; R: Mesh };
-  all: Mesh[];
+  mesh: Mesh;
+  pos: BufferAttribute;
+  uv: BufferAttribute;
+  atlas: Atlas;
+  shadow: Mesh;
 }
 
-function flatMaterial(map: CanvasTexture | null, tint = 1, extra: Partial<MeshBasicMaterial> = {}) {
-  const m = new MeshBasicMaterial({
-    map,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    side: DoubleSide,
-    ...extra,
-  });
-  // Far pieces sit in blue-ish shade.
-  m.color = new Color(tint * 0.94, tint * 0.97, tint);
-  return m;
-}
+const MARKERS = LIMB_IDS.length;
 
 /** Everything that touches three.js. Reads the pure sim each frame; never owns game state. */
 export class StageRenderer {
@@ -70,36 +45,33 @@ export class StageRenderer {
   private camera: PerspectiveCamera;
   private disposables: { dispose(): void }[] = [];
   private rigs: PuppetRig[] = [];
-  private markMeshes: { mesh: Mesh; mat: MeshBasicMaterial }[] = [];
-  private pool: Mesh;
-  private prosc: Mesh;
-  private aspect = 0.8;
-  private width = 1;
-  private height = 1;
-  private lastSelected = -1;
+  private ring: Mesh;
+  private ringMat: MeshBasicMaterial;
+  private msaa: boolean;
 
   constructor(
-    private canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement,
     private sim: StageSim,
   ) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.msaa = dpr < 2;
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: dpr < 2,
+      antialias: this.msaa,
       alpha: false,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(dpr);
-    this.renderer.setClearColor(0x120e0a, 1);
-    this.camera = new PerspectiveCamera(FOV_DEG, this.aspect, 0.1, 100);
-    this.scene.add(this.camera);
-
-    this.buildSet();
-    this.pool = this.buildPool();
-    this.buildMarks();
-    sim.puppets.forEach((_, i) => this.rigs.push(this.buildPuppet(i === 0 ? PRINCE : LADY, i)));
-    this.prosc = this.buildProsc();
-    this.reorder();
+    this.renderer.setClearColor(0x0d0b12, 1);
+    this.camera = new PerspectiveCamera(FOV_DEG, 0.5, 0.5, 140);
+    this.buildTheatre();
+    const pals: Palette[] = [PRINCE, LADY];
+    sim.puppets.forEach((p, i) =>
+      this.rigs.push(this.buildPuppet(p, pals[i % pals.length] ?? PRINCE)),
+    );
+    const ring = this.buildRing();
+    this.ring = ring.mesh;
+    this.ringMat = ring.mat;
   }
 
   private track<T extends { dispose(): void }>(d: T): T {
@@ -107,190 +79,119 @@ export class StageRenderer {
     return d;
   }
 
-  private plane(w: number, h: number, tex: CanvasTexture | null, tint = 1, order = 0, extra = {}) {
-    const geo = this.track(new PlaneGeometry(w, h));
-    const mat = this.track(flatMaterial(tex, tint, extra));
-    const mesh = new Mesh(geo, mat);
-    mesh.renderOrder = order;
-    return mesh;
-  }
-
-  private buildSet() {
+  private buildTheatre() {
     const cache = new Map<string, CanvasTexture>();
-    const tex = (
-      key: string,
-      make: () => HTMLCanvasElement,
-      opts?: Parameters<typeof toTexture>[1],
-    ) => {
-      let t = cache.get(key);
-      if (!t) {
-        t = this.track(toTexture(make(), opts));
-        cache.set(key, t);
+    for (const piece of ALL_PIECES) {
+      const key = textureKey(piece);
+      let tex = cache.get(key);
+      if (!tex) {
+        tex = this.track(toTexture(drawPiece(piece), { aniso: piece.kind === 'floor' ? 8 : 4 }));
+        cache.set(key, tex);
       }
-      return t;
-    };
-    let order = 0;
-    for (const piece of SET) {
-      const t = this.pieceTexture(piece, tex);
-      const mesh = this.plane(piece.w, piece.h, t, piece.tint);
-      if (piece.kind === 'floor') {
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.position.set(piece.x, piece.y, piece.z);
-      } else {
-        mesh.position.set(piece.x, piece.y + piece.h / 2, piece.z);
-        mesh.rotation.z = piece.tilt;
-        if (piece.flip) mesh.scale.x = -1;
-      }
+      const geo = this.track(new PlaneGeometry(piece.w, piece.h));
+      const soft = piece.kind === 'lamps';
+      const mat = this.track(
+        new MeshBasicMaterial({
+          map: tex,
+          alphaTest: soft ? 0 : 0.45,
+          transparent: soft,
+          depthWrite: !soft,
+          side: piece.kind === 'roof' || piece.kind === 'floor' ? DoubleSide : FrontSide,
+        }),
+      );
+      if (soft) mat.opacity = 0.4;
+      const tint =
+        piece.kind === 'audience' ? (AUDIENCE_TINT[piece.variant ?? 1] ?? 1) : piece.tint;
+      mat.color = new Color(tint, tint, tint);
+      const mesh = new Mesh(geo, mat);
+      this.place(mesh, piece);
       mesh.name = piece.id;
-      // Back-to-front by array order; pieces in front of the puppets sit after them.
-      mesh.renderOrder = piece.behindPuppets ? order++ : ORDER_FRONT + order++;
       this.scene.add(mesh);
     }
   }
 
-  private pieceTexture(
-    piece: SetPiece,
-    tex: (
-      k: string,
-      m: () => HTMLCanvasElement,
-      o?: Parameters<typeof toTexture>[1],
-    ) => CanvasTexture,
-  ): CanvasTexture {
-    switch (piece.kind) {
-      case 'backdrop':
-        return tex('backdrop', drawBackdrop);
-      case 'floor':
-        return tex('floor', drawFloor, { repeat: [piece.w / 4, piece.h / 3], aniso: 4 });
-      case 'wall':
-        return tex('wall', drawWall);
-      case 'bush':
-        return tex(piece.z > 0 ? 'bush2' : 'bush', () => drawBush(piece.z > 0 ? 7 : 5));
-      case 'wing':
-        return tex('wing', drawWing);
-      case 'teaser':
-        return tex('teaser', drawTeaser, { repeat: [piece.w / 6, 1] });
-    }
-  }
-
-  private buildPool(): Mesh {
-    const t = this.track(toTexture(drawPool()));
-    const m = this.plane(3.6, 1.8, t, 1, ORDER_DECAL, { blending: AdditiveBlending });
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(0, 0.02, 0);
-    this.scene.add(m);
-    return m;
-  }
-
-  private buildMarks() {
-    const t = this.track(toTexture(drawMark()));
-    for (const mk of MARKS) {
-      const mesh = this.plane(0.9, 0.9, t, 1, ORDER_DECAL + 1);
-      const mat = mesh.material;
+  private place(mesh: Mesh, p: SetPiece) {
+    if (p.kind === 'floor') {
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(mk.x, 0.015, 0);
-      this.scene.add(mesh);
-      this.markMeshes.push({ mesh, mat });
+      mesh.position.set(p.x, p.y + 0.001, p.z);
+    } else if (p.kind === 'roof') {
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.set(p.x, p.y, p.z);
+    } else {
+      mesh.position.set(p.x, p.y + p.h / 2, p.z);
+      mesh.rotation.set(0, p.yaw, p.tilt, 'YXZ');
     }
+    if (p.flip) mesh.scale.x = -1;
   }
 
-  private buildProsc(): Mesh {
-    const t = this.track(toTexture(drawProscenium()));
-    const m = this.plane(1, 1, t, 1, 1000);
-    // Pinned to the camera at a fixed distance, resized on every resize to exactly fill the view.
-    m.position.set(0, 0, -1);
-    this.camera.add(m);
-    return m;
+  private buildPuppet(p: PuppetState, pal: Palette): PuppetRig {
+    const atlas = drawAtlas(pal);
+    const tex = this.track(toTexture(atlas.canvas, { aniso: 4 }));
+    const quads = PARTS.length + MARKERS;
+    const geo = this.track(new BufferGeometry());
+    const pos = new BufferAttribute(new Float32Array(quads * 12), 3);
+    const uv = new BufferAttribute(new Float32Array(quads * 8), 2);
+    pos.setUsage(35048);
+    uv.setUsage(35048);
+    const index = new Uint16Array(quads * 6);
+    for (let q = 0; q < quads; q++)
+      index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+    geo.setAttribute('position', pos);
+    geo.setAttribute('uv', uv);
+    geo.setIndex(new BufferAttribute(index, 1));
+    const mat = this.track(new MeshBasicMaterial({ map: tex, alphaTest: 0.42, side: DoubleSide }));
+    mat.alphaToCoverage = this.msaa;
+    const mesh = new Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+
+    const [sc, sctx] = makeCanvas(128, 64);
+    const g = sctx.createRadialGradient(64, 32, 2, 64, 32, 60);
+    g.addColorStop(0, 'rgba(30,20,10,0.55)');
+    g.addColorStop(1, 'rgba(30,20,10,0)');
+    sctx.fillStyle = g;
+    sctx.fillRect(0, 0, 128, 64);
+    const stex = this.track(toTexture(sc, { mip: false }));
+    const smat = this.track(
+      new MeshBasicMaterial({
+        map: stex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    );
+    const shadow = new Mesh(this.track(new PlaneGeometry(1, 0.5)), smat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(p.x.x, 0.01, p.planeZ);
+    this.scene.add(shadow);
+    return { mesh, pos, uv, atlas, shadow };
   }
 
-  private buildPuppet(pal: Palette, index: number): PuppetRig {
-    const group = new Object3D();
-    this.scene.add(group);
-    const parts: PuppetRig['parts'] = {};
-    const all: Mesh[] = [];
-    const specs = BONES.filter((b) => b.mesh);
-    for (const b of specs) {
-      const total = b.back + b.length + b.over;
-      let mesh: Mesh;
-      if (b.id === 'mainRod') {
-        mesh = this.plane(b.width, total, null, 1);
-        (mesh.material as MeshBasicMaterial).color = new Color(ROD_COLOR);
-        (mesh.material as MeshBasicMaterial).map = null;
-        mesh.geometry.translate(0, -total / 2, 0);
-      } else {
-        mesh = this.plane(b.width, total, this.track(toTexture(drawPart(b, pal))));
-        mesh.geometry.translate(0, partCentre(b), 0);
-      }
-      mesh.renderOrder = PUPPET_ORDER[index] ?? 100;
-      group.add(mesh);
-      parts[b.id] = mesh;
-      all.push(mesh);
-    }
-    const mkRod = () => {
-      const m = this.plane(0.045, 1, null, 1);
-      m.material.color = new Color(ROD_COLOR);
-      m.geometry.translate(0, -0.5, 0);
-      group.add(m);
-      all.push(m);
-      return m;
-    };
-    const rods = { L: mkRod(), R: mkRod() };
-    return { group, parts, rods, all };
-  }
-
-  /** Painter's order for the puppets: the selected one is in front. */
-  private reorder() {
-    this.sim.puppets.forEach((_, i) => {
-      const rig = this.rigs[i];
-      if (!rig) return;
-      const base = (PUPPET_ORDER[i] ?? 100) + (i === this.sim.selected ? SELECTED_BONUS : 0);
-      const specs = BONES.filter((b) => b.mesh);
-      for (const b of specs) {
-        const m = rig.parts[b.id];
-        if (m) m.renderOrder = base + b.layer;
-      }
-      rig.rods.L.renderOrder = base + 1;
-      rig.rods.R.renderOrder = base + 1;
-    });
-    this.lastSelected = this.sim.selected;
+  private buildRing() {
+    const [c, ctx] = makeCanvas(128, 256);
+    const rng = makeRng(5);
+    ctx.setLineDash([14, 10]);
+    const pts = ell(64, 128, 54, 118, 28);
+    stroke(ctx, [...pts, pts[0] ?? [0, 0]], '#ff2fa0', 7, rng, 0.95, 1.5);
+    const tex = this.track(toTexture(c, { mip: false }));
+    const mat = this.track(
+      new MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }),
+    );
+    const mesh = new Mesh(this.track(new PlaneGeometry(2.6, 5.2)), mat);
+    mesh.renderOrder = 10;
+    this.scene.add(mesh);
+    return { mesh, mat };
   }
 
   resize(width: number, height: number) {
-    this.width = Math.max(1, width);
-    this.height = Math.max(1, height);
-    this.aspect = this.width / this.height;
-    this.renderer.setSize(this.width, this.height, false);
-    this.camera.aspect = this.aspect;
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    this.sim.view.w = w;
+    this.sim.view.h = h;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const half = viewHalfSize(1, this.aspect);
-    this.prosc.scale.set(half.w * 2, half.h * 2, 1);
-  }
-
-  /** Stage coordinates (world x, y on the puppet plane) under a pointer, given the canvas rect. */
-  pick(clientX: number, clientY: number): { x: number; y: number } {
-    const r = this.canvas.getBoundingClientRect();
-    return screenToStage(
-      (clientX - r.left) / Math.max(1, r.width),
-      (clientY - r.top) / Math.max(1, r.height),
-      this.sim.camera,
-      this.aspect,
-    );
-  }
-
-  /** World units per screen pixel on the puppet plane right now. */
-  unitsPerPixel(): number {
-    const half = viewHalfSize(cameraDistance(this.sim.camera), this.aspect);
-    return (half.w * 2) / this.width;
-  }
-
-  /** Marks currently occupied, as a short label such as "Prince on mark 1". */
-  markLabel(): string {
-    const occ = marksOccupied(this.sim);
-    const parts: string[] = [];
-    occ.forEach((m, i) => {
-      const p = this.sim.puppets[i];
-      if (m && p) parts.push(`${p.name} on ${m.label}`);
-    });
-    return parts.join(' · ');
   }
 
   get drawCalls(): number {
@@ -299,48 +200,112 @@ export class StageRenderer {
 
   render() {
     const sim = this.sim;
-    const cam = sim.camera;
-    this.camera.position.set(cam.x.x, CAM_Y, cameraDistance(cam));
-    if (this.lastSelected !== sim.selected) this.reorder();
-
+    const pose = poseOf(sim);
+    this.camera.position.set(pose.px, pose.py, pose.pz);
+    this.camera.lookAt(pose.lx, pose.ly, pose.lz);
     sim.puppets.forEach((p, i) => {
       const rig = this.rigs[i];
       if (rig) this.poseRig(rig, p);
     });
-
+    // A pink ring on your puppet in the wide shot says "tap me".
     const sel = sim.puppets[sim.selected];
-    if (sel) this.pool.position.x = sel.pos.x;
-    // Marks glow warm when someone is standing on them.
-    const occ = marksOccupied(sim);
-    this.markMeshes.forEach(({ mat }, mi) => {
-      const lit = sim.puppets.some((_, pi) => occ[pi]?.id === MARKS[mi]?.id);
-      mat.color.setRGB(lit ? 0.7 : 1, lit ? 1 : 1, lit ? 0.55 : 1);
-      mat.opacity = lit ? 1 : 0.75;
-    });
+    const wide = sim.camera.mode === 'wide';
+    this.ring.visible = wide && !!sel;
+    if (sel) {
+      this.ring.position.set(sel.x.x, sel.y.x + 0.2, sel.planeZ + 0.3);
+      const pulse = 1 + Math.sin(sim.time * 4) * 0.04;
+      this.ring.scale.set(pulse, pulse, 1);
+      this.ringMat.opacity = 0.85;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
   private poseRig(rig: PuppetRig, p: PuppetState) {
-    const placed = solve(p.joints);
-    const held = solve(p.held);
-    // Flip about the puppet's own x with a paper-turn squash; never exactly zero.
-    const sx = Math.abs(p.face.x) < 0.03 ? 0.03 : p.face.x;
-    rig.group.position.set(p.pos.x, 0, 0);
-    rig.group.scale.set(sx, 1, 1);
-    for (const b of BONES) {
-      const mesh = rig.parts[b.id];
-      const at = placed[b.id];
-      if (!mesh) continue;
-      mesh.position.set(at.x, at.y, 0);
-      mesh.rotation.z = at.rot;
-    }
-    for (const side of ['L', 'R'] as const) {
-      const rod = handRod(placed, held, side);
-      const m = rig.rods[side];
-      m.position.set(rod.x, rod.y, 0);
-      m.rotation.z = rod.rot;
-      m.scale.y = rod.length;
-    }
+    const place = layoutPuppet(p);
+    const pos = rig.pos.array as Float32Array;
+    const uv = rig.uv.array as Float32Array;
+    const A = ATLAS;
+    const writeQuad = (
+      q: number,
+      px: number,
+      py: number,
+      rot: number,
+      x0: number,
+      x1: number,
+      y0: number,
+      y1: number,
+      z: number,
+      cell: Cell,
+      flipU: boolean,
+    ) => {
+      const c = Math.cos(rot);
+      const s = Math.sin(rot);
+      const xs = [x0, x1, x1, x0];
+      const ys = [y0, y0, y1, y1];
+      for (let k = 0; k < 4; k++) {
+        const lx = xs[k] as number;
+        const ly = ys[k] as number;
+        const o = q * 12 + k * 3;
+        pos[o] = px + lx * c - ly * s;
+        pos[o + 1] = py + lx * s + ly * c;
+        pos[o + 2] = z;
+      }
+      const r = rig.atlas.rects[cell];
+      let u0 = r.x / A;
+      let u1 = (r.x + r.w) / A;
+      if (flipU) [u0, u1] = [u1, u0];
+      const v0 = 1 - (r.y + r.h) / A;
+      const v1 = 1 - r.y / A;
+      const o = q * 8;
+      uv[o] = u0;
+      uv[o + 1] = v0;
+      uv[o + 2] = u1;
+      uv[o + 3] = v0;
+      uv[o + 4] = u1;
+      uv[o + 5] = v1;
+      uv[o + 6] = u0;
+      uv[o + 7] = v1;
+    };
+    PARTS.forEach((spec, q) => {
+      const pl = place[spec.id];
+      const z = p.planeZ + spec.layer * LAYER_Z;
+      const ext = extent(spec);
+      let x0 = ext[0];
+      let x1 = ext[1];
+      const y0 = ext[2];
+      const y1 = ext[3];
+      let flip = false;
+      if (spec.cell === 'foot' || spec.cell === 'hand') {
+        if (spec.side < 0) {
+          [x0, x1] = [-x1, -x0];
+          flip = true;
+        }
+      } else if (spec.id === 'head') {
+        const f = Math.abs(p.face.x) < 0.06 ? 0.06 : p.face.x;
+        x0 *= f;
+        x1 *= f;
+        if (f < 0) {
+          [x0, x1] = [x1, x0];
+          flip = true;
+        }
+      }
+      writeQuad(q, pl.x, pl.y, pl.rot, x0, x1, y0, y1, z, spec.cell, flip);
+    });
+    // Hold markers: a pink ring where a limb is pinned to the world.
+    LIMB_IDS.forEach((id, m) => {
+      const q = PARTS.length + m;
+      const h = p.limbs[id].hold;
+      if (h) writeQuad(q, h.x, h.y, 0, -0.17, 0.17, -0.17, 0.17, p.planeZ + 0.3, 'marker', false);
+      else writeQuad(q, 0, 0, 0, 0, 0, 0, 0, p.planeZ, 'marker', false);
+    });
+    rig.pos.needsUpdate = true;
+    rig.uv.needsUpdate = true;
+
+    const lift = Math.max(0, p.y.x - 2.1);
+    rig.shadow.position.set(p.x.x, 0.01, p.planeZ);
+    const k = 1 / (1 + lift * 0.5);
+    rig.shadow.scale.set(2.4 * k, 1.4 * k, 1);
+    (rig.shadow.material as MeshBasicMaterial).opacity = k;
   }
 
   dispose() {
@@ -354,8 +319,18 @@ export class StageRenderer {
   }
 }
 
-/** Centre of a part's quad relative to its pivot, along the rest direction. */
-function partCentre(b: BoneSpec): number {
-  const reach = b.length + b.over;
-  return b.up ? (reach - b.back) / 2 : (b.back - reach) / 2;
+const ATLAS = 1024;
+
+/** Local quad extent (x0, x1, y0, y1) relative to a part's pivot, before any mirroring. */
+function extent(s: PartSpec): [number, number, number, number] {
+  switch (s.dir) {
+    case 'down':
+      return [-s.w / 2, s.w / 2, -s.len, s.over];
+    case 'up':
+      return [-s.w / 2, s.w / 2, -s.over, s.len];
+    case 'centre':
+      return [-s.w / 2, s.w / 2, -s.len / 2, s.len / 2];
+    case 'out':
+      return [-s.over, s.w - s.over, -0.14, s.len - 0.14];
+  }
 }

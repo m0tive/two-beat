@@ -1,43 +1,49 @@
-import { clampX } from './puppetSim.ts';
+import type { LimbId } from './puppetSim.ts';
 
-export type DragSource = 'zone' | 'stage';
+/** What a pointer grabbed: a torso (or the head), a hand or a foot, or empty stage. */
+export type GrabPart = 'torso' | LimbId | null;
 
 export interface Drag {
   pointerId: number;
-  source: DragSource;
   puppet: number;
+  part: GrabPart;
+  /** Pointer at press and now, in px relative to the stage view. */
   startX: number;
   startY: number;
+  x: number;
+  y: number;
   startT: number;
-  startTarget: number;
-  /** World units per pixel of finger travel. */
-  gain: number;
-  /** Furthest the finger has strayed, in px. */
+  /** World offset from the pointer's point on the puppet plane to the grabbed thing. */
+  grabDX: number;
+  grabDY: number;
+  /** Furthest the finger has strayed, px. */
   maxTravel: number;
+  /** Whether the grabbed limb was already held when pressed (a tap then releases it). */
+  wasHeld: boolean;
 }
 
 export const TAP_MAX_PX = 10;
 export const TAP_MAX_MS = 400;
-/** Dragging across the thumb zone moves the puppet this many world units. */
-export const ZONE_SPAN = 8;
+/** Finger travel before a press counts as a drag (and starts moving things). */
+export const DRAG_START_PX = 7;
 
-export const zoneGain = (zoneWidthPx: number): number => ZONE_SPAN / Math.max(40, zoneWidthPx);
+export type NewDrag = Omit<Drag, 'maxTravel' | 'x' | 'y'>;
 
 /** Tracks pointers by id; pointercancel must go through `cancel` (a release, never a tap). */
 export class DragTracker {
   private drags = new Map<number, Drag>();
 
-  start(d: Omit<Drag, 'maxTravel'>): void {
-    this.drags.set(d.pointerId, { ...d, maxTravel: 0 });
+  start(d: NewDrag): void {
+    this.drags.set(d.pointerId, { ...d, x: d.startX, y: d.startY, maxTravel: 0 });
   }
 
-  /** New (clamped) target x for the dragged puppet, or null if this pointer is not dragging. */
-  move(pointerId: number, x: number, y: number): { puppet: number; targetX: number } | null {
+  move(pointerId: number, x: number, y: number): Drag | null {
     const d = this.drags.get(pointerId);
     if (!d) return null;
-    const dx = x - d.startX;
-    d.maxTravel = Math.max(d.maxTravel, Math.hypot(dx, y - d.startY));
-    return { puppet: d.puppet, targetX: clampX(d.startTarget + dx * d.gain) };
+    d.x = x;
+    d.y = y;
+    d.maxTravel = Math.max(d.maxTravel, Math.hypot(x - d.startX, y - d.startY));
+    return d;
   }
 
   end(pointerId: number, t: number): { drag: Drag; tap: boolean } | null {
@@ -47,8 +53,15 @@ export class DragTracker {
     return { drag: d, tap: d.maxTravel <= TAP_MAX_PX && t - d.startT <= TAP_MAX_MS };
   }
 
-  cancel(pointerId: number): void {
+  cancel(pointerId: number): Drag | null {
+    const d = this.drags.get(pointerId) ?? null;
     this.drags.delete(pointerId);
+    return d;
+  }
+
+  /** Drags that have moved far enough to be real drags. */
+  moving(): Drag[] {
+    return [...this.drags.values()].filter((d) => d.part !== null && d.maxTravel > DRAG_START_PX);
   }
 
   get active(): number {

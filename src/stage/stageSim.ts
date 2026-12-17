@@ -1,104 +1,302 @@
 import {
+  cameraPose,
   createCamera,
+  project,
   stepCamera,
+  unitsPerPixel,
+  unproject,
   whipPan,
-  type CameraMode,
+  zoomOut,
+  zoomTo,
   type CameraState,
 } from './cameraRig.ts';
-import { markAt, MARKS, type Mark } from './marks.ts';
+import { DragTracker, type Drag, type GrabPart } from './dragInput.ts';
 import {
   clampX,
+  clampY,
   createPuppet,
-  setPuppetPose,
-  setPuppetTarget,
+  handlePoint,
+  holdLimb,
+  LIMB_IDS,
+  releaseLimb,
+  resetPuppet,
+  setTorsoTarget,
+  settleTorso,
   stepPuppet,
+  type HeadLook,
+  type LimbId,
   type PuppetState,
 } from './puppetSim.ts';
-import type { PoseName } from './skeleton.ts';
+import { drawOrder, PLANE_Z } from './set.ts';
+import { ANKLE_H } from './skeleton.ts';
 
-/** Arrow-key speed for the held rod, world units per second. */
+/** Arrow-key speed for the dragged torso, world units per second. */
 export const KEY_SPEED = 6;
 
 export const PUPPET_NAMES = ['Prince', 'Lady'] as const;
 
 export interface StageSim {
   puppets: PuppetState[];
+  /** The player's own puppet: what a tap zooms to. */
   selected: number;
   camera: CameraState;
-  /** -1, 0 or 1: arrow keys held. */
-  keyDir: number;
+  /** Stage view size in CSS px. */
+  view: { w: number; h: number };
+  drags: DragTracker;
+  headLook: HeadLook;
+  /** -1, 0 or 1: arrow keys held (x), and up or down (y, +1 lifts). */
+  keyX: number;
+  keyY: number;
   time: number;
   onSelect: ((index: number) => void) | null;
+  onMode: ((zoomed: boolean) => void) | null;
 }
 
-export function createStageSim(): StageSim {
-  const puppets = [createPuppet(0, PUPPET_NAMES[0], -2.6), createPuppet(1, PUPPET_NAMES[1], 2.6)];
-  puppets[1]!.facing = -1;
-  puppets[1]!.face.x = -1;
-  const sim: StageSim = {
+export function createStageSim(view = { w: 390, h: 760 }): StageSim {
+  const puppets = [
+    createPuppet(0, PUPPET_NAMES[0], -2.4, PLANE_Z[0]),
+    createPuppet(1, PUPPET_NAMES[1], 2.4, PLANE_Z[1]),
+  ];
+  return {
     puppets,
     selected: 0,
-    camera: createCamera(puppets[0]!.pos.x),
-    keyDir: 0,
+    camera: createCamera(view.w / view.h),
+    view: { ...view },
+    drags: new DragTracker(),
+    headLook: 'auto',
+    keyX: 0,
+    keyY: 0,
     time: 0,
     onSelect: null,
+    onMode: null,
   };
-  return sim;
 }
 
-/** Select a puppet; the camera whips over to it. Returns true if the selection changed. */
-export function selectPuppet(sim: StageSim, index: number): boolean {
-  if (index < 0 || index >= sim.puppets.length || index === sim.selected) return false;
+export const aspectOf = (sim: StageSim): number => sim.view.w / Math.max(1, sim.view.h);
+export const poseOf = (sim: StageSim) => cameraPose(sim.camera, aspectOf(sim));
+
+const ndc = (sim: StageSim, px: number, py: number) => ({
+  nx: (px / Math.max(1, sim.view.w)) * 2 - 1,
+  ny: 1 - (py / Math.max(1, sim.view.h)) * 2,
+});
+
+/** Pointer (view px) to world x, y on a puppet's plane. */
+export function pointerOnPlane(
+  sim: StageSim,
+  px: number,
+  py: number,
+  planeZ: number,
+): { x: number; y: number } | null {
+  const n = ndc(sim, px, py);
+  return unproject(poseOf(sim), n.nx, n.ny, planeZ);
+}
+
+/** Screen position (view px) of a world point. */
+export function toScreen(sim: StageSim, x: number, y: number, z: number): { x: number; y: number } {
+  const p = project(poseOf(sim), x, y, z);
+  return { x: ((p.nx + 1) / 2) * sim.view.w, y: ((1 - p.ny) / 2) * sim.view.h };
+}
+
+export interface Pick {
+  puppet: number;
+  part: GrabPart;
+  /** The grabbed thing's current world position (for the grab offset). */
+  at: { x: number; y: number };
+  held: boolean;
+}
+
+/** Minimum grab radius in CSS px, so a thumb can hit a small hand. */
+const LIMB_GRAB_PX = 16;
+const BODY_HALF_W = 0.75;
+
+/**
+ * What is under a pointer. Nearer puppets win, and a hand or foot beats the torso when it is the
+ * closer handle, so you can grab a hand held against the chest.
+ */
+export function pickAt(sim: StageSim, px: number, py: number): Pick | null {
+  const pose = poseOf(sim);
+  const order = drawOrder(sim.puppets.map((p) => p.planeZ)).reverse();
+  for (const i of order) {
+    const p = sim.puppets[i];
+    if (!p) continue;
+    const w = pointerOnPlane(sim, px, py, p.planeZ);
+    if (!w) continue;
+    const upp = unitsPerPixel(pose, p.planeZ, sim.view.h);
+    const dTorso = Math.hypot(w.x - p.x.x, (w.y - p.y.x) * 0.6);
+    let bestLimb: LimbId | null = null;
+    let bestD = Infinity;
+    for (const id of LIMB_IDS) {
+      const h = handlePoint(p, id);
+      const d = Math.hypot(w.x - h.x, w.y - h.y);
+      const r = Math.max(0.3, LIMB_GRAB_PX * upp);
+      if (d < r && d < bestD) {
+        bestD = d;
+        bestLimb = id;
+      }
+    }
+    if (bestLimb && bestD < dTorso * 0.95) {
+      const h = p.limbs[bestLimb].hold ?? handlePoint(p, bestLimb);
+      return { puppet: i, part: bestLimb, at: h, held: p.limbs[bestLimb].hold !== null };
+    }
+    const inBody =
+      Math.abs(w.x - p.x.x) < BODY_HALF_W + Math.max(0, 10 * upp - 0.1) &&
+      w.y > p.y.x - 1.0 &&
+      w.y < p.y.x + 1.95;
+    if (inBody) return { puppet: i, part: 'torso', at: { x: p.x.x, y: p.y.x }, held: false };
+  }
+  return null;
+}
+
+/** Select a puppet and zoom the camera onto it. Returns true if the selection changed. */
+export function selectPuppet(sim: StageSim, index: number, zoom = true): boolean {
+  if (index < 0 || index >= sim.puppets.length) return false;
+  const changed = index !== sim.selected;
   sim.selected = index;
-  whipPan(sim.camera);
-  sim.onSelect?.(index);
-  return true;
+  if (zoom) {
+    const wasWide = sim.camera.mode !== 'zoom';
+    zoomTo(sim.camera, index);
+    if (changed && !wasWide) whipPan(sim.camera);
+    sim.onMode?.(true);
+  }
+  if (changed) sim.onSelect?.(index);
+  return changed;
 }
 
-export const cycleSelected = (sim: StageSim): boolean =>
-  selectPuppet(sim, (sim.selected + 1) % sim.puppets.length);
-
-export function setPose(sim: StageSim, index: number, pose: PoseName): void {
-  const p = sim.puppets[index];
-  if (p) setPuppetPose(p, pose);
+export function cycleSelected(sim: StageSim): boolean {
+  return selectPuppet(sim, (sim.selected + 1) % sim.puppets.length);
 }
 
-export function setCameraMode(sim: StageSim, mode: CameraMode): void {
-  if (sim.camera.mode === mode) return;
-  sim.camera.mode = mode;
-  whipPan(sim.camera);
+export function setWide(sim: StageSim): void {
+  zoomOut(sim.camera);
+  sim.onMode?.(false);
 }
 
-export function setTarget(sim: StageSim, index: number, x: number): void {
-  const p = sim.puppets[index];
-  if (p) setPuppetTarget(p, x);
+export const isZoomed = (sim: StageSim): boolean => sim.camera.mode === 'zoom';
+
+export function resetPoses(sim: StageSim): void {
+  for (const p of sim.puppets) resetPuppet(p);
 }
 
-/** Index of the puppet under a stage point (world x, y on the puppet plane), or -1. */
-export function puppetAt(sim: StageSim, x: number, y: number): number {
-  let best = -1;
-  let bestD = Infinity;
-  for (const p of sim.puppets) {
-    const dx = Math.abs(p.pos.x - x);
-    if (dx > 0.85 || y < -0.3 || y > 3.2) continue;
-    if (dx < bestD) {
-      bestD = dx;
-      best = p.id;
+// ---- Pointer entry points ---------------------------------------------------------------------
+
+export function pointerDown(
+  sim: StageSim,
+  pointerId: number,
+  px: number,
+  py: number,
+  t: number,
+): Pick | null {
+  const pick = pickAt(sim, px, py);
+  let grabDX = 0;
+  let grabDY = 0;
+  if (pick) {
+    const p = sim.puppets[pick.puppet];
+    const w = p ? pointerOnPlane(sim, px, py, p.planeZ) : null;
+    if (w) {
+      grabDX = pick.at.x - w.x;
+      grabDY = pick.at.y - w.y;
     }
   }
-  return best;
+  sim.drags.start({
+    pointerId,
+    puppet: pick?.puppet ?? -1,
+    part: pick?.part ?? null,
+    startX: px,
+    startY: py,
+    startT: t,
+    grabDX,
+    grabDY,
+    wasHeld: pick?.held ?? false,
+  });
+  return pick;
 }
 
-/** Which mark (if any) each puppet is standing on. */
-export function marksOccupied(sim: StageSim, marks: readonly Mark[] = MARKS): (Mark | null)[] {
-  return sim.puppets.map((p) => markAt(p.pos.x, marks));
+export function pointerMove(sim: StageSim, pointerId: number, px: number, py: number): void {
+  sim.drags.move(pointerId, px, py);
+  applyDrags(sim);
+}
+
+/** Apply every moving drag to its puppet (also called each step, because the camera moves). */
+function applyDrags(sim: StageSim): void {
+  for (const d of sim.drags.moving()) {
+    const p = sim.puppets[d.puppet];
+    if (!p || !d.part) continue;
+    const w = pointerOnPlane(sim, d.x, d.y, p.planeZ);
+    if (!w) continue;
+    const tx = w.x + d.grabDX;
+    const ty = w.y + d.grabDY;
+    if (d.part === 'torso') setTorsoTarget(p, tx, ty);
+    else holdLimb(p, d.part, tx, ty);
+  }
+}
+
+function finishDrag(sim: StageSim, d: Drag): void {
+  const p = sim.puppets[d.puppet];
+  if (!p || !d.part) return;
+  if (d.part === 'torso') settleTorso(p);
+  else {
+    const l = p.limbs[d.part];
+    // A foot let go near the boards lands on them.
+    if (l.hold && l.kind === 'leg' && l.hold.y < ANKLE_H + 0.3) l.hold.y = ANKLE_H;
+  }
+}
+
+export function pointerUp(sim: StageSim, pointerId: number, t: number): void {
+  const r = sim.drags.end(pointerId, t);
+  if (!r) return;
+  const { drag, tap } = r;
+  if (!tap) {
+    finishDrag(sim, drag);
+    return;
+  }
+  const p = sim.puppets[drag.puppet];
+  if (p && drag.part && drag.part !== 'torso' && drag.wasHeld) {
+    releaseLimb(p, drag.part);
+  } else if (p && drag.part) {
+    selectPuppet(sim, drag.puppet);
+  } else {
+    setWide(sim);
+  }
+}
+
+/** pointercancel is a release, never a tap. */
+export function pointerCancel(sim: StageSim, pointerId: number): void {
+  const d = sim.drags.cancel(pointerId);
+  if (d) finishDrag(sim, d);
+}
+
+/** Which way each puppet looks: toward the nearest other actor. */
+function lookTarget(sim: StageSim, p: PuppetState): number | null {
+  let best: PuppetState | null = null;
+  for (const o of sim.puppets) {
+    if (o === p) continue;
+    if (!best || Math.abs(o.x.x - p.x.x) < Math.abs(best.x.x - p.x.x)) best = o;
+  }
+  return best ? best.x.x : null;
 }
 
 export function stepSim(sim: StageSim, dt: number): void {
   const d = Math.min(dt, 0.05);
   sim.time += d;
   const sel = sim.puppets[sim.selected];
-  if (sel && sim.keyDir !== 0) sel.targetX = clampX(sel.targetX + sim.keyDir * KEY_SPEED * d);
-  for (const p of sim.puppets) stepPuppet(p, d);
-  stepCamera(sim.camera, sel?.pos.x ?? 0, d);
+  if (sel && (sim.keyX !== 0 || sim.keyY !== 0)) {
+    sel.targetX = clampX(sel.targetX + sim.keyX * KEY_SPEED * d);
+    sel.targetY = clampY(sel.targetY + sim.keyY * KEY_SPEED * 0.6 * d);
+  }
+  applyDrags(sim);
+  for (const p of sim.puppets) {
+    stepPuppet(p, d, { lookAtX: lookTarget(sim, p), headLook: sim.headLook });
+  }
+  const leading = sim.drags
+    .moving()
+    .find((dr) => dr.part === 'torso' && dr.puppet === sim.camera.slot);
+  stepCamera(
+    sim.camera,
+    {
+      subject: sel ? { x: sel.x.x, y: sel.y.x, z: sel.planeZ } : null,
+      lead: leading && sel ? { x: sel.targetX, y: sel.targetY } : null,
+      aspect: aspectOf(sim),
+    },
+    d,
+  );
 }

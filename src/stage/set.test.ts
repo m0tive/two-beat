@@ -1,74 +1,67 @@
 import { describe, expect, it } from 'vitest';
-import { SET } from './set.ts';
-import { markAt, MARKS } from './marks.ts';
-import {
-  createStageSim,
-  cycleSelected,
-  marksOccupied,
-  puppetAt,
-  selectPuppet,
-  stepSim,
-} from './stageSim.ts';
+import { ALL_PIECES, drawOrder, faceCentreYaw, PLANE_Z, SCENERY, STAGE, THEATRE } from './set.ts';
 
 describe('set', () => {
   it('has unique ids and sane sizes', () => {
-    expect(new Set(SET.map((s) => s.id)).size).toBe(SET.length);
-    for (const s of SET) {
+    expect(new Set(ALL_PIECES.map((s) => s.id)).size).toBe(ALL_PIECES.length);
+    for (const s of ALL_PIECES) {
       expect(s.w).toBeGreaterThan(0);
       expect(s.h).toBeGreaterThan(0);
     }
   });
 
-  it('draws the backdrop first and the teaser last; the pieces behind the puppets come first', () => {
-    expect(SET[0]?.kind).toBe('backdrop');
-    expect(SET.at(-1)?.kind).toBe('teaser');
-    const firstFront = SET.findIndex((s) => !s.behindPuppets);
-    expect(SET.slice(firstFront).every((s) => !s.behindPuppets)).toBe(true);
+  it('flats are angled to face in toward centre stage, not square to the audience', () => {
+    const flats = SCENERY.filter((s) => s.flat);
+    expect(flats.length).toBeGreaterThanOrEqual(5);
+    for (const f of flats) {
+      if (Math.abs(f.x) < 0.5) continue;
+      expect(Math.abs(f.yaw)).toBeGreaterThan(0.03);
+      // Left flats turn one way, right flats the other, both toward the middle.
+      expect(Math.sign(f.yaw)).toBe(-Math.sign(f.x));
+    }
+    expect(faceCentreYaw(-5, -3)).toBeGreaterThan(0);
+    expect(faceCentreYaw(5, -3)).toBeLessThan(0);
   });
 
-  it('flats behind the puppets are further back than z = 0, in front pieces are nearer', () => {
-    for (const s of SET) {
-      if (s.kind === 'floor') continue;
-      expect(s.behindPuppets ? s.z < 0 : s.z > 0).toBe(true);
+  it('includes a crate, a tree and a castle flat, and a full theatre around the stage', () => {
+    const kinds = new Set(SCENERY.map((s) => s.kind));
+    for (const k of [
+      'crate',
+      'tree',
+      'castle',
+      'bush',
+      'sun',
+      'bunting',
+      'sky',
+      'hills',
+    ] as const) {
+      expect(kinds.has(k)).toBe(true);
+    }
+    const t = new Set(THEATRE.map((s) => s.kind));
+    for (const k of ['floor', 'topbar', 'valance', 'curtain', 'footlights', 'audience'] as const) {
+      expect(t.has(k)).toBe(true);
     }
   });
-});
 
-describe('marks and stage sim', () => {
-  it('finds the mark under a puppet within tolerance', () => {
-    expect(markAt(-2.5)?.id).toBe('m1');
-    expect(markAt(0)).toBeNull();
+  it('scenery stands between the backdrop and the front lip; the audience is in front of it', () => {
+    for (const s of SCENERY) {
+      expect(s.z).toBeGreaterThan(STAGE.backZ - 1);
+      expect(s.z).toBeLessThan(STAGE.frontZ);
+    }
+    for (const s of THEATRE.filter((p) => p.kind === 'audience'))
+      expect(s.z).toBeGreaterThan(STAGE.frontZ);
   });
 
-  it('reports who is on a mark as they slide onto it', () => {
-    const sim = createStageSim();
-    expect(marksOccupied(sim, MARKS)[0]?.id).toBe('m1');
-    sim.puppets[0]!.targetX = 0;
-    for (let i = 0; i < 300; i++) stepSim(sim, 1 / 60);
-    expect(marksOccupied(sim)[0]).toBeNull();
+  it('puppet planes: player 1 nearer the audience, both inside the stage', () => {
+    expect(PLANE_Z[0]).toBeGreaterThan(PLANE_Z[1]);
+    for (const z of PLANE_Z) {
+      expect(z).toBeLessThan(STAGE.frontZ);
+      expect(z).toBeGreaterThan(STAGE.backZ);
+    }
   });
 
-  it('switching puppets whips the camera across to the other one', () => {
-    const sim = createStageSim();
-    expect(cycleSelected(sim)).toBe(true);
-    expect(sim.selected).toBe(1);
-    expect(selectPuppet(sim, 1)).toBe(false);
-    for (let i = 0; i < 300; i++) stepSim(sim, 1 / 60);
-    expect(sim.camera.x.x).toBeCloseTo(2.6, 0);
-  });
-
-  it('picks the puppet under a stage point', () => {
-    const sim = createStageSim();
-    expect(puppetAt(sim, -2.5, 1)).toBe(0);
-    expect(puppetAt(sim, 2.7, 1)).toBe(1);
-    expect(puppetAt(sim, 0, 1)).toBe(-1);
-    expect(puppetAt(sim, -2.5, 6)).toBe(-1);
-  });
-
-  it('arrow-key movement drives the selected puppet', () => {
-    const sim = createStageSim();
-    sim.keyDir = 1;
-    for (let i = 0; i < 60; i++) stepSim(sim, 1 / 60);
-    expect(sim.puppets[0]!.targetX).toBeGreaterThan(0);
+  it('draw order puts the nearer puppet last, so it covers the one behind', () => {
+    expect(drawOrder([0.9, -0.7])).toEqual([1, 0]);
+    expect(drawOrder([-0.7, 0.9])).toEqual([0, 1]);
   });
 });

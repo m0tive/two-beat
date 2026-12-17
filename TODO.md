@@ -4,11 +4,13 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## In progress
 
-- **M1 rework: stage and puppets** (`#/m1`). Rebuild to match the approved mock-ups and DESIGN §4/§15:
-  - the phone is a camera onto the whole stage: opens wide, tap your puppet to zoom in, the camera leads and the puppet follows on a spring;
-  - no rods or visible pins; dangling legs; the profile head looks at the other actor;
-  - drag the torso, hands and feet to holds; knees bend when the feet are on the floor;
-  - each puppet on its own depth plane; crayon cut-out look; flats angled in towards centre stage; a crate; uneven boards.
+- **M1 polish** (`#/m1`), after the rework landed:
+  - when zoomed, hide or shrink the near audience rows and the stage lip (they fill the bottom third);
+  - less roof in the wide shot (`WIDE_FIT` / `WIDE_FOCUS_Y` in `cameraRig.ts`);
+  - the lamp cones look beige;
+  - torsos are boxy;
+  - a hold-point prop (peg);
+  - check real fps and touch hit sizes on a phone.
 
 ## Waiting on the owner
 
@@ -61,6 +63,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
+- M1 rework to the approved mock-ups: the phone is a camera onto the whole stage, crayon cut-out puppets with dangling legs and holds, depth planes, angled flats (see commit).
+- `TODO.md` added.
 - Cloudflare TURN Worker with a monthly cap: `worker/`, wired into `#/link` (4ca7750).
 - M1 first slice: toy-theatre stage and rod puppets (49bf512), being reworked above.
 - Design decisions: camera onto a whole stage, crayon cut-out puppets, angled flats, talking wobble (9c6e05d, 999c30a).

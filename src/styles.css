@@ -1280,11 +1280,10 @@ textarea.mono {
 }
 
 .stage-view {
-  position: relative;
-  flex: 0 0 60%;
+  position: absolute;
+  inset: 0;
   min-height: 0;
-  background: #120e0a;
-  border-bottom: 4px solid var(--ink);
+  background: #0d0b12;
   touch-action: none;
 }
 
@@ -1354,17 +1353,23 @@ textarea.mono {
   font-weight: 700;
 }
 
-.stage-mark-badge {
+.stage-wide {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.stage-hint {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 52px;
+  top: 66%;
+  left: 50%;
   z-index: 2;
-  text-align: center;
+  margin: 0;
+  padding: 4px 12px;
+  transform: translateX(-50%) rotate(-3deg);
   font-family: var(--font-marker);
-  font-size: 0.85rem;
-  color: var(--paper);
-  text-shadow: 0 1px 2px #000;
+  font-size: 1.1rem;
+  color: var(--ink);
+  background: var(--paper);
   pointer-events: none;
 }
 
@@ -1378,51 +1383,30 @@ textarea.mono {
   color: var(--bad-text);
 }
 
-.stage-thumbs {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  padding: 12px calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
-    calc(12px + env(safe-area-inset-left));
-}
-
-.stage-speak,
-.stage-zone {
+.stage-speak {
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 0;
+  width: 104px;
+  height: 104px;
   font-family: var(--font-marker);
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   color: var(--ink);
   background: var(--paper);
-  clip-path: var(--torn-b);
-  border: 0;
+  border: 3px dashed var(--ink);
+  border-radius: 50%;
   text-align: center;
+  opacity: 0.8;
 }
 
-.stage-speak:disabled {
-  opacity: 0.55;
-}
-
-.stage-speak small,
-.stage-zone small {
+.stage-speak small {
   font-family: var(--font-body);
-  font-size: 0.75rem;
+  font-size: 0.65rem;
   color: var(--muted);
-}
-
-.stage-zone {
-  touch-action: none;
-  background: var(--tape-deep);
-  cursor: grab;
-}
-
-.stage-zone span {
-  font-family: var(--font-body);
-  font-size: 0.95rem;
 }

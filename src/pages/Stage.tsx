@@ -1,45 +1,40 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router';
-import type { CameraMode } from '../stage/cameraRig.ts';
-import { DragTracker, zoneGain } from '../stage/dragInput.ts';
-import { POSE_NAMES, type PoseName } from '../stage/skeleton.ts';
+import type { HeadLook } from '../stage/puppetSim.ts';
 import { StageRenderer } from '../stage/StageRenderer.ts';
 import {
   createStageSim,
-  PUPPET_NAMES,
   cycleSelected,
-  puppetAt,
+  pointerCancel,
+  pointerDown,
+  pointerMove,
+  pointerUp,
+  PUPPET_NAMES,
+  resetPoses,
   selectPuppet,
-  setCameraMode,
-  setPose,
-  setTarget,
+  setWide,
   stepSim,
   type StageSim,
 } from '../stage/stageSim.ts';
 import { useNoTouchGestures } from '../ui/useNoTouchGestures.ts';
 
-const POSE_LABELS: Record<PoseName, string> = {
-  idle: 'Idle',
-  point: 'Point',
-  clutchHeart: 'Clutch heart',
-  despair: 'Despair',
-};
+const LOOKS: HeadLook[] = ['auto', 'left', 'right'];
 
-/** M1 prototype: a cardboard toy-theatre stage with two rod puppets you slide left and right. */
+/**
+ * M1 prototype: a back-garden cardboard stage seen by a phone-sized camera. Tap your puppet to
+ * zoom in, drag it to place it, drag a hand or foot to pin it, tap a pinned limb to let go.
+ */
 export default function Stage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const zoneRef = useRef<HTMLDivElement>(null);
   const fpsRef = useRef<HTMLSpanElement>(null);
-  const markRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<StageSim | null>(null);
-  const rendererRef = useRef<StageRenderer | null>(null);
-  const [tracker] = useState(() => new DragTracker());
 
   const [selected, setSelected] = useState(0);
+  const [zoomed, setZoomed] = useState(false);
   const [debug, setDebug] = useState(false);
-  const [camMode, setCamMode] = useState<CameraMode>('follow');
+  const [look, setLook] = useState<HeadLook>('auto');
   const [error, setError] = useState<string | null>(null);
 
   useNoTouchGestures(rootRef, { blockTaps: false });
@@ -51,6 +46,8 @@ export default function Stage() {
     const sim = createStageSim();
     simRef.current = sim;
     sim.onSelect = setSelected;
+    sim.onMode = setZoomed;
+    (window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage = sim;
     let renderer: StageRenderer;
     try {
       renderer = new StageRenderer(canvas, sim);
@@ -59,8 +56,6 @@ export default function Stage() {
       queueMicrotask(() => setError(msg));
       return;
     }
-    rendererRef.current = renderer;
-
     const fit = () => {
       const r = view.getBoundingClientRect();
       renderer.resize(r.width, r.height);
@@ -73,7 +68,6 @@ export default function Stage() {
     let last = performance.now();
     let frames = 0;
     let acc = 0;
-    let lastMark = '';
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       const dt = (now - last) / 1000;
@@ -89,23 +83,28 @@ export default function Stage() {
         frames = 0;
         acc = 0;
       }
-      const label = renderer.markLabel();
-      if (label !== lastMark) {
-        lastMark = label;
-        if (markRef.current) markRef.current.textContent = label;
-      }
     };
     raf = requestAnimationFrame(loop);
 
     const keys = (down: boolean) => (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        const dir = e.key === 'ArrowLeft' ? -1 : 1;
-        if (down) sim.keyDir = dir;
-        else if (sim.keyDir === dir) sim.keyDir = 0;
+      const k = e.key;
+      if (k === 'ArrowLeft' || k === 'ArrowRight') {
+        const dir = k === 'ArrowLeft' ? -1 : 1;
+        if (down) sim.keyX = dir;
+        else if (sim.keyX === dir) sim.keyX = 0;
         e.preventDefault();
-      } else if (down && !e.repeat && (e.key === ' ' || e.key === 'Tab')) {
+      } else if (k === 'ArrowUp' || k === 'ArrowDown') {
+        const dir = k === 'ArrowUp' ? 1 : -1;
+        if (down) sim.keyY = dir;
+        else if (sim.keyY === dir) sim.keyY = 0;
+        e.preventDefault();
+      } else if (down && !e.repeat && (k === ' ' || k === 'Tab')) {
         cycleSelected(sim);
         e.preventDefault();
+      } else if (down && !e.repeat && (k === 'Escape' || k === 'w')) {
+        setWide(sim);
+      } else if (down && !e.repeat && k === 'r') {
+        resetPoses(sim);
       }
     };
     const kd = keys(true);
@@ -125,61 +124,43 @@ export default function Stage() {
       window.removeEventListener('keyup', ku);
       canvas.removeEventListener('webglcontextlost', onLost);
       renderer.dispose();
-      rendererRef.current = null;
       simRef.current = null;
+      delete (window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage;
     };
   }, []);
 
-  // Pointer handling: a drag in the thumb zone slides the selected puppet; a drag on a puppet
-  // selects and slides it. pointercancel is a release, never a tap.
+  // Pointer handling on the stage itself. pointercancel is a release, never a tap.
+  const local = (e: ReactPointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
   const down = (e: ReactPointerEvent<HTMLElement>) => {
-    const source = e.currentTarget.dataset.source === 'zone' ? 'zone' : 'stage';
     const sim = simRef.current;
-    const renderer = rendererRef.current;
-    if (!sim || !renderer) return;
-    let puppet = sim.selected;
-    let gain: number;
-    if (source === 'stage') {
-      const at = renderer.pick(e.clientX, e.clientY);
-      puppet = puppetAt(sim, at.x, at.y);
-      if (puppet < 0) return;
-      selectPuppet(sim, puppet);
-      gain = renderer.unitsPerPixel();
-    } else {
-      gain = zoneGain(e.currentTarget.getBoundingClientRect().width);
-    }
-    const p = sim.puppets[puppet];
-    if (!p) return;
+    if (!sim) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    tracker.start({
-      pointerId: e.pointerId,
-      source,
-      puppet,
-      startX: e.clientX,
-      startY: e.clientY,
-      startT: e.timeStamp,
-      startTarget: p.targetX,
-      gain,
-    });
+    const p = local(e);
+    pointerDown(sim, e.pointerId, p.x, p.y, e.timeStamp);
   };
   const move = (e: ReactPointerEvent<HTMLElement>) => {
-    const r = tracker.move(e.pointerId, e.clientX, e.clientY);
-    if (r && simRef.current) setTarget(simRef.current, r.puppet, r.targetX);
+    const sim = simRef.current;
+    if (!sim) return;
+    const p = local(e);
+    pointerMove(sim, e.pointerId, p.x, p.y);
   };
   const up = (e: ReactPointerEvent<HTMLElement>) => {
-    const r = tracker.end(e.pointerId, e.timeStamp);
-    if (r?.tap && r.drag.source === 'zone' && simRef.current) cycleSelected(simRef.current);
+    const sim = simRef.current;
+    if (sim) pointerUp(sim, e.pointerId, e.timeStamp);
   };
-  const cancel = (e: ReactPointerEvent<HTMLElement>) => tracker.cancel(e.pointerId);
+  const cancel = (e: ReactPointerEvent<HTMLElement>) => {
+    const sim = simRef.current;
+    if (sim) pointerCancel(sim, e.pointerId);
+  };
+  const stop = (e: ReactPointerEvent<HTMLElement>) => e.stopPropagation();
 
-  const choosePose = (pose: PoseName) => {
+  const chooseLook = (l: HeadLook) => {
     const sim = simRef.current;
-    if (sim) setPose(sim, sim.selected, pose);
-  };
-  const chooseCamera = (mode: CameraMode) => {
-    const sim = simRef.current;
-    if (sim) setCameraMode(sim, mode);
-    setCamMode(mode);
+    if (sim) sim.headLook = l;
+    setLook(l);
   };
 
   return (
@@ -188,7 +169,6 @@ export default function Stage() {
       <div
         className="stage-view"
         ref={viewRef}
-        data-source="stage"
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -200,20 +180,32 @@ export default function Stage() {
           className="stage-canvas"
           aria-label="Cardboard stage with two puppets"
         />
-        <Link className="stage-chip stage-back" to="/" onPointerDown={(e) => e.stopPropagation()}>
+        <Link className="stage-chip stage-back" to="/" onPointerDown={stop}>
           Back
         </Link>
         <button
           type="button"
           className="stage-chip stage-debug-toggle"
           aria-expanded={debug}
-          onPointerDown={(e) => e.stopPropagation()}
+          onPointerDown={stop}
           onClick={() => setDebug((d) => !d)}
         >
           Debug
         </button>
+        {zoomed ? (
+          <button
+            type="button"
+            className="stage-chip stage-wide"
+            onPointerDown={stop}
+            onClick={() => simRef.current && setWide(simRef.current)}
+          >
+            Wide
+          </button>
+        ) : (
+          <p className="stage-hint">tap your puppet</p>
+        )}
         {debug && (
-          <div className="stage-debug" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="stage-debug" onPointerDown={stop}>
             <div className="stage-debug-row">
               <span ref={fpsRef}>- fps</span>
             </div>
@@ -222,57 +214,46 @@ export default function Stage() {
                 <button
                   type="button"
                   key={n}
-                  className={selected === i ? 'chosen' : ''}
+                  className={selected === i && zoomed ? 'chosen' : ''}
                   onClick={() => simRef.current && selectPuppet(simRef.current, i)}
                 >
-                  {n}
+                  Zoom {n}
                 </button>
               ))}
+              <button
+                type="button"
+                className={zoomed ? '' : 'chosen'}
+                onClick={() => simRef.current && setWide(simRef.current)}
+              >
+                Wide
+              </button>
             </div>
             <div className="stage-debug-row">
-              {POSE_NAMES.map((n) => (
-                <button type="button" key={n} onClick={() => choosePose(n)}>
-                  {POSE_LABELS[n]}
-                </button>
-              ))}
-            </div>
-            <div className="stage-debug-row">
-              {(['follow', 'wide'] as const).map((m) => (
+              <span>Head look:</span>
+              {LOOKS.map((l) => (
                 <button
                   type="button"
-                  key={m}
-                  className={camMode === m ? 'chosen' : ''}
-                  onClick={() => chooseCamera(m)}
+                  key={l}
+                  className={look === l ? 'chosen' : ''}
+                  onClick={() => chooseLook(l)}
                 >
-                  {m === 'follow' ? 'Follow camera' : 'Wide camera'}
+                  {l}
                 </button>
               ))}
+            </div>
+            <div className="stage-debug-row">
+              <button type="button" onClick={() => simRef.current && resetPoses(simRef.current)}>
+                Reset poses and holds
+              </button>
             </div>
           </div>
         )}
-        <div className="stage-mark-badge" ref={markRef} aria-live="polite" />
         {error && <p className="stage-error">{error}</p>}
       </div>
-      <div className="stage-thumbs">
-        <button type="button" className="stage-speak" disabled>
-          Speak
-          <small>coming in M2</small>
-        </button>
-        <div
-          className="stage-zone"
-          ref={zoneRef}
-          data-source="zone"
-          onPointerDown={down}
-          onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={cancel}
-          onLostPointerCapture={cancel}
-        >
-          <strong>{PUPPET_NAMES[selected] ?? ''}</strong>
-          <span>slide to move</span>
-          <small>tap to switch puppet</small>
-        </div>
-      </div>
+      <button type="button" className="stage-speak" disabled onPointerDown={stop}>
+        Speak
+        <small>coming in M2</small>
+      </button>
     </div>
   );
 }

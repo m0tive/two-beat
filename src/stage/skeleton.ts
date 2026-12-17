@@ -1,204 +1,182 @@
 /**
- * The one shared skeleton (DESIGN section 15), built like a wayang kulit figure but drawn as
- * opaque painted cardboard:
- *  - one rigid main piece (body: robe and legs, no leg joints) with a separate profile head,
- *  - jointed arms: upper arm and forearm pinned together with rivets, long and thin,
- *  - a main control rod up through the body, and a thin rod on each hand, all held from BELOW.
+ * The one shared skeleton (DESIGN section 15): a shadow-puppet style jointed body of separate
+ * cut-out parts, joined invisibly, no rods. Everything here is pure 2D geometry in the puppet's
+ * own plane (x across the stage, y up, floor at y = 0).
  *
- * Space: puppet space has +x as "forward" (the way the profile head looks), y up, floor at 0.
- * Joint angles are radians, positive meaning forward (toward +x). Rest direction: the body,
- * head point up, the arms point down.
- *
- * The root is the "hold" point, the puppeteer's grip well below the floor. Tilting the whole
- * figure rotates it about that point, so the figure leans like a rod-held puppet.
+ * Angle convention for a limb segment: `a` is the absolute angle from "hanging straight down",
+ * positive swinging toward +x. A segment of length L from pivot (px, py) ends at
+ * (px + L sin a, py - L cos a).
  */
 
-export const JOINTS = [
-  'tilt',
-  'head',
-  'shoulderL',
-  'elbowL',
-  'shoulderR',
-  'elbowR',
-  'lift',
-] as const;
-export type JointName = (typeof JOINTS)[number];
-/** A pose is a set of joint angles (and `lift`, in world units), so any pose fits any puppet. */
-export type Pose = Record<JointName, number>;
+export const UPPER_ARM = 0.58;
+export const FORE_ARM = 0.52;
+export const HAND_LEN = 0.26;
+export const THIGH = 0.72;
+export const SHIN = 0.72;
+export const LEG_LEN = THIGH + SHIN;
+/** Ankle height above the floor when a foot is flat on the boards. */
+export const ANKLE_H = 0.14;
 
-export const HOLD_Y = -3.2;
-/** Where the hand rods end, well below the bottom of the frame. */
-export const ROD_END_Y = -4.8;
+/** Torso size and where the joints sit relative to the torso centre (the drag handle). */
+export const TORSO_W = 0.95;
+export const TORSO_H = 1.15;
+export const SHOULDER = { x: 0.42, y: 0.42 };
+export const HIP = { x: 0.2, y: -0.55 };
+export const NECK = { x: 0, y: 0.56 };
+export const HEAD_W = 0.9;
+export const HEAD_H = 0.95;
+
+/** Torso centre height when standing with the knees bent a little. */
+export const STAND_BEND = 0.955;
+export const STAND_HIP_Y = ANKLE_H + LEG_LEN * STAND_BEND;
+export const STAND_Y = STAND_HIP_Y - HIP.y;
+
+export type Side = -1 | 1;
+export const SIDES = [-1, 1] as const;
+export const sideName = (s: Side): 'L' | 'R' => (s < 0 ? 'L' : 'R');
 
 export type PartId =
-  'hold' | 'mainRod' | 'body' | 'head' | 'upperArmL' | 'foreArmL' | 'upperArmR' | 'foreArmR';
+  | 'torso'
+  | 'head'
+  | 'upperArmL'
+  | 'foreArmL'
+  | 'handL'
+  | 'upperArmR'
+  | 'foreArmR'
+  | 'handR'
+  | 'thighL'
+  | 'shinL'
+  | 'footL'
+  | 'thighR'
+  | 'shinR'
+  | 'footR';
 
-export interface BoneSpec {
+export interface PartSpec {
   id: PartId;
-  parent: PartId | null;
-  /** Rotation joint, if any. */
-  joint: JointName | null;
-  /** Pivot offset in the parent's (rotated) frame. */
-  ox: number;
-  oy: number;
-  /** Extent from the pivot in the rest direction, plus `over` beyond it (hat) and `back` behind it (rivet cap). */
-  length: number;
+  /** Texture cell the part is cut from (left and right limbs share a cell). */
+  cell: 'torso' | 'head' | 'upperArm' | 'foreArm' | 'hand' | 'thigh' | 'shin' | 'foot';
+  /** Quad extent from the pivot: width, length (along the rest direction), overhang behind it. */
+  w: number;
+  len: number;
   over: number;
-  back: number;
-  width: number;
-  up: boolean;
-  /** Draw order within a puppet (back to front). */
+  /** 'down': hangs below the pivot. 'out': feet, extending sideways. 'up': the head. */
+  dir: 'down' | 'out' | 'up' | 'centre';
+  side: Side | 0;
+  /** Back to front within a puppet. */
   layer: number;
-  /** False for the root, which has no mesh. */
-  mesh: boolean;
 }
 
-const UPPER_ARM = 0.78;
-const FORE_ARM = 0.86;
+const part = (
+  id: PartId,
+  cell: PartSpec['cell'],
+  w: number,
+  len: number,
+  over: number,
+  dir: PartSpec['dir'],
+  side: Side | 0,
+  layer: number,
+): PartSpec => ({ id, cell, w, len, over, dir, side, layer });
 
-export const BONES: readonly BoneSpec[] = [
-  bone('hold', null, 'tilt', 0, HOLD_Y, 0, 0, 0, 0, true, 0, false),
-  bone('body', 'hold', null, 0, -HOLD_Y, 1.95, 0, 0, 0.95, true, 3),
-  bone('mainRod', 'body', null, 0, 1.0, 5.6, 0, 0, 0.07, false, 0),
-  bone('head', 'body', 'head', 0.05, 1.95, 0.62, 0.45, 0, 0.8, true, 4),
-  bone('upperArmL', 'body', 'shoulderL', -0.3, 1.68, UPPER_ARM, 0, 0.08, 0.17, false, 5),
-  bone('foreArmL', 'upperArmL', 'elbowL', 0, -UPPER_ARM, FORE_ARM, 0, 0.08, 0.17, false, 6),
-  bone('upperArmR', 'body', 'shoulderR', 0.3, 1.68, UPPER_ARM, 0, 0.08, 0.17, false, 7),
-  bone('foreArmR', 'upperArmR', 'elbowR', 0, -UPPER_ARM, FORE_ARM, 0, 0.08, 0.17, false, 8),
+export const PARTS: readonly PartSpec[] = [
+  part('footL', 'foot', 0.5, 0.32, 0.14, 'out', -1, 0),
+  part('footR', 'foot', 0.5, 0.32, 0.14, 'out', 1, 1),
+  part('shinL', 'shin', 0.28, SHIN + 0.08, 0.1, 'down', -1, 2),
+  part('shinR', 'shin', 0.28, SHIN + 0.08, 0.1, 'down', 1, 3),
+  part('thighL', 'thigh', 0.32, THIGH + 0.08, 0.14, 'down', -1, 4),
+  part('thighR', 'thigh', 0.32, THIGH + 0.08, 0.14, 'down', 1, 5),
+  part('torso', 'torso', TORSO_W, TORSO_H, 0, 'centre', 0, 6),
+  part('head', 'head', HEAD_W, HEAD_H, 0.12, 'up', 0, 7),
+  part('upperArmL', 'upperArm', 0.24, UPPER_ARM + 0.06, 0.12, 'down', -1, 8),
+  part('upperArmR', 'upperArm', 0.24, UPPER_ARM + 0.06, 0.12, 'down', 1, 9),
+  part('foreArmL', 'foreArm', 0.22, FORE_ARM + 0.06, 0.1, 'down', -1, 10),
+  part('foreArmR', 'foreArm', 0.22, FORE_ARM + 0.06, 0.1, 'down', 1, 11),
+  part('handL', 'hand', 0.26, HAND_LEN + 0.04, 0.08, 'down', -1, 12),
+  part('handR', 'hand', 0.26, HAND_LEN + 0.04, 0.08, 'down', 1, 13),
 ];
 
-function bone(
-  id: PartId,
-  parent: PartId | null,
-  joint: JointName | null,
-  ox: number,
-  oy: number,
-  length: number,
-  over: number,
-  back: number,
-  width: number,
-  up: boolean,
-  layer: number,
-  mesh = true,
-): BoneSpec {
-  return { id, parent, joint, ox, oy, length, over, back, width, up, layer, mesh };
-}
+export const PART_BY_ID = Object.fromEntries(PARTS.map((p) => [p.id, p])) as Record<
+  PartId,
+  PartSpec
+>;
 
 export interface Placed {
-  /** Pivot position in puppet space. */
+  /** Pivot position in puppet-plane coordinates. */
   x: number;
   y: number;
-  /** Absolute rotation (radians, CCW) of the part's local frame. */
+  /** CCW rotation of the quad's local frame, radians (0 = rest). */
   rot: number;
 }
 
 export type Placement = Record<PartId, Placed>;
 
-export const emptyPose = (): Pose => ({
-  tilt: 0,
-  head: 0,
-  shoulderL: 0,
-  elbowL: 0,
-  shoulderR: 0,
-  elbowR: 0,
-  lift: 0,
+export const wrapAngle = (a: number): number => {
+  let r = a;
+  while (r > Math.PI) r -= 2 * Math.PI;
+  while (r < -Math.PI) r += 2 * Math.PI;
+  return r;
+};
+
+/** Where a segment of length `len` pivoting at (x, y) at absolute angle `a` ends. */
+export const segEnd = (x: number, y: number, len: number, a: number) => ({
+  x: x + Math.sin(a) * len,
+  y: y - Math.cos(a) * len,
 });
 
-export const makePose = (p: Partial<Pose>): Pose => ({ ...emptyPose(), ...p });
-
-/** Forward kinematics: where every part's pivot is, and how it is rotated. */
-export function solve(pose: Pose): Placement {
-  const out = {} as Placement;
-  for (const b of BONES) {
-    const parent = b.parent ? out[b.parent] : null;
-    const ox = b.ox;
-    let oy = b.oy;
-    if (b.id === 'body') oy += pose.lift;
-    let x = ox;
-    let y = oy;
-    let rot = 0;
-    if (parent) {
-      const c = Math.cos(parent.rot);
-      const s = Math.sin(parent.rot);
-      x = parent.x + ox * c - oy * s;
-      y = parent.y + ox * s + oy * c;
-      rot = parent.rot;
-    }
-    if (b.joint) rot += pose[b.joint] * (b.up ? -1 : 1);
-    out[b.id] = { x, y, rot };
-  }
-  return out;
-}
-
-/** The tip of a forearm (the hand), where the hand rod attaches. */
-export function handTip(p: Placement, side: 'L' | 'R'): { x: number; y: number } {
-  const part = p[side === 'L' ? 'foreArmL' : 'foreArmR'];
-  return {
-    x: part.x + Math.sin(part.rot) * FORE_ARM,
-    y: part.y - Math.cos(part.rot) * FORE_ARM,
-  };
-}
-
-/** A hand rod: from the hand down to where the puppeteer holds it (below the frame). */
-export interface Rod {
-  x: number;
-  y: number;
-  /** Rotation for a rod mesh that points down (-y) at rest. */
-  rot: number;
-  length: number;
+export interface IK2 {
+  /** Absolute angles of the two segments (hanging-down convention). */
+  a1: number;
+  a2: number;
+  /** Middle joint (elbow or knee) and end point. */
+  jx: number;
+  jy: number;
+  ex: number;
+  ey: number;
+  /** True when the target was out of reach and the limb is fully stretched toward it. */
+  stretched: boolean;
 }
 
 /**
- * `actual` is the arm as it is now (loose, springy); `held` is the pose the puppeteer is holding.
- * The rod runs from the real hand to the held hand's x at the bottom, so it visibly trails.
+ * Two-bone IK in the puppet plane. The middle joint bends to the outward side (`side`), so elbows
+ * and knees point away from the body; for vertical limbs the sign breaks the tie.
  */
-export function handRod(actual: Placement, held: Placement, side: 'L' | 'R'): Rod {
-  const a = handTip(actual, side);
-  const h = handTip(held, side);
-  const dx = h.x - a.x;
-  const dy = ROD_END_Y - a.y;
-  return { x: a.x, y: a.y, rot: Math.atan2(dx, -dy), length: Math.hypot(dx, dy) };
+export function solveIK2(
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+  l1: number,
+  l2: number,
+  side: Side,
+): IK2 {
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const dist = Math.hypot(dx, dy);
+  const reachMax = l1 + l2 - 1e-4;
+  const reachMin = Math.abs(l1 - l2) + 1e-3;
+  const d = Math.min(reachMax, Math.max(reachMin, dist));
+  const base = Math.atan2(dy, dx);
+  const cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+  const A = Math.acos(Math.min(1, Math.max(-1, cosA)));
+  const cand = (sign: number) => {
+    const phi = base + sign * A;
+    return { phi, jx: sx + l1 * Math.cos(phi), jy: sy + l1 * Math.sin(phi) };
+  };
+  const c1 = cand(1);
+  const c2 = cand(-1);
+  // Outward means the middle joint lies further toward `side`.
+  const o1 = (c1.jx - sx) * side;
+  const o2 = (c2.jx - sx) * side;
+  const pick = Math.abs(o1 - o2) < 1e-6 ? (side > 0 ? c1 : c2) : o1 > o2 ? c1 : c2;
+  const ex = sx + d * Math.cos(base);
+  const ey = sy + d * Math.sin(base);
+  const phi2 = Math.atan2(ey - pick.jy, ex - pick.jx);
+  return {
+    a1: wrapAngle(pick.phi + Math.PI / 2),
+    a2: wrapAngle(phi2 + Math.PI / 2),
+    jx: pick.jx,
+    jy: pick.jy,
+    ex,
+    ey,
+    stretched: dist > reachMax,
+  };
 }
-
-export function lerpPose(a: Pose, b: Pose, t: number): Pose {
-  const out = emptyPose();
-  for (const j of JOINTS) out[j] = a[j] + (b[j] - a[j]) * t;
-  return out;
-}
-
-export function addPose(a: Pose, b: Partial<Pose>): Pose {
-  const out = { ...a };
-  for (const j of JOINTS) out[j] += b[j] ?? 0;
-  return out;
-}
-
-export const POSES = {
-  idle: makePose({ shoulderL: -0.12, elbowL: 0.25, shoulderR: 0.14, elbowR: 0.3, head: 0.03 }),
-  point: makePose({
-    shoulderR: 1.45,
-    elbowR: 0.08,
-    shoulderL: -0.2,
-    elbowL: 0.2,
-    tilt: 0.05,
-    head: 0.1,
-  }),
-  clutchHeart: makePose({
-    shoulderR: 0.55,
-    elbowR: 2.25,
-    shoulderL: -0.15,
-    elbowL: 0.3,
-    tilt: -0.06,
-    head: -0.18,
-  }),
-  despair: makePose({
-    shoulderL: 2.6,
-    elbowL: 0.2,
-    shoulderR: 2.7,
-    elbowR: 0.15,
-    tilt: -0.1,
-    head: -0.35,
-    lift: 0.08,
-  }),
-} satisfies Record<string, Pose>;
-export type PoseName = keyof typeof POSES;
-export const POSE_NAMES = Object.keys(POSES) as PoseName[];

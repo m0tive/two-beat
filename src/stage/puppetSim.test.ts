@@ -1,84 +1,172 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clampX,
   createPuppet,
-  setPuppetPose,
-  setPuppetTarget,
-  STAGE_MAX_X,
-  STAGE_MIN_X,
+  handlePoint,
+  holdLimb,
+  hipHeight,
+  layoutPuppet,
+  releaseLimb,
+  setTorsoTarget,
+  settleTorso,
   stepPuppet,
+  STAGE_HALF_X,
+  STRAIN_RELEASE,
+  type PuppetState,
+  type StepContext,
 } from './puppetSim.ts';
-import { POSES } from './skeleton.ts';
+import { ANKLE_H, LEG_LEN, SHIN, STAND_Y, THIGH, UPPER_ARM, FORE_ARM } from './skeleton.ts';
 
-function run(p: ReturnType<typeof createPuppet>, secs: number) {
-  for (let t = 0; t < secs; t += 1 / 60) stepPuppet(p, 1 / 60);
-}
+const ctx: StepContext = { lookAtX: null, headLook: 'auto' };
+const run = (p: PuppetState, secs: number, c: StepContext = ctx) => {
+  for (let i = 0; i < secs * 60; i++) stepPuppet(p, 1 / 60, c);
+};
 
-describe('puppet sim', () => {
-  it('clamps targets to the stage', () => {
-    const p = createPuppet(0, 'a', 0);
-    setPuppetTarget(p, 99);
-    expect(p.targetX).toBe(STAGE_MAX_X);
-    setPuppetTarget(p, -99);
-    expect(p.targetX).toBe(STAGE_MIN_X);
-    expect(clampX(1)).toBe(1);
+describe('floor contact', () => {
+  it('stands with feet on the floor and knees slightly bent', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 2);
+    expect(p.grounded).toBe(true);
+    const pl = layoutPuppet(p);
+    expect(pl.footL.y).toBeCloseTo(ANKLE_H, 1);
+    expect(pl.footR.y).toBeCloseTo(ANKLE_H, 1);
+    const hipToAnkle = hipHeight(p);
+    expect(hipToAnkle).toBeLessThan(LEG_LEN);
+    // The knee sits to the outside of the hip-ankle line.
+    expect(pl.shinR.x).toBeGreaterThan(pl.footR.x - 0.01);
+    expect(pl.shinL.x).toBeLessThan(pl.footL.x + 0.01);
   });
 
-  it('slides to the target with lag, then settles', () => {
-    const p = createPuppet(0, 'a', 0);
-    setPuppetTarget(p, 3);
-    run(p, 0.1);
-    expect(p.pos.x).toBeGreaterThan(0);
-    expect(p.pos.x).toBeLessThan(3);
-    run(p, 4);
-    expect(p.pos.x).toBeCloseTo(3, 1);
-    expect(Math.abs(p.pos.v)).toBeLessThan(0.01);
+  it('crouching bends the knees more but keeps the feet planted', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 0, STAND_Y - 0.6);
+    run(p, 2);
+    const pl = layoutPuppet(p);
+    expect(pl.footL.y).toBeLessThan(ANKLE_H + 0.05);
+    expect(p.y.x).toBeLessThan(STAND_Y - 0.5);
   });
 
-  it('never leaves the stage even with a bouncy spring', () => {
-    const p = createPuppet(0, 'a', 0);
-    setPuppetTarget(p, STAGE_MAX_X);
-    for (let i = 0; i < 600; i++) {
-      stepPuppet(p, 1 / 60);
-      expect(p.pos.x).toBeLessThanOrEqual(STAGE_MAX_X);
-    }
+  it('lifting the torso lets the legs dangle and the feet leave the floor', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 0, STAND_Y + 2);
+    run(p, 3);
+    expect(p.grounded).toBe(false);
+    const pl = layoutPuppet(p);
+    expect(pl.footL.y).toBeGreaterThan(1);
+    // Dangling legs hang nearly straight down.
+    expect(Math.abs(p.limbs.legL.a1)).toBeLessThan(0.35);
   });
 
-  it('turns to face its movement direction through a flip', () => {
-    const p = createPuppet(0, 'a', 0);
-    setPuppetTarget(p, -3);
-    stepPuppet(p, 1 / 60);
-    expect(p.facing).toBe(-1);
-    run(p, 0.05);
-    expect(p.face.x).toBeLessThan(1);
+  it('settling a torso left a little high brings it back to standing', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 0, STAND_Y + 0.3);
+    settleTorso(p);
+    expect(p.targetY).toBe(STAND_Y);
+  });
+});
+
+describe('torso spring', () => {
+  it('lags the target, then settles on it', () => {
+    const p = createPuppet(0, 'a', 0, 0);
     run(p, 1);
+    setTorsoTarget(p, 3, STAND_Y);
+    run(p, 0.1);
+    expect(p.x.x).toBeGreaterThan(0);
+    expect(p.x.x).toBeLessThan(2.5);
+    run(p, 4);
+    expect(p.x.x).toBeCloseTo(3, 1);
+  });
+
+  it('clamps the target to the stage', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    setTorsoTarget(p, 99, STAND_Y);
+    expect(p.targetX).toBe(STAGE_HALF_X);
+  });
+});
+
+describe('limbs', () => {
+  it('arms dangle from the shoulders and swing when the torso is yanked', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 2);
+    expect(Math.abs(p.limbs.armR.a1)).toBeLessThan(0.1);
+    setTorsoTarget(p, 4, STAND_Y);
+    let worst = 0;
+    for (let i = 0; i < 40; i++) {
+      stepPuppet(p, 1 / 60, ctx);
+      worst = Math.max(worst, Math.abs(p.limbs.armR.a1));
+    }
+    expect(worst).toBeGreaterThan(0.15);
+    run(p, 5);
+    expect(Math.abs(p.limbs.armR.a1)).toBeLessThan(0.1);
+  });
+
+  it('a held hand stays on its hold point while the torso moves a little', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 1);
+    holdLimb(p, 'armR', 0.9, STAND_Y + 0.9);
+    run(p, 1);
+    let h = handPoint(p, 'armR');
+    expect(h.x).toBeCloseTo(0.9, 1);
+    expect(h.y).toBeCloseTo(STAND_Y + 0.9, 1);
+    setTorsoTarget(p, 0.3, STAND_Y);
+    run(p, 2);
+    h = handPoint(p, 'armR');
+    expect(h.x).toBeCloseTo(0.9, 1);
+  });
+
+  it('releasing a hold lets the arm drop back to dangling', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'armR', 1.1, STAND_Y + 0.8);
+    run(p, 1);
+    expect(p.limbs.armR.ik).toBe(true);
+    releaseLimb(p, 'armR');
+    run(p, 6);
+    expect(p.limbs.armR.ik).toBe(false);
+    expect(Math.abs(p.limbs.armR.a1)).toBeLessThan(0.15);
+  });
+
+  it('lets go of a hold that is dragged out of reach', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'armL', -0.5, STAND_Y);
+    run(p, 0.5);
+    expect(p.limbs.armL.hold).not.toBeNull();
+    setTorsoTarget(p, 6, STAND_Y);
+    run(p, 3);
+    expect(p.limbs.armL.hold).toBeNull();
+    expect(STRAIN_RELEASE).toBeGreaterThan(1);
+    expect((UPPER_ARM + FORE_ARM) * STRAIN_RELEASE).toBeLessThan(2);
+  });
+
+  it('a foot held above the floor stays there; a foot hold never goes through the floor', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    holdLimb(p, 'legR', 0.8, 0.7);
+    run(p, 1);
+    expect(handlePoint(p, 'legR').y).toBeGreaterThan(0.5);
+    holdLimb(p, 'legL', -0.5, -2);
+    expect(p.limbs.legL.hold?.y).toBe(ANKLE_H);
+    expect(THIGH + SHIN).toBe(LEG_LEN);
+  });
+});
+
+describe('head', () => {
+  it('looks toward the other actor and turns when they swap sides', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 1, { lookAtX: 3, headLook: 'auto' });
+    expect(p.look).toBe(1);
+    expect(p.face.x).toBeCloseTo(1, 1);
+    run(p, 1, { lookAtX: -3, headLook: 'auto' });
+    expect(p.look).toBe(-1);
     expect(p.face.x).toBeCloseTo(-1, 1);
   });
 
-  it('keeps facing when the target barely differs', () => {
-    const p = createPuppet(0, 'a', 0);
-    setPuppetTarget(p, -0.1);
-    run(p, 1);
-    expect(p.facing).toBe(1);
-  });
-
-  it('arms swing back when the body is yanked forward, then settle to the pose', () => {
-    const p = createPuppet(0, 'a', -3);
-    setPuppetTarget(p, 3);
-    let minShoulder = Infinity;
-    for (let i = 0; i < 40; i++) {
-      stepPuppet(p, 1 / 60);
-      minShoulder = Math.min(minShoulder, p.joints.shoulderR);
-    }
-    expect(minShoulder).toBeLessThan(POSES.idle.shoulderR - 0.05);
-    run(p, 6);
-    expect(p.joints.shoulderR).toBeCloseTo(POSES.idle.shoulderR, 1);
-  });
-
-  it('moves joints to the chosen pose', () => {
-    const p = createPuppet(0, 'a', 0);
-    setPuppetPose(p, 'point');
-    run(p, 3);
-    expect(p.joints.shoulderR).toBeCloseTo(POSES.point.shoulderR, 1);
+  it('the debug override beats auto', () => {
+    const p = createPuppet(0, 'a', 0, 0);
+    run(p, 1, { lookAtX: 3, headLook: 'left' });
+    expect(p.look).toBe(-1);
   });
 });
+
+function handPoint(p: PuppetState, id: 'armL' | 'armR') {
+  const pl = layoutPuppet(p);
+  const f = pl[id === 'armL' ? 'foreArmL' : 'foreArmR'];
+  return { x: f.x + Math.sin(f.rot) * FORE_ARM, y: f.y - Math.cos(f.rot) * FORE_ARM };
+}

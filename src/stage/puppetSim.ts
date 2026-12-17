@@ -1,133 +1,449 @@
 import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
 import {
-  addPose,
-  emptyPose,
-  JOINTS,
-  POSES,
-  type JointName,
-  type Pose,
-  type PoseName,
+  ANKLE_H,
+  FORE_ARM,
+  HAND_LEN,
+  HIP,
+  LEG_LEN,
+  NECK,
+  PARTS,
+  SHIN,
+  SHOULDER,
+  SIDES,
+  STAND_Y,
+  THIGH,
+  UPPER_ARM,
+  segEnd,
+  solveIK2,
+  type PartId,
+  type Placement,
+  type Side,
 } from './skeleton.ts';
 
-/** Where puppets may stand (puppet x, world units). */
-export const STAGE_MIN_X = -5.2;
-export const STAGE_MAX_X = 5.2;
-export const clampX = (x: number): number => clamp(x, STAGE_MIN_X, STAGE_MAX_X);
+/** Where torsos may be put (world x). */
+export const STAGE_HALF_X = 6.2;
+export const clampX = (x: number): number => clamp(x, -STAGE_HALF_X, STAGE_HALF_X);
+export const MIN_TORSO_Y = STAND_Y - 1.0;
+export const MAX_TORSO_Y = STAND_Y + 2.8;
+export const clampY = (y: number): number => clamp(y, MIN_TORSO_Y, MAX_TORSO_Y);
 
-/** Body spring: a little underdamped, so the puppet trails the rod and settles with a wobble. */
-const POS_K = 120;
-const POS_ZETA = 0.7;
-/** Per-joint spring (stiffness, damping ratio). Arms are loose on purpose: that swing is the fun. */
-const JOINT_SPRING: Record<JointName, [number, number]> = {
-  tilt: [90, 0.3],
-  head: [110, 0.4],
-  shoulderL: [60, 0.22],
-  elbowL: [55, 0.2],
-  shoulderR: [60, 0.22],
-  elbowR: [55, 0.2],
-  lift: [160, 0.5],
-};
-/** How strongly body acceleration swings the arms (rad per unit/s^2, scaled by spring). */
-const ARM_INERTIA = 0.07;
-const FACE_K = 260;
+const GRAVITY = 16;
+const SUBSTEP = 1 / 120;
+/** A held limb lets go when its hold is this many times further than the limb can reach. */
+export const STRAIN_RELEASE = 1.45;
+/** Torso height above which standing feet leave the floor (and below which they land again). */
+const LIFT_MARGIN = 0.3;
+const LAND_MARGIN = 0.05;
+const STANCE = 0.3;
+
+export type LimbId = 'armL' | 'armR' | 'legL' | 'legR';
+export const LIMB_IDS: readonly LimbId[] = ['armL', 'armR', 'legL', 'legR'];
+export type HeadLook = 'auto' | 'left' | 'right';
+
+export interface Hold {
+  x: number;
+  y: number;
+}
+
+interface Kin {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  init: boolean;
+}
+const newKin = (): Kin => ({ x: 0, y: 0, vx: 0, vy: 0, init: false });
+
+export interface Limb {
+  id: LimbId;
+  kind: 'arm' | 'leg';
+  side: Side;
+  /** Absolute angles and angular velocities of the two segments, plus hand or foot. */
+  a1: number;
+  w1: number;
+  a2: number;
+  w2: number;
+  a3: number;
+  w3: number;
+  hold: Hold | null;
+  /** Legs: the planted ankle, sprung. */
+  foot: Spring;
+  footTarget: number;
+  /** Whether the limb is being posed by IK this step (held or planted). */
+  ik: boolean;
+  kin: [Kin, Kin, Kin];
+}
 
 export interface PuppetState {
   id: number;
   name: string;
-  /** Slider position along the stage. */
-  pos: Spring;
-  /** Where the rod is being held: the drag target. */
+  /** Depth plane (world z): nearer the audience is larger. */
+  planeZ: number;
+  /** Torso centre, sprung. */
+  x: Spring;
+  y: Spring;
   targetX: number;
-  facing: 1 | -1;
-  /** Animated flip, -1..1 (passes through 0 like a paper figure turning). */
+  targetY: number;
+  tilt: Spring;
+  headRot: Spring;
+  /** Which way the profile head looks (-1 left, 1 right), and its animated flip. */
+  look: -1 | 1;
   face: Spring;
-  poseName: PoseName;
-  /** Current (springy) joint angles and their velocities. */
-  joints: Pose;
-  jointV: Pose;
-  /** The pose the puppeteer is holding (hand rods anchor here). */
-  held: Pose;
-  /** Walk-shuffle phase. */
-  phase: number;
+  grounded: boolean;
+  limbs: Record<LimbId, Limb>;
   time: number;
-  /** Per-puppet offset so idle bobs do not sync up. */
   seed: number;
+  /** Seconds since the torso was last dragged hard (for idle sway). */
+  accum: number;
 }
 
-export function createPuppet(id: number, name: string, x: number): PuppetState {
+function newLimb(id: LimbId): Limb {
+  const kind = id.startsWith('arm') ? 'arm' : 'leg';
+  const side: Side = id.endsWith('L') ? -1 : 1;
   return {
     id,
-    name,
-    pos: { x, v: 0 },
-    targetX: x,
-    facing: 1,
-    face: { x: 1, v: 0 },
-    poseName: 'idle',
-    joints: { ...POSES.idle },
-    jointV: emptyPose(),
-    held: { ...POSES.idle },
-    phase: 0,
-    time: 0,
-    seed: id * 1.7,
+    kind,
+    side,
+    a1: side * (kind === 'arm' ? 0.08 : 0.05),
+    w1: 0,
+    a2: side * (kind === 'arm' ? 0.12 : 0.02),
+    w2: 0,
+    a3: 0,
+    w3: 0,
+    hold: null,
+    foot: { x: 0, v: 0 },
+    footTarget: 0,
+    ik: false,
+    kin: [newKin(), newKin(), newKin()],
   };
 }
 
-/** The pose the joints are being pulled toward: the named pose plus idle bob and movement lean. */
-export function targetPose(p: PuppetState): Pose {
-  const t = p.time + p.seed;
-  const speed = Math.min(1, Math.abs(p.pos.v) / 2.5);
-  const forwardV = p.pos.v * p.facing;
-  const base = POSES[p.poseName];
-  return addPose(base, {
-    tilt: clamp(-forwardV * 0.02, -0.14, 0.14) + Math.sin(p.phase) * 0.025 * speed,
-    head: Math.sin(t * 1.7 + 1) * 0.04,
-    shoulderL: Math.sin(t * 2.1) * 0.035,
-    shoulderR: Math.sin(t * 2.1 + 1.3) * 0.035,
-    elbowL: Math.sin(t * 2.4 + 0.5) * 0.05,
-    elbowR: Math.sin(t * 2.4 + 2) * 0.05,
-    lift: Math.abs(Math.sin(p.phase)) * 0.07 * speed + Math.sin(t * 2) * 0.012,
-  });
+export function createPuppet(id: number, name: string, x: number, planeZ: number): PuppetState {
+  const limbs = {} as Record<LimbId, Limb>;
+  for (const l of LIMB_IDS) limbs[l] = newLimb(l);
+  const p: PuppetState = {
+    id,
+    name,
+    planeZ,
+    x: { x, v: 0 },
+    y: { x: STAND_Y, v: 0 },
+    targetX: x,
+    targetY: STAND_Y,
+    tilt: { x: 0, v: 0 },
+    headRot: { x: 0, v: 0 },
+    look: x < 0 ? 1 : -1,
+    face: { x: x < 0 ? 1 : -1, v: 0 },
+    grounded: true,
+    limbs,
+    time: 0,
+    seed: id * 1.7,
+    accum: 0,
+  };
+  for (const l of LIMB_IDS) {
+    if (limbs[l].kind === 'leg') {
+      limbs[l].foot.x = x + limbs[l].side * STANCE;
+      limbs[l].footTarget = limbs[l].foot.x;
+    }
+  }
+  return p;
 }
 
-export function setPuppetPose(p: PuppetState, name: PoseName): void {
-  p.poseName = name;
+export interface Joints {
+  tilt: number;
+  shoulder: Record<Side, { x: number; y: number }>;
+  hip: Record<Side, { x: number; y: number }>;
+  neck: { x: number; y: number };
 }
 
-/** Move the rod's hold point, clamped to the stage. */
-export function setPuppetTarget(p: PuppetState, x: number): void {
+/** World positions of the torso's joints, given its centre and lean. */
+export function torsoJoints(cx: number, cy: number, tilt: number): Joints {
+  const c = Math.cos(tilt);
+  const s = Math.sin(tilt);
+  const at = (ox: number, oy: number) => ({ x: cx + ox * c - oy * s, y: cy + ox * s + oy * c });
+  return {
+    tilt,
+    shoulder: {
+      [-1]: at(-SHOULDER.x, SHOULDER.y),
+      [1]: at(SHOULDER.x, SHOULDER.y),
+    },
+    hip: { [-1]: at(-HIP.x, HIP.y), [1]: at(HIP.x, HIP.y) },
+    neck: at(NECK.x, NECK.y),
+  };
+}
+
+export const jointsOf = (p: PuppetState): Joints => torsoJoints(p.x.x, p.y.x, p.tilt.x);
+
+/** Hip height above the ankle line, which decides standing versus dangling. */
+export const hipHeight = (p: PuppetState): number => p.y.x + HIP.y - ANKLE_H;
+
+export function setTorsoTarget(p: PuppetState, x: number, y: number): void {
   p.targetX = clampX(x);
+  p.targetY = clampY(y);
 }
 
-export function stepPuppet(p: PuppetState, dt: number): void {
-  if (dt <= 0) return;
+export function holdLimb(p: PuppetState, id: LimbId, x: number, y: number): void {
+  const l = p.limbs[id];
+  l.hold = { x, y: l.kind === 'leg' ? Math.max(ANKLE_H, y) : y };
+}
+
+export function releaseLimb(p: PuppetState, id: LimbId): void {
+  p.limbs[id].hold = null;
+}
+
+export function releaseAll(p: PuppetState): void {
+  for (const id of LIMB_IDS) p.limbs[id].hold = null;
+}
+
+/** Let the torso drop back to standing height if it was left only a little way up. */
+export function settleTorso(p: PuppetState): void {
+  if (p.targetY < STAND_Y + 0.5) p.targetY = STAND_Y;
+}
+
+// ---- Joint limits (hanging-down convention, positive toward +x) -------------------------------
+
+interface Lim {
+  lo: number;
+  hi: number;
+}
+const limit1 = (kind: 'arm' | 'leg', side: Side): Lim =>
+  kind === 'arm'
+    ? side > 0
+      ? { lo: -0.5, hi: 3.1 }
+      : { lo: -3.1, hi: 0.5 }
+    : side > 0
+      ? { lo: -0.35, hi: 1.5 }
+      : { lo: -1.5, hi: 0.35 };
+/** Allowed angle of the second segment relative to the first. */
+const limitRel = (side: Side): Lim => (side > 0 ? { lo: -2.5, hi: 0.08 } : { lo: -0.08, hi: 2.5 });
+
+/** Acceleration of a point from its last two positions (finite difference, clamped). */
+function accelOf(k: Kin, x: number, y: number, dt: number): { ax: number; ay: number } {
+  if (!k.init) {
+    k.init = true;
+    k.x = x;
+    k.y = y;
+    k.vx = 0;
+    k.vy = 0;
+    return { ax: 0, ay: 0 };
+  }
+  const vx = (x - k.x) / dt;
+  const vy = (y - k.y) / dt;
+  const ax = clamp((vx - k.vx) / dt, -90, 90);
+  const ay = clamp((vy - k.vy) / dt, -90, 90);
+  k.x = x;
+  k.y = y;
+  k.vx = vx;
+  k.vy = vy;
+  return { ax, ay };
+}
+
+function pendulum(
+  a: number,
+  w: number,
+  ax: number,
+  ay: number,
+  len: number,
+  damp: number,
+  dt: number,
+): [number, number] {
+  const acc = (-(GRAVITY + ay) * Math.sin(a) - ax * Math.cos(a)) / len - damp * w;
+  const nw = w + acc * dt;
+  return [a + nw * dt, nw];
+}
+
+const wrap = (a: number): number => {
+  let r = a;
+  while (r > Math.PI) r -= 2 * Math.PI;
+  while (r < -Math.PI) r += 2 * Math.PI;
+  return r;
+};
+
+function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
+  const isArm = l.kind === 'arm';
+  const pivot = isArm ? j.shoulder[l.side] : j.hip[l.side];
+  const l1 = isArm ? UPPER_ARM : THIGH;
+  const l2 = isArm ? FORE_ARM : SHIN;
+  const reach = l1 + l2;
+
+  if (l.hold && Math.hypot(l.hold.x - pivot.x, l.hold.y - pivot.y) > reach * STRAIN_RELEASE) {
+    l.hold = null;
+  }
+
+  let target: Hold | null = l.hold;
+  let flatFoot = false;
+  if (!target && !isArm && p.grounded) {
+    const hipX = (j.hip[-1].x + j.hip[1].x) / 2;
+    // Step when the torso has walked away from the planted foot.
+    if (Math.abs(hipX + l.side * STANCE - l.footTarget) > 0.75) {
+      l.footTarget = hipX + l.side * STANCE + clamp(p.x.v, -2, 2) * 0.12;
+    }
+    stepSpring(l.foot, l.footTarget, dt, 320, dampingFor(320, 0.8));
+    target = { x: l.foot.x, y: ANKLE_H + Math.min(0.22, Math.abs(l.foot.v) * 0.05) };
+    flatFoot = true;
+  } else if (!isArm && target) {
+    l.foot.x = target.x;
+    l.foot.v = 0;
+    l.footTarget = target.x;
+    flatFoot = target.y <= ANKLE_H + 0.02;
+  } else if (!isArm) {
+    // Keep the planted ankle near the swinging foot so landing does not snap.
+    const e = segEnd(pivot.x, pivot.y, l1, l.a1);
+    const f = segEnd(e.x, e.y, l2, l.a2);
+    l.foot.x = f.x;
+    l.foot.v = 0;
+    l.footTarget = f.x;
+  }
+
+  l.ik = target !== null;
+  if (target) {
+    const r = solveIK2(pivot.x, pivot.y, target.x, target.y, l1, l2, l.side);
+    l.a1 = r.a1;
+    l.a2 = r.a2;
+    l.w1 = 0;
+    l.w2 = 0;
+    // Account for the kinematics so a release continues smoothly.
+    accelOf(l.kin[0], pivot.x, pivot.y, dt);
+    accelOf(l.kin[1], r.jx, r.jy, dt);
+    accelOf(l.kin[2], r.ex, r.ey, dt);
+    if (isArm) {
+      l.a3 = l.a2;
+      l.w3 = 0;
+    } else {
+      const want = flatFoot ? 0 : l.a2 * 0.5;
+      const s = { x: l.a3, v: l.w3 };
+      stepSpring(s, want, dt, 220, dampingFor(220, 0.7));
+      l.a3 = s.x;
+      l.w3 = s.v;
+    }
+    return;
+  }
+
+  // Dangling: pendulums hanging from the torso, driven by how the pivots accelerate.
+  const lim1 = limit1(l.kind, l.side);
+  const rel = limitRel(l.side);
+  const c1 = accelOf(l.kin[0], pivot.x, pivot.y, dt);
+  [l.a1, l.w1] = pendulum(l.a1, l.w1, c1.ax, c1.ay, l1 * 0.55, 2.2, dt);
+  if (l.a1 < lim1.lo || l.a1 > lim1.hi) {
+    l.a1 = clamp(l.a1, lim1.lo, lim1.hi);
+    l.w1 = 0;
+  }
+  const e1 = segEnd(pivot.x, pivot.y, l1, l.a1);
+  const c2 = accelOf(l.kin[1], e1.x, e1.y, dt);
+  [l.a2, l.w2] = pendulum(l.a2, l.w2, c2.ax, c2.ay, l2 * 0.55, 2.4, dt);
+  const rel2 = l.a2 - l.a1;
+  if (rel2 < rel.lo || rel2 > rel.hi) {
+    l.a2 = l.a1 + clamp(rel2, rel.lo, rel.hi);
+    l.w2 = l.w1;
+  }
+  const e2 = segEnd(e1.x, e1.y, l2, l.a2);
+  const c3 = accelOf(l.kin[2], e2.x, e2.y, dt);
+  if (isArm) {
+    [l.a3, l.w3] = pendulum(l.a3, l.w3, c3.ax, c3.ay, HAND_LEN * 0.5, 3.2, dt);
+    const r3 = l.a3 - l.a2;
+    if (Math.abs(r3) > 0.9) {
+      l.a3 = l.a2 + clamp(r3, -0.9, 0.9);
+      l.w3 = l.w2;
+    }
+  } else {
+    const s = { x: l.a3, v: l.w3 };
+    stepSpring(s, l.a2 * 0.5, dt, 90, dampingFor(90, 0.35), -c3.ax * 0.05);
+    l.a3 = s.x;
+    l.w3 = s.v;
+  }
+  l.a1 = wrap(l.a1);
+  l.a2 = wrap(l.a2);
+}
+
+export interface StepContext {
+  /** World x of the other actor to look at, or null. */
+  lookAtX: number | null;
+  headLook: HeadLook;
+}
+
+function step(p: PuppetState, dt: number, ctx: StepContext): void {
   p.time += dt;
-  const prevV = p.pos.v;
-  stepSpring(p.pos, p.targetX, dt, POS_K, dampingFor(POS_K, POS_ZETA));
-  if (p.pos.x < STAGE_MIN_X || p.pos.x > STAGE_MAX_X) {
-    p.pos.x = clampX(p.pos.x);
-    p.pos.v = 0;
+  const px = p.x.v;
+  stepSpring(p.x, p.targetX, dt, 24, dampingFor(24, 0.5));
+  stepSpring(p.y, p.targetY, dt, 50, dampingFor(50, 0.6));
+  if (Math.abs(p.x.x) > STAGE_HALF_X + 0.4) {
+    p.x.x = clamp(p.x.x, -STAGE_HALF_X - 0.4, STAGE_HALF_X + 0.4);
+    p.x.v = 0;
   }
-  const ax = (p.pos.v - prevV) / dt;
+  const ax = (p.x.v - px) / dt;
+  p.accum += dt;
 
-  // Turn to face where the rod is being pulled (hysteresis stops flicker at rest).
-  const want = p.targetX - p.pos.x;
-  if (Math.abs(want) > 0.4) p.facing = want > 0 ? 1 : -1;
-  stepSpring(p.face, p.facing, dt, FACE_K, dampingFor(FACE_K, 0.9));
+  // Lean into the pull and sway a little at rest.
+  const sway = Math.sin((p.time + p.seed) * 1.6) * 0.012;
+  stepSpring(p.tilt, clamp(-p.x.v * 0.028, -0.2, 0.2) + sway, dt, 120, dampingFor(120, 0.4));
 
-  p.phase += Math.abs(p.pos.v) * dt * 2.6;
+  // Standing or dangling, with hysteresis.
+  const h = hipHeight(p);
+  if (p.grounded && h > LEG_LEN + LIFT_MARGIN) p.grounded = false;
+  else if (!p.grounded && h < LEG_LEN + LAND_MARGIN) p.grounded = true;
 
-  const tgt = targetPose(p);
-  p.held = tgt;
-  const fwdAccel = ax * p.facing;
-  for (const j of JOINTS) {
-    const [k, zeta] = JOINT_SPRING[j];
-    // Arms lag behind a pull: accelerating forward swings them back.
-    let extra = 0;
-    if (j === 'shoulderL' || j === 'shoulderR') extra = -fwdAccel * ARM_INERTIA * 6;
-    else if (j === 'elbowL' || j === 'elbowR') extra = -fwdAccel * ARM_INERTIA * 4;
-    const s: Spring = { x: p.joints[j], v: p.jointV[j] };
-    stepSpring(s, tgt[j], dt, k, dampingFor(k, zeta), extra);
-    p.joints[j] = clamp(s.x, -3.4, 3.4);
-    p.jointV[j] = s.v;
+  const j = jointsOf(p);
+  for (const id of LIMB_IDS) stepLimb(p, p.limbs[id], j, dt);
+
+  // Head: profile, a loose wobble on the neck, and a paper-turn flip.
+  stepSpring(p.headRot, p.tilt.x * 0.5, dt, 95, dampingFor(95, 0.3), -ax * 0.018);
+  p.headRot.x = clamp(p.headRot.x, -0.5, 0.5);
+  if (ctx.headLook === 'left') p.look = -1;
+  else if (ctx.headLook === 'right') p.look = 1;
+  else if (ctx.lookAtX !== null) {
+    const d = ctx.lookAtX - p.x.x;
+    if (Math.abs(d) > 0.5) p.look = d > 0 ? 1 : -1;
   }
+  stepSpring(p.face, p.look, dt, 260, dampingFor(260, 0.9));
+}
+
+export function stepPuppet(p: PuppetState, dt: number, ctx: StepContext): void {
+  if (dt <= 0) return;
+  const n = Math.min(8, Math.max(1, Math.ceil(dt / SUBSTEP)));
+  const h = dt / n;
+  for (let i = 0; i < n; i++) step(p, h, ctx);
+}
+
+/** Every part's pivot and rotation, in puppet-plane (world x, y) coordinates. */
+export function layoutPuppet(p: PuppetState): Placement {
+  const j = jointsOf(p);
+  const out = {} as Placement;
+  out.torso = { x: p.x.x, y: p.y.x, rot: p.tilt.x };
+  out.head = { x: j.neck.x, y: j.neck.y, rot: p.headRot.x };
+  for (const side of SIDES) {
+    const n = side < 0 ? 'L' : 'R';
+    const arm = p.limbs[`arm${n}`];
+    const leg = p.limbs[`leg${n}`];
+    const s = j.shoulder[side];
+    out[`upperArm${n}`] = { x: s.x, y: s.y, rot: arm.a1 };
+    const e1 = segEnd(s.x, s.y, UPPER_ARM, arm.a1);
+    out[`foreArm${n}`] = { x: e1.x, y: e1.y, rot: arm.a2 };
+    const e2 = segEnd(e1.x, e1.y, FORE_ARM, arm.a2);
+    out[`hand${n}`] = { x: e2.x, y: e2.y, rot: arm.a3 };
+    const h = j.hip[side];
+    out[`thigh${n}`] = { x: h.x, y: h.y, rot: leg.a1 };
+    const k = segEnd(h.x, h.y, THIGH, leg.a1);
+    out[`shin${n}`] = { x: k.x, y: k.y, rot: leg.a2 };
+    const a = segEnd(k.x, k.y, SHIN, leg.a2);
+    out[`foot${n}`] = { x: a.x, y: a.y, rot: leg.a3 };
+  }
+  return out;
+}
+
+/** Where to grab a limb's end (the hand centre or the ankle). */
+export function handlePoint(p: PuppetState, id: LimbId): { x: number; y: number } {
+  const pl = layoutPuppet(p);
+  if (id.startsWith('arm')) {
+    const q = pl[id === 'armL' ? 'handL' : 'handR'];
+    return segEnd(q.x, q.y, HAND_LEN * 0.55, q.rot);
+  }
+  const q = pl[id === 'legL' ? 'footL' : 'footR'];
+  return { x: q.x + (id === 'legL' ? -0.1 : 0.1), y: q.y - 0.02 };
+}
+
+export const PART_IDS: readonly PartId[] = PARTS.map((q) => q.id);
+
+/** Back to the neutral pose: every hold released, standing where it is. */
+export function resetPuppet(p: PuppetState): void {
+  releaseAll(p);
+  p.targetY = STAND_Y;
 }
