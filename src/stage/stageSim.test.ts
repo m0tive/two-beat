@@ -257,7 +257,7 @@ describe('look around (wide shot)', () => {
     settle(sim, 0.6);
     const pinched = poseOf(sim);
     expect(dist(pinched)).toBeLessThan(dist(home) * 0.8);
-    expect(dist(pinched)).toBeGreaterThan(dist(home) / 1.55);
+    expect(dist(pinched)).toBeGreaterThan(dist(home) / 2.3);
     pointerUp(sim, 1, 500);
     pointerUp(sim, 2, 500);
     settle(sim, 4);

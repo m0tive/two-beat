@@ -18,7 +18,12 @@ export const LOOK_TAP_MAX_MS = 400;
 export const LOOK_DRAG_START_PX = 7;
 
 /** Caps on how far the picture can be pulled (NDC; x is the rubber-band travel past the pan range) and zoomed (log scale). */
-export const LOOK_CAP = { x: 0.45, y: 0.22, zoomIn: Math.log(1.5), zoomOut: Math.log(1.18) };
+export const LOOK_CAP = {
+  x: 0.45,
+  y: 0.22,
+  zoomIn: 2 * Math.log(1.5),
+  zoomOut: 2 * Math.log(1.18),
+};
 /** Initial slope of the rubber band: the picture follows this fraction of the finger at first. */
 export const LOOK_RESIST = 0.55;
 /** Pan moves the picture this many times the finger travel, so one swipe can reach the box edge. */
