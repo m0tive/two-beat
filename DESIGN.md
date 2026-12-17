@@ -159,6 +159,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 - **A backend is needed only for sharing replays with outsiders** (links, storage, spectators). Later.
 
 ## 12. Social layer
+- **Scene and casting screen** (from M2b): a scene card (title, source play, a short summary, player count) and headshots of the actors; each player picks an actor, or a group of parts when a scene doubles roles. Unclaimed parts go to the robot. In multiplayer it doubles as the lobby, showing who has picked what.
 - **Text chat** in the lobby, before and after scenes. It runs over the data channel and is themed as notes passed behind the curtain. Push-to-talk voice also works in the lobby.
 - **End-of-show awards:** several categories rather than a single "best actor". For example: most dramatic death, best recovery, most convincing la-la, most wooden performance (the robot can win).
 - **Later:**
@@ -325,6 +326,7 @@ PYRAMUS: Thus die I, thus, thus, thus.
 | **M0: Syllable prototype** | Solo, one scene: word-by-word prompts on a beat, live mic meter, detected vs. expected syllables, calibration, tuning sliders, log export | Does mic syllable timing feel good? |
 | **M1: Stage and puppets** | Portrait cardboard stage (layered flats at different depths, proscenium, wings, flies and trapdoor), prototype jointed paper puppets, dragging a puppet left and right to marks, camera follow with whip pans. Built as its own route; the M0 rehearsal page stays in place for playtesting | Does the stage read on a phone? Does dragging a puppet feel good? |
 | **M2: Speak on stage (solo game loop)** | Combine the M0 speaking with the M1 stage: hold-to-speak while the puppet performs (its head wobbles with your voice), poses, failure gags, scoring and review; the 3 starter scenes via the compiler | Is juggling enter, pose and speak fun and readable? |
+| **M2b: Scene picker and casting** | Follow-up to M2: a lobby-style screen before a scene. A scene card (title, which play it's from, a short summary of what happens, player count), headshots of the scene's actors, and you pick your actor (or a group of parts in a doubled, multi-part scene); unpicked parts go to the robot later. Single-phone first; the same screen becomes the multiplayer lobby in M4 | Can players pick a scene and a part without help? |
 | **M3: Robot understudy and bot** | Pre-rendered robot voice with effects, robot puppet, bot player from input logs | Solo with a partner; multiplayer testing without a network |
 | **M4: Two phones** | PeerJS, host authority, clock sync, our own TURN relay (see [the proposal](docs/proposals/cloudflare-turn.md)), lobby with text chat, push-to-talk with mute-while-talking, Together and Apart modes | Does remote play hold up? iOS audio quirks |
 | **M5: Curtain call** | Awards vote, replay with the audience camera, audio swap, video export | |
