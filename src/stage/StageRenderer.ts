@@ -1,10 +1,10 @@
 import {
   BufferAttribute,
   BufferGeometry,
-  CanvasTexture,
   Color,
   DoubleSide,
   FrontSide,
+  Group,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -20,7 +20,6 @@ import {
   atlasRects,
   drawAtlas,
   LADY,
-  placeholderAtlas,
   PRINCE,
   type Atlas,
   type Cell,
@@ -33,6 +32,33 @@ import { makeRng } from './rng.ts';
 import { poseOf, type StageSim } from './stageSim.ts';
 import { toTexture } from './textures.ts';
 import { createPerf, timed, type PerfLog } from './startupPerf.ts';
+import {
+  createTracker,
+  GROUPS,
+  groupOfKind,
+  kindRank,
+  LOADING_RENDER_GAP_BUSY_MS,
+  LOADING_RENDER_GAP_MS,
+  orderTasks,
+  REVEAL_GAP_MS,
+  revealProgress,
+  runSlice,
+  SLICE_BUDGET_MS,
+  yieldToEventLoop,
+  type GroupId,
+  type LoadTask,
+  type Tracker,
+} from './loadPlan.ts';
+import { pixelRatioFor, wantsMsaa } from './quality.ts';
+
+type Canvas = HTMLCanvasElement | OffscreenCanvas;
+
+/** Reused scratch for quad corners (poseRig runs every frame; no allocations there). */
+const QX = new Float32Array(4);
+const QY = new Float32Array(4);
+
+/** How far (world units, up) each group slides while it is revealed. */
+const SLIDE_Y: Record<GroupId, number> = { house: 0, scenery: -1.4, actors: -0.8 };
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
@@ -42,16 +68,12 @@ interface PuppetRig {
   mesh: Mesh;
   pos: BufferAttribute;
   uv: BufferAttribute;
-  atlas: Atlas;
+  rects: Atlas['rects'];
   shadow: Mesh;
   name: string;
   pal: Palette;
   mat: MeshBasicMaterial;
-  placeholder?: CanvasTexture;
 }
-
-/** A paint tick stops starting new steps after this long (one step can still be 20-60 ms). */
-const TICK_BUDGET_MS = 6;
 
 const MARKERS = LIMB_IDS.length;
 
@@ -65,24 +87,52 @@ export class StageRenderer {
   private ring: Mesh;
   private ringMat: MeshBasicMaterial;
   private msaa: boolean;
+  /** Pixel ratio actually used (capped; lower on Firefox). */
+  readonly pixelRatio: number;
+  private groups: Record<GroupId, Group> = {
+    house: new Group(),
+    scenery: new Group(),
+    actors: new Group(),
+  };
   readonly perf: PerfLog = createPerf();
   /** Textures painted so far out of the total; `done === total` once the crayon art is all in. */
   readonly progress = { done: 0, total: 0 };
   /** Errors from painting or uploading; each affected piece keeps its flat-colour version. */
   readonly failures: string[] = [];
   onProgress: ((p: { done: number; total: number }) => void) | null = null;
-  private tasks: { name: string; run: () => void }[] = [];
-  private painting = false;
+  /** True once every group is painted, shown and faded in: the stage may be touched. */
+  ready = false;
+  /** Group being painted now (for the loader text), or null when done. */
+  currentGroup: GroupId | null = 'house';
+  private tasks: LoadTask[] = [];
+  private tracker: Tracker | null = null;
+  private started = false;
   private disposed = false;
-  private fades: { mat: MeshBasicMaterial; start: number; target: number }[] = [];
+  private gateOpen = false;
+  private completed: GroupId[] = [];
+  private shown = new Set<GroupId>();
+  private lastRevealAt = -1e9;
+  private revealTimer = 0;
+  private anims: {
+    group: GroupId;
+    start: number;
+    mats: { mat: MeshBasicMaterial; tint: number }[];
+  }[] = [];
+  private dirty = true;
+  private lastEmitAt = 0;
+  private lastRenderAt = 0;
+  private revealTag: string | null = null;
+  private canvases = new Map<string, Canvas>();
   private slots = new Map<string, { mat: MeshBasicMaterial; piece: SetPiece }[]>();
 
   constructor(
     canvas: HTMLCanvasElement,
     private sim: StageSim,
   ) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.msaa = dpr < 2;
+    const ua = navigator.userAgent;
+    const dpr = pixelRatioFor(ua, window.devicePixelRatio || 1);
+    this.pixelRatio = dpr;
+    this.msaa = wantsMsaa(ua, dpr);
     this.renderer = timed(
       this.perf,
       'webgl init',
@@ -97,6 +147,10 @@ export class StageRenderer {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setClearColor(0x0d0b12, 1);
     this.camera = new PerspectiveCamera(FOV_DEG, 0.5, 0.5, 140);
+    for (const g of GROUPS) {
+      this.groups[g].visible = false;
+      this.scene.add(this.groups[g]);
+    }
     timed(this.perf, 'build scene', () => this.buildTheatre());
     const pals: Palette[] = [PRINCE, LADY];
     sim.puppets.forEach((p, i) =>
@@ -120,7 +174,7 @@ export class StageRenderer {
       const soft = piece.kind === 'lamps';
       const mat = this.track(
         new MeshBasicMaterial({
-          alphaTest: 0,
+          alphaTest: soft ? 0 : 0.45,
           transparent: soft,
           depthWrite: !soft,
           side: piece.kind === 'roof' || piece.kind === 'floor' ? DoubleSide : FrontSide,
@@ -131,7 +185,7 @@ export class StageRenderer {
       const mesh = new Mesh(geo, mat);
       this.place(mesh, piece);
       mesh.name = piece.id;
-      this.scene.add(mesh);
+      this.groups[groupOfKind(piece.kind)].add(mesh);
       const list = this.slots.get(key) ?? [];
       list.push({ mat, piece });
       this.slots.set(key, list);
@@ -142,127 +196,195 @@ export class StageRenderer {
     return piece.kind === 'audience' ? (AUDIENCE_TINT[piece.variant ?? 1] ?? 1) : piece.tint;
   }
 
-  /** Paint order: what the first shot shows, then the rest. Puppets go first of all. */
-  private queuePaint() {
-    const order = [
-      'sky',
-      'floor',
-      'hills',
-      'tree',
-      'castle',
-      'crate',
-      'crateSmall',
-      'bush',
-      'sun',
-      'lip',
-      'footlights',
-      'curtain',
-      'bunting',
-      'valance',
-      'topbar',
-      'lamps',
-      'audience',
-      'wall',
-      'roof',
-    ];
-    const rank = (k: string) => {
-      const i = order.findIndex(
-        (o) => k.startsWith(o) && (k === o || /^\d/.test(k.slice(o.length))),
-      );
-      return i < 0 ? order.length : i;
-    };
-    const keys = [...this.slots.keys()].sort((a, b) => rank(a) - rank(b));
-    for (const rig of this.rigs) {
-      this.tasks.push({ name: `atlas ${rig.name}`, run: () => this.paintAtlas(rig) });
-    }
+  /** Paint tasks for every texture, in reveal order: house, then scenery, then actors. */
+  private queueTasks(): LoadTask[] {
+    const tasks: LoadTask[] = [];
+    const keys = [...this.slots.keys()];
+    const kindOf = (k: string) => (this.slots.get(k) as { piece: SetPiece }[])[0]?.piece.kind;
+    keys.sort((a, b) => kindRank(kindOf(a) ?? 'roof') - kindRank(kindOf(b) ?? 'roof'));
     for (const key of keys) {
-      this.tasks.push({ name: key, run: () => this.paintKey(key) });
+      const kind = kindOf(key);
+      if (!kind) continue;
+      const group = groupOfKind(kind);
+      tasks.push({ name: `paint ${key}`, group, run: () => this.paintKey(key) });
+      tasks.push({ name: `upload ${key}`, group, run: () => this.uploadKey(key) });
     }
-    this.progress.total = this.tasks.length;
-  }
-
-  private paintAtlas(rig: PuppetRig) {
-    const atlas = timed(this.perf, `paint atlas ${rig.name}`, () => drawAtlas(rig.pal));
-    const tex = this.track(toTexture(atlas.canvas, { aniso: 4 }));
-    timed(this.perf, `upload atlas ${rig.name}`, () => this.renderer.initTexture(tex));
-    rig.mat.map = tex;
-    rig.placeholder?.dispose();
-    rig.placeholder = undefined;
+    for (const rig of this.rigs) {
+      tasks.push({
+        name: `paint atlas ${rig.name}`,
+        group: 'actors',
+        run: () => this.canvases.set(`atlas ${rig.name}`, drawAtlas(rig.pal).canvas),
+      });
+      tasks.push({
+        name: `upload atlas ${rig.name}`,
+        group: 'actors',
+        run: () => this.uploadAtlas(rig),
+      });
+    }
+    return orderTasks(tasks);
   }
 
   private paintKey(key: string) {
+    const first = this.slots.get(key)?.[0];
+    if (!first) return;
+    this.canvases.set(key, drawPiece(first.piece));
+  }
+
+  private uploadKey(key: string) {
     const list = this.slots.get(key);
     const first = list?.[0];
-    if (!list || !first) return;
-    const canvas = timed(this.perf, `paint ${key}`, () => drawPiece(first.piece));
-    const tex = this.track(toTexture(canvas, { aniso: first.piece.kind === 'floor' ? 8 : 4 }));
-    timed(this.perf, `upload ${key}`, () => this.renderer.initTexture(tex));
-    const now = performance.now();
+    const canvas = this.canvases.get(key);
+    if (!list || !first || !canvas) throw new Error('nothing painted');
+    const tex = this.track(
+      toTexture(canvas as HTMLCanvasElement, { aniso: first.piece.kind === 'floor' ? 8 : 4 }),
+    );
+    this.renderer.initTexture(tex);
+    this.canvases.delete(key);
     for (const { mat, piece } of list) {
-      const target = mat.opacity;
       mat.map = tex;
       mat.color.setScalar(this.tintOf(piece));
-      mat.alphaTest = piece.kind === 'lamps' ? 0 : 0.45;
       mat.needsUpdate = true;
-      // Quick fade-in over the flat card, then back to opaque, depth-written drawing.
-      if (piece.kind !== 'lamps') {
-        mat.transparent = true;
-        mat.opacity = 0;
-        this.fades.push({ mat, start: now, target: 1 });
-      } else {
-        mat.opacity = target;
-      }
     }
   }
 
-  private stepFades() {
-    if (!this.fades.length) return;
-    const now = performance.now();
-    this.fades = this.fades.filter((f) => {
-      const k = Math.min(1, (now - f.start) / 220);
-      f.mat.opacity = f.target * k;
-      if (k >= 1) {
-        f.mat.transparent = false;
-        f.mat.needsUpdate = true;
-        return false;
-      }
-      return true;
-    });
+  private uploadAtlas(rig: PuppetRig) {
+    const canvas = this.canvases.get(`atlas ${rig.name}`);
+    if (!canvas) throw new Error('nothing painted');
+    const tex = this.track(toTexture(canvas as HTMLCanvasElement, { aniso: 4 }));
+    this.renderer.initTexture(tex);
+    this.canvases.delete(`atlas ${rig.name}`);
+    rig.mat.map = tex;
+    rig.mat.color.setScalar(1);
+    rig.mat.needsUpdate = true;
   }
 
-  /** Start the background paint queue (after the first frame is on screen). */
-  private startPainting() {
-    if (this.painting) return;
-    this.painting = true;
-    this.queuePaint();
+  /**
+   * Begin loading. Painting runs in time-budgeted slices (no idle callbacks) and starts at once;
+   * `gate` (the web fonts) only holds back the first reveal.
+   */
+  start(gate: Promise<unknown>) {
+    if (this.started) return;
+    this.started = true;
+    this.tasks = this.queueTasks();
+    this.tracker = createTracker(this.tasks);
+    this.progress.total = this.tasks.length;
+    for (const g of GROUPS) this.perf.groups[g] = { busyMs: 0, paintedAtMs: null, shownAtMs: null };
     this.onProgress?.(this.progress);
-    this.pump();
+    gate.then(
+      () => this.openGate(),
+      () => this.openGate(),
+    );
+    yieldToEventLoop(this.pump);
   }
 
-  /** Run queued paint/upload steps, a few per timer tick while each tick stays short. */
-  private pump() {
-    if (this.disposed) return;
-    if (!this.tasks.length) {
-      this.perf.fullMs = this.perf.now() - this.perf.t0;
-      this.onProgress?.(this.progress);
-      return;
-    }
-    setTimeout(() => {
-      const start = performance.now();
-      while (!this.disposed) {
-        const task = this.tasks.shift();
-        if (!task) break;
-        try {
-          task.run();
-        } catch (e) {
-          this.failures.push(`${task.name}: ${e instanceof Error ? e.message : String(e)}`);
+  private openGate() {
+    this.gateOpen = true;
+    this.flushReveals();
+  }
+
+  private pump = () => {
+    if (this.disposed || !this.tracker) return;
+    const tracker = this.tracker;
+    runSlice(this.tasks, SLICE_BUDGET_MS, () => performance.now(), {
+      onTask: (task, ms, error) => {
+        this.perf.entries.push({ name: task.name, ms });
+        if (ms > this.perf.longestMs) this.perf.longestMs = ms;
+        const gt = this.perf.groups[task.group];
+        if (gt) gt.busyMs += ms;
+        if (error) {
+          this.failures.push(
+            `${task.name}: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+          );
         }
         this.progress.done++;
-        if (performance.now() - start > TICK_BUDGET_MS) break;
-      }
+        const finished = tracker.finish(task.group);
+        if (finished) {
+          this.completed.push(finished);
+          if (gt) gt.paintedAtMs = this.perf.now() - this.perf.t0;
+        }
+        this.currentGroup = tracker.current();
+      },
+    });
+    // The loader bar only needs ~10 updates a second; each one is a React render.
+    const t = performance.now();
+    if (!this.tasks.length || t - this.lastEmitAt > 100) {
+      this.lastEmitAt = t;
       this.onProgress?.(this.progress);
-      this.pump();
-    }, 0);
+    }
+    this.flushReveals();
+    if (this.tasks.length) yieldToEventLoop(this.pump);
+  };
+
+  /** Show finished groups one at a time, each at least REVEAL_GAP_MS after the last. */
+  private flushReveals() {
+    if (this.disposed || !this.gateOpen || !this.completed.length || this.revealTimer) return;
+    const now = performance.now();
+    const wait = this.lastRevealAt + REVEAL_GAP_MS - now;
+    if (wait > 0) {
+      this.revealTimer = window.setTimeout(() => {
+        this.revealTimer = 0;
+        this.flushReveals();
+      }, wait);
+      return;
+    }
+    const g = this.completed.shift() as GroupId;
+    this.reveal(g, now);
+    this.flushReveals();
+  }
+
+  private reveal(g: GroupId, now: number) {
+    const mats: { mat: MeshBasicMaterial; tint: number }[] = [];
+    if (g === 'actors') {
+      for (const rig of this.rigs) mats.push({ mat: rig.mat, tint: 1 });
+    } else {
+      for (const list of this.slots.values())
+        for (const { mat, piece } of list)
+          if (groupOfKind(piece.kind) === g) mats.push({ mat, tint: this.tintOf(piece) });
+    }
+    for (const m of mats) m.mat.color.setScalar(0);
+    this.groups[g].visible = true;
+    this.groups[g].position.y = SLIDE_Y[g];
+    this.anims.push({ group: g, start: now, mats });
+    this.shown.add(g);
+    this.lastRevealAt = now;
+    this.revealTag = `render reveal ${g}`;
+    this.dirty = true;
+    const gt = this.perf.groups[g];
+    if (gt) gt.shownAtMs = now - this.perf.t0;
+  }
+
+  /** Advance reveal animations; true while any is still moving. */
+  private stepReveals(): boolean {
+    if (!this.anims.length) return false;
+    const now = performance.now();
+    this.anims = this.anims.filter((a) => {
+      const k = revealProgress(now, a.start);
+      for (const m of a.mats) m.mat.color.setScalar(m.tint * k);
+      this.groups[a.group].position.y = SLIDE_Y[a.group] * (1 - k);
+      return k < 1;
+    });
+    if (!this.anims.length) this.dirty = true;
+    if (
+      !this.ready &&
+      this.shown.size === GROUPS.length &&
+      !this.anims.length &&
+      !this.tasks.length
+    ) {
+      this.ready = true;
+      this.currentGroup = null;
+      this.perf.fullMs = this.perf.now() - this.perf.t0;
+      this.onProgress?.(this.progress);
+    }
+    return this.anims.length > 0;
+  }
+
+  /** While loading, the loop asks this before paying for a full render. */
+  wantsRender(now: number): boolean {
+    if (this.ready) return true;
+    // Painting comes first: while art is still queued, fades are drawn at a lower rate.
+    const gap = this.tasks.length ? LOADING_RENDER_GAP_BUSY_MS : LOADING_RENDER_GAP_MS;
+    if (now - this.lastRenderAt < gap) return false;
+    return this.dirty || this.anims.length > 0;
   }
 
   private place(mesh: Mesh, p: SetPiece) {
@@ -280,8 +402,6 @@ export class StageRenderer {
   }
 
   private buildPuppet(p: PuppetState, pal: Palette): PuppetRig {
-    const atlas: Atlas = { canvas: placeholderAtlas(pal), rects: atlasRects() };
-    const tex = toTexture(atlas.canvas, { mip: false });
     const quads = PARTS.length + MARKERS;
     const geo = this.track(new BufferGeometry());
     const pos = new BufferAttribute(new Float32Array(quads * 12), 3);
@@ -294,11 +414,11 @@ export class StageRenderer {
     geo.setAttribute('position', pos);
     geo.setAttribute('uv', uv);
     geo.setIndex(new BufferAttribute(index, 1));
-    const mat = this.track(new MeshBasicMaterial({ map: tex, alphaTest: 0.42, side: DoubleSide }));
+    const mat = this.track(new MeshBasicMaterial({ alphaTest: 0.42, side: DoubleSide }));
     mat.alphaToCoverage = this.msaa;
     const mesh = new Mesh(geo, mat);
     mesh.frustumCulled = false;
-    this.scene.add(mesh);
+    this.groups.actors.add(mesh);
 
     const [sc, sctx] = makeCanvas(128, 64);
     const g = sctx.createRadialGradient(64, 32, 2, 64, 32, 60);
@@ -319,8 +439,8 @@ export class StageRenderer {
     const shadow = new Mesh(this.track(new PlaneGeometry(1, 0.5)), smat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.set(p.x.x, 0.01, p.planeZ);
-    this.scene.add(shadow);
-    return { mesh, pos, uv, atlas, shadow, name: p.name, pal, mat, placeholder: tex };
+    this.groups.actors.add(shadow);
+    return { mesh, pos, uv, rects: atlasRects(), shadow, name: p.name, pal, mat };
   }
 
   private buildRing() {
@@ -335,7 +455,7 @@ export class StageRenderer {
     );
     const mesh = new Mesh(this.track(new PlaneGeometry(2.6, 5.2)), mat);
     mesh.renderOrder = 10;
-    this.scene.add(mesh);
+    this.groups.actors.add(mesh);
     return { mesh, mat };
   }
 
@@ -365,22 +485,25 @@ export class StageRenderer {
     // A pink ring on your puppet in the wide shot says "tap me".
     const sel = sim.puppets[sim.selected];
     const wide = sim.camera.mode === 'wide';
-    this.ring.visible = wide && !!sel;
+    this.ring.visible = wide && !!sel && this.ready;
     if (sel) {
       this.ring.position.set(sel.x.x, sel.y.x + 0.2, sel.planeZ + 0.3);
       const pulse = 1 + Math.sin(sim.time * 4) * 0.04;
       this.ring.scale.set(pulse, pulse, 1);
       this.ringMat.opacity = 0.85;
     }
-    if (this.perf.firstFrameMs === null) {
-      timed(this.perf, 'first render', () => this.renderer.render(this.scene, this.camera));
+    const moving = this.stepReveals();
+    const tag = this.revealTag;
+    this.revealTag = null;
+    const draw = () => this.renderer.render(this.scene, this.camera);
+    if (tag) timed(this.perf, tag, draw);
+    else draw();
+    this.lastRenderAt = performance.now();
+    this.dirty = moving;
+    if (this.perf.firstFrameMs === null && this.shown.size > 0) {
       this.perf.firstFrameMs = this.perf.now() - this.perf.t0;
       this.onProgress?.(this.progress);
-      this.startPainting();
-    } else {
-      this.renderer.render(this.scene, this.camera);
     }
-    this.stepFades();
   }
 
   private poseRig(rig: PuppetRig, p: PuppetState) {
@@ -403,17 +526,19 @@ export class StageRenderer {
     ) => {
       const c = Math.cos(rot);
       const s = Math.sin(rot);
-      const xs = [x0, x1, x1, x0];
-      const ys = [y0, y0, y1, y1];
+      QX[0] = QX[3] = x0;
+      QX[1] = QX[2] = x1;
+      QY[0] = QY[1] = y0;
+      QY[2] = QY[3] = y1;
       for (let k = 0; k < 4; k++) {
-        const lx = xs[k] as number;
-        const ly = ys[k] as number;
+        const lx = QX[k] as number;
+        const ly = QY[k] as number;
         const o = q * 12 + k * 3;
         pos[o] = px + lx * c - ly * s;
         pos[o + 1] = py + lx * s + ly * c;
         pos[o + 2] = z;
       }
-      const r = rig.atlas.rects[cell];
+      const r = rig.rects[cell];
       let u0 = r.x / A;
       let u1 = (r.x + r.w) / A;
       if (flipU) [u0, u1] = [u1, u0];

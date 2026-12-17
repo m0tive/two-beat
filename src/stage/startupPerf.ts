@@ -14,12 +14,25 @@ export interface StartupPerf {
   fullMs: number | null;
   /** Longest single synchronous step. */
   longestMs: number;
+  /** ms the web-font wait took, and whether it hit its timeout; null while waiting. */
+  fonts: { ms: number; timedOut: boolean } | null;
+  /** Per reveal group: summed work time, and when (ms from t0) it was shown. */
+  groups: Record<string, { busyMs: number; paintedAtMs: number | null; shownAtMs: number | null }>;
 }
 
 export function createPerf(now: () => number = () => performance.now()): StartupPerf & {
   now: () => number;
 } {
-  return { t0: now(), entries: [], firstFrameMs: null, fullMs: null, longestMs: 0, now };
+  return {
+    t0: now(),
+    entries: [],
+    firstFrameMs: null,
+    fullMs: null,
+    longestMs: 0,
+    fonts: null,
+    groups: {},
+    now,
+  };
 }
 
 export type PerfLog = ReturnType<typeof createPerf>;
@@ -46,4 +59,23 @@ export function summary(perf: StartupPerf): string {
     .map((e) => `${e.name} ${Math.round(e.ms)}`)
     .join(', ');
   return `startup: first frame ${f(perf.firstFrameMs)}, full ${f(perf.fullMs)}; slowest: ${top || 'n/a'}`;
+}
+
+/** "fonts 120 ms, floor+house 400 ms (shown 900), scenery ..., total 1500 ms" for the debug panel. */
+export function groupSummary(
+  perf: StartupPerf,
+  labels: Record<string, string>,
+  order: readonly string[],
+): string {
+  const r = (v: number) => `${Math.round(v)} ms`;
+  const parts: string[] = [];
+  if (perf.fonts) parts.push(`fonts ${r(perf.fonts.ms)}${perf.fonts.timedOut ? ' (timeout)' : ''}`);
+  for (const g of order) {
+    const t = perf.groups[g];
+    if (!t) continue;
+    const shown = t.shownAtMs === null ? 'pending' : `shown at ${Math.round(t.shownAtMs)}`;
+    parts.push(`${labels[g] ?? g} ${r(t.busyMs)} (${shown})`);
+  }
+  parts.push(`total ${perf.fullMs === null ? '...' : r(perf.fullMs)}`);
+  return parts.join(', ');
 }

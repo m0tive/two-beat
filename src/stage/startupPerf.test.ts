@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPerf, slowest, summary, timed } from './startupPerf.ts';
+import { createPerf, groupSummary, slowest, summary, timed } from './startupPerf.ts';
 
 describe('startupPerf', () => {
   it('records timings, the longest step and the slowest entries', () => {
@@ -30,5 +30,20 @@ describe('startupPerf', () => {
     perf.fullMs = 900;
     perf.entries.push({ name: 'sky', ms: 33.2 });
     expect(summary(perf)).toBe('startup: first frame 120 ms, full 900 ms; slowest: sky 33');
+  });
+});
+
+describe('groupSummary', () => {
+  it('lists fonts, each group and the total', () => {
+    const perf = createPerf(() => 0);
+    perf.fonts = { ms: 120, timedOut: false };
+    perf.groups = {
+      a: { busyMs: 400, paintedAtMs: 800, shownAtMs: 900 },
+      b: { busyMs: 50, paintedAtMs: null, shownAtMs: null },
+    };
+    perf.fullMs = 1500;
+    expect(groupSummary(perf, { a: 'house', b: 'scenery' }, ['a', 'b', 'c'])).toBe(
+      'fonts 120 ms, house 400 ms (shown at 900), scenery 50 ms (pending), total 1500 ms',
+    );
   });
 });
