@@ -800,11 +800,11 @@ export class LinkSession {
       void this.refreshPaths();
     })();
   }
+
   /**
    * Host: intercept PeerJS's message handler so an incoming main offer waits for the mic.
    * `_handleMessage` is private PeerJS API, so peerjs is pinned to an exact version in package.json.
    */
-  /** Host: intercept PeerJS's message handler so an incoming main offer waits for the mic. */
   private installOfferGate(peer: Peer): void {
     const p = peer as unknown as { _handleMessage: (m: unknown) => void };
     const orig = p._handleMessage.bind(peer);
