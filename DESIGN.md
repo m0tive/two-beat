@@ -32,7 +32,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 - **Missed cue:** the scene pushes on. The prompter hisses the line and your puppet mouths along limply. Nobody steals lines.
 
 ## 4. Controls and tasks
-- **Phone in portrait, two thumbs**, held two-handed with the thumbs at the bottom, like typing. Bottom-left: the speak button. Bottom-right: the puppet touch zone. The word prompt sits in the middle and the stage fills the top.
+- **Phone in portrait, two thumbs**, held two-handed with the thumbs at the bottom, like typing. Bottom-left: the speak button. The puppet is dragged directly on stage. The word prompt sits in the middle and the stage fills the top.
 - **Safe areas:** the layout must cope with notches, browser bars showing and hiding, and the Android gesture bar, so keep the thumb zones clear of them. No orientation lock is needed.
 - The task types map to rhythm-game note types:
 
@@ -264,21 +264,28 @@ PYRAMUS: Thus die I, thus, thus, thus.
 - Paper puppet actors on a makeshift cardboard stage.
 - **Puppets:**
   - All catalogue figures share **one jointed skeleton** (head, torso, arms, maybe legs), each part a paper cut-out on a pivot.
-  - **Built like shadow puppets** (for example Javanese wayang kulit), but shown as opaque painted cardboard on the stage, not as shadows behind a screen:
-    - a flat profile figure, with one rigid main piece for head, torso and legs;
-    - jointed arms (shoulder, elbow, optionally wrist), with visible pin rivets at the joints;
-    - a central rod up through the body and a thin rod to each hand, all held from below.
-  - Moving the main rod makes the arms swing loosely behind it.
+  - **Jointed like a shadow puppet, but no rods:** separate cut-out parts (head, torso, upper and lower arms, hands, thighs, shins, feet), joined invisibly at pivots (no visible pins). Arms and legs dangle and swing from the torso.
+  - **Face in profile, body facing front:** the head can turn left or right, so a puppet can "look" at another actor.
+  - **Handling:** drag the puppet itself, not a separate touch pad. Drag the torso to place it, then drag a hand or foot to a hold to pose it. Feet rest on the floor, so standing legs bend slightly at the knee.
+  - **Depth:** each character stands on its own slightly different depth plane, so a nearer puppet hides part of one behind it when they overlap.
+  - **Look:** back-garden production, not refined costumes: cut-out body parts painted or coloured in with crayon, with wobbly outlines and visible strokes. Refine later (see the in-game art editor idea).
   - A pose is a set of joint angles, so every pose works on every puppet.
   - Customisation means swapping cut-out pieces.
-- **Sets:** a predefined catalogue of "low-quality" cardboard Shakespearean scenes made of layered flats (backdrop, middle props, wings). The layers move at different speeds when the camera snaps.
+- **Sets:** a predefined catalogue of "low-quality" cardboard Shakespearean scenes made of layered flats (backdrop, middle props, wings), in the same crayon cut-out style as the puppets. The layers move at different speeds when the camera moves.
+  - Flats are angled to face in towards the centre of the stage, not square to the audience, for a slight sense of depth.
+  - The floor is uneven boards of different widths, converging towards the back, which carries the perspective.
+  - Standard set dressing includes paper cut-out crates as well as trees, walls and bushes.
+- **Camera onto a whole stage:** the phone is a camera looking into one complete stage (proscenium, curtains, set, footlights, audience), not a fixed frame drawn on the screen.
+  - A scene opens on a wide shot; tapping your puppet zooms in on it.
+  - Dragging the torso moves the camera first, and the puppet follows on an invisible spring.
+  - In portrait even the wide shot can't fit the whole stage; a landscape view may come later.
 - Each scene names a default set and default figures; the lobby can override them later.
 - **Authored art, not AI-generated.** AI images are fine for previz and placeholders; everything that ships is drawn by people.
 - **Art editor (backlog):** draw sets and puppets in the game, on phone or computer, with MS Paint-style tools (brushes, fill, shapes, eraser).
   - **Set pieces:** draw each flat, then place it in the scene as 2D cardboard scenery on a layer (backdrop, middle, wings).
   - **Puppets:** draw each body part of the shared skeleton on its own canvas. Start from a square or rectangle base; an alpha mask cuts out complex shapes. Pivot points come from the skeleton, so every pose still works.
   - Drawings save as small images plus metadata, so they can travel with a scene link or file, and later fill the lobby's customisation and a gallery.
-- **Phone layout (portrait):** the stage, a tall proscenium, takes the top of the screen. The word pops up big in the middle, the speak button (bottom-left) and puppet touch zone (bottom-right) sit under the thumbs, and a small projection meter shows loudness. Portrait matches the TikTok-subtitle look and vertical video. Handle safe areas (notches, browser bars, Android gesture bar).
+- **Phone layout (portrait):** the stage, a tall proscenium, takes the top of the screen. The word pops up big in the middle, the speak button sits under the left thumb, the puppet is dragged directly on stage, and a small projection meter shows loudness. Portrait matches the TikTok-subtitle look and vertical video. Handle safe areas (notches, browser bars, Android gesture bar).
 
 ## 16. Tech stack and architecture rules
 - **TypeScript, React, Vite**; deployed to **GitHub Pages**.
