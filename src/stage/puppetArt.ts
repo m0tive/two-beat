@@ -318,7 +318,51 @@ const DRAW: Record<Cell, DrawFn> = {
   },
 };
 
+const atlasCache = new Map<number, Atlas>();
+
+const PLACEHOLDER_SIZE = 64;
+
+/** A tiny flat-coloured stand-in atlas (same layout), used until the crayon art is painted. */
+export function placeholderAtlas(pal: Palette): HTMLCanvasElement {
+  const rects = packCells(cellSizes()) as Record<Cell, Rect> | null;
+  const [c, ctx] = makeCanvas(PLACEHOLDER_SIZE, PLACEHOLDER_SIZE);
+  if (!rects) return c;
+  const k = PLACEHOLDER_SIZE / ATLAS_SIZE;
+  const colour: Record<Cell, string> = {
+    torso: pal.robe,
+    head: pal.skin,
+    upperArm: pal.sleeve,
+    foreArm: pal.sleeve,
+    hand: pal.skin,
+    thigh: pal.legs,
+    shin: pal.legs,
+    foot: pal.shoe,
+    marker: '#ff2fa0',
+  };
+  for (const name of Object.keys(rects) as Cell[]) {
+    const r = rects[name];
+    ctx.fillStyle = colour[name];
+    ctx.fillRect(r.x * k, r.y * k, Math.max(1, r.w * k), Math.max(1, r.h * k));
+  }
+  return c;
+}
+
+/** Atlas layout without painting it. */
+export function atlasRects(): Record<Cell, Rect> {
+  const rects = packCells(cellSizes()) as Record<Cell, Rect> | null;
+  if (!rects) throw new Error('puppet atlas does not fit');
+  return rects;
+}
+
 export function drawAtlas(pal: Palette): Atlas {
+  const hit = atlasCache.get(pal.seed);
+  if (hit) return hit;
+  const atlas = paintAtlas(pal);
+  atlasCache.set(pal.seed, atlas);
+  return atlas;
+}
+
+function paintAtlas(pal: Palette): Atlas {
   const sizes = cellSizes();
   const rects = packCells(sizes) as Record<Cell, Rect> | null;
   if (!rects) throw new Error('puppet atlas does not fit');

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Link } from 'react-router';
 import type { HeadLook } from '../stage/puppetSim.ts';
 import { StageRenderer } from '../stage/StageRenderer.ts';
+import { summary } from '../stage/startupPerf.ts';
 import {
   createStageSim,
   cycleSelected,
@@ -17,6 +18,50 @@ import {
   type StageSim,
 } from '../stage/stageSim.ts';
 import { useNoTouchGestures } from '../ui/useNoTouchGestures.ts';
+
+function describeFailure(
+  what: string,
+  e: unknown,
+  r: StageRenderer | null,
+  diag: NonNullable<StageSim['diag']>,
+): string {
+  let gl = 'n/a';
+  try {
+    const g = r?.renderer.getContext();
+    const x = g?.getExtension('WEBGL_debug_renderer_info');
+    gl = g ? String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)) : 'none';
+  } catch {
+    /* ignore */
+  }
+  return [
+    `what: ${what}`,
+    `error: ${e instanceof Error ? `${e.name}: ${e.message}\n${e.stack ?? ''}` : typeof e === 'string' ? e : 'n/a'}`,
+    `browser: ${navigator.userAgent}`,
+    `gl: ${gl}`,
+    `dpr: ${window.devicePixelRatio} view: ${innerWidth}x${innerHeight}`,
+    `progress: ${diag.progress.done}/${diag.progress.total}`,
+    `failures: ${diag.failures.join('; ') || 'none'}`,
+    `errors: ${diag.errors.join('; ')}`,
+    r ? summary(r.perf) : '',
+  ].join('\n');
+}
+
+function copyText(text: string) {
+  const fallback = () => {
+    const t = document.createElement('textarea');
+    t.value = text;
+    document.body.appendChild(t);
+    t.select();
+    try {
+      document.execCommand('copy');
+    } catch {
+      /* the textarea above is selectable by hand */
+    }
+    t.remove();
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(fallback);
+  else fallback();
+}
 
 const LOOKS: HeadLook[] = ['auto', 'left', 'right'];
 
@@ -36,6 +81,10 @@ export default function Stage() {
   const [debug, setDebug] = useState(false);
   const [look, setLook] = useState<HeadLook>('auto');
   const [error, setError] = useState<string | null>(null);
+  const [details, setDetails] = useState('');
+  const [ready, setReady] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [perfLine, setPerfLine] = useState('startup: ...');
 
   useNoTouchGestures(rootRef, { blockTaps: false });
 
@@ -47,41 +96,80 @@ export default function Stage() {
     simRef.current = sim;
     sim.onSelect = setSelected;
     sim.onMode = setZoomed;
+    const diag: NonNullable<StageSim['diag']> = {
+      perf: null,
+      progress: { done: 0, total: 0 },
+      failures: [],
+      errors: [],
+    };
+    sim.diag = diag;
     (window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage = sim;
-    let renderer: StageRenderer;
+    let raf = 0;
+    let renderer: StageRenderer | null = null;
+    let dead = false;
+    // Anything that goes wrong becomes a visible card, never a silent black screen.
+    const fail = (what: string, e: unknown) => {
+      const msg = e instanceof Error ? e.message : String(e);
+      diag.errors.push(`${what}: ${msg}`);
+      if (dead) return;
+      dead = true;
+      cancelAnimationFrame(raf);
+      setDetails(describeFailure(what, e, renderer, diag));
+      setError(msg || what);
+    };
+    const onWinError = (ev: ErrorEvent) => fail('uncaught error', ev.error ?? ev.message);
+    const onRejection = (ev: PromiseRejectionEvent) => fail('unhandled rejection', ev.reason);
+    window.addEventListener('error', onWinError);
+    window.addEventListener('unhandledrejection', onRejection);
     try {
       renderer = new StageRenderer(canvas, sim);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'WebGL is not available';
-      queueMicrotask(() => setError(msg));
-      return;
+      fail('could not start WebGL', e);
+      return () => {
+        window.removeEventListener('error', onWinError);
+        window.removeEventListener('unhandledrejection', onRejection);
+        simRef.current = null;
+      };
     }
+    const rd = renderer;
+    diag.perf = rd.perf;
+    diag.failures = rd.failures;
+    diag.progress = rd.progress;
+    rd.onProgress = (p) => {
+      setProgress({ done: p.done, total: p.total });
+      if (rd.perf.firstFrameMs !== null) setReady(true);
+      setPerfLine(summary(rd.perf));
+      if (rd.failures.length) setDetails(describeFailure('texture failures', null, rd, diag));
+    };
     const fit = () => {
       const r = view.getBoundingClientRect();
-      renderer.resize(r.width, r.height);
+      rd.resize(r.width, r.height);
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(view);
 
-    let raf = 0;
     let last = performance.now();
     let frames = 0;
     let acc = 0;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      const dt = (now - last) / 1000;
-      last = now;
-      stepSim(sim, dt);
-      renderer.render();
-      frames++;
-      acc += dt;
-      if (acc >= 0.5) {
-        if (fpsRef.current) {
-          fpsRef.current.textContent = `${Math.round(frames / acc)} fps · ${renderer.drawCalls} draws`;
+      try {
+        const dt = Math.min(0.25, (now - last) / 1000);
+        last = now;
+        stepSim(sim, dt);
+        rd.render();
+        frames++;
+        acc += dt;
+        if (acc >= 0.5) {
+          if (fpsRef.current) {
+            fpsRef.current.textContent = `${Math.round(frames / acc)} fps · ${rd.drawCalls} draws`;
+          }
+          frames = 0;
+          acc = 0;
         }
-        frames = 0;
-        acc = 0;
+      } catch (e) {
+        fail('render loop', e);
       }
     };
     raf = requestAnimationFrame(loop);
@@ -113,17 +201,20 @@ export default function Stage() {
     window.addEventListener('keyup', ku);
     const onLost = (e: Event) => {
       e.preventDefault();
-      setError('The graphics context was lost. Reload the page.');
+      fail('webglcontextlost', new Error('The graphics context was lost. Reload the page.'));
     };
     canvas.addEventListener('webglcontextlost', onLost);
 
     return () => {
+      dead = true;
       cancelAnimationFrame(raf);
+      window.removeEventListener('error', onWinError);
+      window.removeEventListener('unhandledrejection', onRejection);
       ro.disconnect();
       window.removeEventListener('keydown', kd);
       window.removeEventListener('keyup', ku);
       canvas.removeEventListener('webglcontextlost', onLost);
-      renderer.dispose();
+      rd.dispose();
       simRef.current = null;
       delete (window as unknown as { __twoBeatStage?: StageSim }).__twoBeatStage;
     };
@@ -192,7 +283,7 @@ export default function Stage() {
         >
           Debug
         </button>
-        {zoomed ? (
+        {!ready ? null : zoomed ? (
           <button
             type="button"
             className="stage-chip stage-wide"
@@ -208,6 +299,9 @@ export default function Stage() {
           <div className="stage-debug" onPointerDown={stop}>
             <div className="stage-debug-row">
               <span ref={fpsRef}>- fps</span>
+            </div>
+            <div className="stage-debug-row">
+              <span>{perfLine}</span>
             </div>
             <div className="stage-debug-row">
               {PUPPET_NAMES.map((n, i) => (
@@ -248,7 +342,31 @@ export default function Stage() {
             </div>
           </div>
         )}
-        {error && <p className="stage-error">{error}</p>}
+        {ready && progress.done < progress.total && !error && (
+          <div className="stage-loading" role="status">
+            <span>
+              Setting the stage… {progress.done}/{progress.total}
+            </span>
+            <div className="stage-loading-bar">
+              <i style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
+            </div>
+          </div>
+        )}
+        {!ready && !error && (
+          <p className="stage-loading" role="status">
+            <span>Setting the stage…</span>
+          </p>
+        )}
+        {error && (
+          <div className="stage-error" role="alert">
+            <strong>The stage could not start</strong>
+            <p>{error}</p>
+            <textarea readOnly value={details} rows={5} onPointerDown={stop} />
+            <button type="button" onPointerDown={stop} onClick={() => copyText(details)}>
+              Copy details
+            </button>
+          </div>
+        )}
       </div>
       <button type="button" className="stage-speak" disabled onPointerDown={stop}>
         Speak

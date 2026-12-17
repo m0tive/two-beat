@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { createPerf, slowest, summary, timed } from './startupPerf.ts';
+
+describe('startupPerf', () => {
+  it('records timings, the longest step and the slowest entries', () => {
+    let t = 0;
+    const perf = createPerf(() => t);
+    timed(perf, 'a', () => (t += 10));
+    timed(perf, 'b', () => (t += 40));
+    timed(perf, 'c', () => (t += 5));
+    expect(perf.entries.map((e) => e.ms)).toEqual([10, 40, 5]);
+    expect(perf.longestMs).toBe(40);
+    expect(slowest(perf, 2).map((e) => e.name)).toEqual(['b', 'a']);
+  });
+
+  it('records even when the step throws', () => {
+    const perf = createPerf(() => 0);
+    expect(() =>
+      timed(perf, 'x', () => {
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(perf.entries).toHaveLength(1);
+  });
+
+  it('summarises pending and finished startup', () => {
+    const perf = createPerf(() => 0);
+    expect(summary(perf)).toContain('first frame ..., full ...');
+    perf.firstFrameMs = 120.4;
+    perf.fullMs = 900;
+    perf.entries.push({ name: 'sky', ms: 33.2 });
+    expect(summary(perf)).toBe('startup: first frame 120 ms, full 900 ms; slowest: sky 33');
+  });
+});

@@ -1,7 +1,21 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router';
 import BuildTag from '../BuildTag.tsx';
 
+/** Fetch the stage chunk (three.js and the stage code) ahead of the tap. */
+const prefetchStage = () => {
+  void import('./Stage.tsx').catch(() => undefined);
+};
+
 export default function Landing() {
+  // Warm the stage chunk once the landing page is idle, unless the user asked to save data.
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test') return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+    const id = window.setTimeout(prefetchStage, 1500);
+    return () => window.clearTimeout(id);
+  }, []);
   return (
     <main className="page">
       <title>Two Beat</title>
@@ -42,7 +56,13 @@ export default function Landing() {
           A cardboard toy theatre with two rod puppets. Slide them left and right, switch between
           them, and watch the camera whip across. Early and rough: placeholder art.
         </p>
-        <Link className="btn big link-btn" to="/m1">
+        <Link
+          className="btn big link-btn"
+          to="/m1"
+          onPointerEnter={prefetchStage}
+          onFocus={prefetchStage}
+          onTouchStart={prefetchStage}
+        >
           M1: stage and puppets (prototype)
         </Link>
       </section>

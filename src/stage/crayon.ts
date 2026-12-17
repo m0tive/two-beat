@@ -9,12 +9,33 @@ export type Pt = [number, number];
 
 export const INK = '#241d22';
 
+let paintScale = 1;
+
+/**
+ * Paint at a fraction of the drawing's own size: canvases get w*s by h*s pixels and the context is
+ * scaled, so drawing code keeps working in its own units. Cuts paint time and texture memory for
+ * art that never shows at full size.
+ */
+export function withPaintScale<T>(scale: number, fn: () => T): T {
+  const prev = paintScale;
+  paintScale = scale;
+  try {
+    return fn();
+  } finally {
+    paintScale = prev;
+  }
+}
+
+/** A canvas of w by h drawing units (see withPaintScale for the pixel size). */
 export function makeCanvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
   const c = document.createElement('canvas');
-  c.width = Math.max(2, Math.round(w));
-  c.height = Math.max(2, Math.round(h));
+  const sw = Math.max(2, Math.round(w * paintScale));
+  const sh = Math.max(2, Math.round(h * paintScale));
+  c.width = sw;
+  c.height = sh;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('2D canvas unavailable');
+  ctx.scale(sw / w, sh / h);
   return [c, ctx];
 }
 
@@ -143,17 +164,52 @@ export function scribble(
   ctx.globalAlpha = 1;
 }
 
-export function grain(ctx: Ctx, box: [number, number, number, number], rng: Rng, density: number) {
-  const [x0, y0, x1, y1] = box;
-  const n = Math.round((x1 - x0) * (y1 - y0) * density);
+const TILE = 128;
+const TILE_DENSITY = 0.03;
+let grainTile: HTMLCanvasElement | null = null;
+
+/** One small tile of paper-grain specks, made once and reused as a pattern everywhere. */
+function getGrainTile(): HTMLCanvasElement {
+  if (grainTile) return grainTile;
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('2D canvas unavailable');
+  let a = 0x9e3779b9;
+  const rng = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const n = Math.round(TILE * TILE * TILE_DENSITY);
   for (let i = 0; i < n; i++) {
-    const x = x0 + rng() * (x1 - x0);
-    const y = y0 + rng() * (y1 - y0);
     ctx.globalAlpha = 0.1 + rng() * 0.22;
     ctx.fillStyle = rng() < 0.7 ? '#fff6e0' : '#2a1e14';
-    ctx.fillRect(x, y, 1 + rng() * 1.6, 1 + rng() * 1.6);
+    ctx.fillRect(rng() * TILE, rng() * TILE, 1 + rng() * 1.6, 1 + rng() * 1.6);
   }
-  ctx.globalAlpha = 1;
+  grainTile = c;
+  return c;
+}
+
+/**
+ * Paper grain over a box: one fill with a tiled speck pattern at a random offset, in device pixels
+ * (so specks stay fine at any paint scale) and inside whatever clip is active.
+ */
+export function grain(ctx: Ctx, box: [number, number, number, number], rng: Rng, density: number) {
+  const [x0, y0, x1, y1] = box;
+  const pat = ctx.createPattern(getGrainTile(), 'repeat');
+  if (!pat) return;
+  const m = ctx.getTransform();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const ox = Math.floor(rng() * TILE);
+  const oy = Math.floor(rng() * TILE);
+  ctx.translate(ox, oy);
+  ctx.globalAlpha = Math.min(1, density / TILE_DENSITY);
+  ctx.fillStyle = pat;
+  ctx.fillRect(x0 * m.a + m.e - ox, y0 * m.d + m.f - oy, (x1 - x0) * m.a, (y1 - y0) * m.d);
+  ctx.restore();
 }
 
 export interface PaintOpts {

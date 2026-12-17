@@ -6,6 +6,7 @@ import {
   INK,
   makeCanvas,
   paint,
+  withPaintScale,
   rr,
   scribble,
   shade,
@@ -861,8 +862,54 @@ const DRAWERS: Record<PieceKind, Drawer> = {
   audience,
 };
 
+/**
+ * Paint scale per kind: big background art is shown well under its drawn size on a phone, so it is
+ * painted smaller. Everything else is painted at full size.
+ */
+const PAINT_SCALE: Partial<Record<PieceKind, number>> = {
+  sky: 0.75,
+  hills: 0.75,
+  floor: 0.75,
+  roof: 0.5,
+  wall: 0.5,
+  audience: 0.6,
+  lamps: 0.6,
+  bunting: 0.75,
+};
+
+/** Flat colour each piece wears (as a plain card shape) until its crayon art is painted. */
+export const FLAT_COLOUR: Record<PieceKind, string> = {
+  sky: '#7fb8ee',
+  hills: '#6fae55',
+  tree: '#4f9a45',
+  castle: '#b9a58f',
+  crate: '#c08a4a',
+  crateSmall: '#c08a4a',
+  bush: '#4a9650',
+  sun: '#f6c83a',
+  bunting: '#e8a64a',
+  floor: '#b98a55',
+  lip: '#8a5a38',
+  footlights: '#d8b04a',
+  topbar: '#7a2a3a',
+  valance: '#9a2f3f',
+  curtain: '#b03a4a',
+  lamps: '#f6e6a0',
+  roof: '#1c1824',
+  wall: '#1c1824',
+  audience: '#2a2230',
+};
+
+const canvasCache = new Map<string, Canvas>();
+
+/** Paint a piece's art; results are kept for the session so a revisit does not repaint. */
 export function drawPiece(piece: SetPiece): Canvas {
-  return DRAWERS[piece.kind](piece);
+  const key = textureKey(piece);
+  const hit = canvasCache.get(key);
+  if (hit) return hit;
+  const c = withPaintScale(PAINT_SCALE[piece.kind] ?? 1, () => DRAWERS[piece.kind](piece));
+  canvasCache.set(key, c);
+  return c;
 }
 
 /** Texture cache key: pieces of one kind share a canvas unless the variant differs. */

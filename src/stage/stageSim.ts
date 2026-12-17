@@ -27,6 +27,7 @@ import {
   type LimbId,
   type PuppetState,
 } from './puppetSim.ts';
+import type { StartupPerf } from './startupPerf.ts';
 import { drawOrder, PLANE_Z } from './set.ts';
 import { ANKLE_H } from './skeleton.ts';
 
@@ -50,6 +51,13 @@ export interface StageSim {
   time: number;
   onSelect: ((index: number) => void) | null;
   onMode: ((zoomed: boolean) => void) | null;
+  /** Startup timings, paint failures and errors, for the debug panel and test scripts. */
+  diag?: {
+    perf: StartupPerf | null;
+    progress: { done: number; total: number };
+    failures: string[];
+    errors: string[];
+  };
 }
 
 export function createStageSim(view = { w: 390, h: 760 }): StageSim {

@@ -16,13 +16,23 @@ import {
 import { FOV_DEG } from './cameraRig.ts';
 import { ell, makeCanvas, stroke } from './crayon.ts';
 import { layoutPuppet, LIMB_IDS, type PuppetState } from './puppetSim.ts';
-import { drawAtlas, LADY, PRINCE, type Atlas, type Cell, type Palette } from './puppetArt.ts';
+import {
+  atlasRects,
+  drawAtlas,
+  LADY,
+  placeholderAtlas,
+  PRINCE,
+  type Atlas,
+  type Cell,
+  type Palette,
+} from './puppetArt.ts';
 import { ALL_PIECES, type SetPiece } from './set.ts';
-import { drawPiece, textureKey } from './setArt.ts';
+import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { PARTS, type PartSpec } from './skeleton.ts';
 import { makeRng } from './rng.ts';
 import { poseOf, type StageSim } from './stageSim.ts';
 import { toTexture } from './textures.ts';
+import { createPerf, timed, type PerfLog } from './startupPerf.ts';
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
@@ -34,7 +44,14 @@ interface PuppetRig {
   uv: BufferAttribute;
   atlas: Atlas;
   shadow: Mesh;
+  name: string;
+  pal: Palette;
+  mat: MeshBasicMaterial;
+  placeholder?: CanvasTexture;
 }
+
+/** A paint tick stops starting new steps after this long (one step can still be 20-60 ms). */
+const TICK_BUDGET_MS = 6;
 
 const MARKERS = LIMB_IDS.length;
 
@@ -48,6 +65,17 @@ export class StageRenderer {
   private ring: Mesh;
   private ringMat: MeshBasicMaterial;
   private msaa: boolean;
+  readonly perf: PerfLog = createPerf();
+  /** Textures painted so far out of the total; `done === total` once the crayon art is all in. */
+  readonly progress = { done: 0, total: 0 };
+  /** Errors from painting or uploading; each affected piece keeps its flat-colour version. */
+  readonly failures: string[] = [];
+  onProgress: ((p: { done: number; total: number }) => void) | null = null;
+  private tasks: { name: string; run: () => void }[] = [];
+  private painting = false;
+  private disposed = false;
+  private fades: { mat: MeshBasicMaterial; start: number; target: number }[] = [];
+  private slots = new Map<string, { mat: MeshBasicMaterial; piece: SetPiece }[]>();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -55,16 +83,21 @@ export class StageRenderer {
   ) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.msaa = dpr < 2;
-    this.renderer = new WebGLRenderer({
-      canvas,
-      antialias: this.msaa,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
+    this.renderer = timed(
+      this.perf,
+      'webgl init',
+      () =>
+        new WebGLRenderer({
+          canvas,
+          antialias: this.msaa,
+          alpha: false,
+          powerPreference: 'high-performance',
+        }),
+    );
     this.renderer.setPixelRatio(dpr);
     this.renderer.setClearColor(0x0d0b12, 1);
     this.camera = new PerspectiveCamera(FOV_DEG, 0.5, 0.5, 140);
-    this.buildTheatre();
+    timed(this.perf, 'build scene', () => this.buildTheatre());
     const pals: Palette[] = [PRINCE, LADY];
     sim.puppets.forEach((p, i) =>
       this.rigs.push(this.buildPuppet(p, pals[i % pals.length] ?? PRINCE)),
@@ -79,35 +112,157 @@ export class StageRenderer {
     return d;
   }
 
+  /** The whole set as flat-coloured cards; the crayon art is swapped in by the paint queue. */
   private buildTheatre() {
-    const cache = new Map<string, CanvasTexture>();
     for (const piece of ALL_PIECES) {
       const key = textureKey(piece);
-      let tex = cache.get(key);
-      if (!tex) {
-        tex = this.track(toTexture(drawPiece(piece), { aniso: piece.kind === 'floor' ? 8 : 4 }));
-        cache.set(key, tex);
-      }
       const geo = this.track(new PlaneGeometry(piece.w, piece.h));
       const soft = piece.kind === 'lamps';
       const mat = this.track(
         new MeshBasicMaterial({
-          map: tex,
-          alphaTest: soft ? 0 : 0.45,
+          alphaTest: 0,
           transparent: soft,
           depthWrite: !soft,
           side: piece.kind === 'roof' || piece.kind === 'floor' ? DoubleSide : FrontSide,
         }),
       );
       if (soft) mat.opacity = 0.4;
-      const tint =
-        piece.kind === 'audience' ? (AUDIENCE_TINT[piece.variant ?? 1] ?? 1) : piece.tint;
-      mat.color = new Color(tint, tint, tint);
+      mat.color = new Color(FLAT_COLOUR[piece.kind]).multiplyScalar(this.tintOf(piece));
       const mesh = new Mesh(geo, mat);
       this.place(mesh, piece);
       mesh.name = piece.id;
       this.scene.add(mesh);
+      const list = this.slots.get(key) ?? [];
+      list.push({ mat, piece });
+      this.slots.set(key, list);
     }
+  }
+
+  private tintOf(piece: SetPiece): number {
+    return piece.kind === 'audience' ? (AUDIENCE_TINT[piece.variant ?? 1] ?? 1) : piece.tint;
+  }
+
+  /** Paint order: what the first shot shows, then the rest. Puppets go first of all. */
+  private queuePaint() {
+    const order = [
+      'sky',
+      'floor',
+      'hills',
+      'tree',
+      'castle',
+      'crate',
+      'crateSmall',
+      'bush',
+      'sun',
+      'lip',
+      'footlights',
+      'curtain',
+      'bunting',
+      'valance',
+      'topbar',
+      'lamps',
+      'audience',
+      'wall',
+      'roof',
+    ];
+    const rank = (k: string) => {
+      const i = order.findIndex(
+        (o) => k.startsWith(o) && (k === o || /^\d/.test(k.slice(o.length))),
+      );
+      return i < 0 ? order.length : i;
+    };
+    const keys = [...this.slots.keys()].sort((a, b) => rank(a) - rank(b));
+    for (const rig of this.rigs) {
+      this.tasks.push({ name: `atlas ${rig.name}`, run: () => this.paintAtlas(rig) });
+    }
+    for (const key of keys) {
+      this.tasks.push({ name: key, run: () => this.paintKey(key) });
+    }
+    this.progress.total = this.tasks.length;
+  }
+
+  private paintAtlas(rig: PuppetRig) {
+    const atlas = timed(this.perf, `paint atlas ${rig.name}`, () => drawAtlas(rig.pal));
+    const tex = this.track(toTexture(atlas.canvas, { aniso: 4 }));
+    timed(this.perf, `upload atlas ${rig.name}`, () => this.renderer.initTexture(tex));
+    rig.mat.map = tex;
+    rig.placeholder?.dispose();
+    rig.placeholder = undefined;
+  }
+
+  private paintKey(key: string) {
+    const list = this.slots.get(key);
+    const first = list?.[0];
+    if (!list || !first) return;
+    const canvas = timed(this.perf, `paint ${key}`, () => drawPiece(first.piece));
+    const tex = this.track(toTexture(canvas, { aniso: first.piece.kind === 'floor' ? 8 : 4 }));
+    timed(this.perf, `upload ${key}`, () => this.renderer.initTexture(tex));
+    const now = performance.now();
+    for (const { mat, piece } of list) {
+      const target = mat.opacity;
+      mat.map = tex;
+      mat.color.setScalar(this.tintOf(piece));
+      mat.alphaTest = piece.kind === 'lamps' ? 0 : 0.45;
+      mat.needsUpdate = true;
+      // Quick fade-in over the flat card, then back to opaque, depth-written drawing.
+      if (piece.kind !== 'lamps') {
+        mat.transparent = true;
+        mat.opacity = 0;
+        this.fades.push({ mat, start: now, target: 1 });
+      } else {
+        mat.opacity = target;
+      }
+    }
+  }
+
+  private stepFades() {
+    if (!this.fades.length) return;
+    const now = performance.now();
+    this.fades = this.fades.filter((f) => {
+      const k = Math.min(1, (now - f.start) / 220);
+      f.mat.opacity = f.target * k;
+      if (k >= 1) {
+        f.mat.transparent = false;
+        f.mat.needsUpdate = true;
+        return false;
+      }
+      return true;
+    });
+  }
+
+  /** Start the background paint queue (after the first frame is on screen). */
+  private startPainting() {
+    if (this.painting) return;
+    this.painting = true;
+    this.queuePaint();
+    this.onProgress?.(this.progress);
+    this.pump();
+  }
+
+  /** Run queued paint/upload steps, a few per timer tick while each tick stays short. */
+  private pump() {
+    if (this.disposed) return;
+    if (!this.tasks.length) {
+      this.perf.fullMs = this.perf.now() - this.perf.t0;
+      this.onProgress?.(this.progress);
+      return;
+    }
+    setTimeout(() => {
+      const start = performance.now();
+      while (!this.disposed) {
+        const task = this.tasks.shift();
+        if (!task) break;
+        try {
+          task.run();
+        } catch (e) {
+          this.failures.push(`${task.name}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        this.progress.done++;
+        if (performance.now() - start > TICK_BUDGET_MS) break;
+      }
+      this.onProgress?.(this.progress);
+      this.pump();
+    }, 0);
   }
 
   private place(mesh: Mesh, p: SetPiece) {
@@ -125,8 +280,8 @@ export class StageRenderer {
   }
 
   private buildPuppet(p: PuppetState, pal: Palette): PuppetRig {
-    const atlas = drawAtlas(pal);
-    const tex = this.track(toTexture(atlas.canvas, { aniso: 4 }));
+    const atlas: Atlas = { canvas: placeholderAtlas(pal), rects: atlasRects() };
+    const tex = toTexture(atlas.canvas, { mip: false });
     const quads = PARTS.length + MARKERS;
     const geo = this.track(new BufferGeometry());
     const pos = new BufferAttribute(new Float32Array(quads * 12), 3);
@@ -165,7 +320,7 @@ export class StageRenderer {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.set(p.x.x, 0.01, p.planeZ);
     this.scene.add(shadow);
-    return { mesh, pos, uv, atlas, shadow };
+    return { mesh, pos, uv, atlas, shadow, name: p.name, pal, mat, placeholder: tex };
   }
 
   private buildRing() {
@@ -217,7 +372,15 @@ export class StageRenderer {
       this.ring.scale.set(pulse, pulse, 1);
       this.ringMat.opacity = 0.85;
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.perf.firstFrameMs === null) {
+      timed(this.perf, 'first render', () => this.renderer.render(this.scene, this.camera));
+      this.perf.firstFrameMs = this.perf.now() - this.perf.t0;
+      this.onProgress?.(this.progress);
+      this.startPainting();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+    this.stepFades();
   }
 
   private poseRig(rig: PuppetRig, p: PuppetState) {
@@ -311,6 +474,7 @@ export class StageRenderer {
   dispose() {
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
+    this.disposed = true;
     this.scene.traverse((o) => {
       const m = o as Mesh;
       if (m.material) (m.material as Material).dispose();

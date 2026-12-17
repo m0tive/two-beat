@@ -10,7 +10,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - the lamp cones look beige;
   - torsos are boxy;
   - a hold-point prop (peg);
-  - check real fps and touch hit sizes on a phone.
+  - check real fps and touch hit sizes on a phone;
+  - startup (phone showed a long black screen; Firefox Android never loaded): the stage now shows at once as flat cards and flat-coloured puppets, crayon art is painted in a chunked queue (puppets first) with a "Setting the stage… n/N" bar and a fade-in, grain is a pattern tile, big backdrops paint at 0.5-0.75 scale, canvases are cached in-session, Landing prefetches the stage chunk, errors show an in-page card with Copy details; timings in the Debug panel and `__twoBeatStage.diag`. Still open: confirm on a real phone, and find the Firefox Android cause from the error card (untested in Firefox here); OffscreenCanvas worker painting not done.
 
 ## Waiting on the owner
 
