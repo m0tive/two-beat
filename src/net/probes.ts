@@ -9,7 +9,8 @@
  *   host -> probe-go {n}           guest calls peer.connect(host, {metadata:{probe:n,...}}), then after
  *   guest -> probe-result {n, ...} (success or timeout); host replies probe-result, next probe starts.
  */
-import { DEFAULT_STUN, PEERJS_DEFAULT_ICE } from './options.ts';
+import { relayOnlyServers } from './iceConfig.ts';
+import { DEFAULT_STUN } from './options.ts';
 import type { CandSig, MicHold, PairSnap } from './diagnose.ts';
 
 /** The first connection: generous, because TURN allocation on mobile can be slow. */
@@ -31,7 +32,7 @@ export const PROBE_ACK_TIMEOUT_MS = 8000;
 /** RTT samples taken over each probe channel. */
 export const PROBE_PINGS = 5;
 
-export type ProbeMode = 'stun-mic' | 'stun' | 'relay' | 'relay-tcp';
+export type ProbeMode = 'stun-mic' | 'stun' | 'relay' | 'relay-tls';
 
 export interface ProbeDef {
   n: number;
@@ -63,18 +64,19 @@ export const PROBES: readonly ProbeDef[] = [
   {
     n: 3,
     mode: 'relay',
-    label: 'Relay only (TURN)',
+    label: 'Relay only (UDP 3478)',
     mic: false,
     timeoutMs: RELAY_TIMEOUT_MS,
-    question: 'Does the relay (TURN) itself work?',
+    question: 'Does the Cloudflare relay (TURN over UDP, port 3478) work?',
   },
   {
     n: 4,
-    mode: 'relay-tcp',
-    label: 'Relay only over TCP',
+    mode: 'relay-tls',
+    label: 'Relay only (TLS 443)',
     mic: false,
     timeoutMs: RELAY_TIMEOUT_MS,
-    question: 'Does the relay work over TCP? (PeerJS lists no 443/TLS relay, so TCP on 3478.)',
+    question:
+      'Does the Cloudflare relay work over TURN/TLS on port 443 (gets through most firewalls)?',
   },
 ];
 
@@ -88,23 +90,22 @@ export interface IceChoice {
   iceTransportPolicy: 'all' | 'relay';
 }
 
-/** PeerJS's TURN servers, forced onto TCP (their default list has no 443/TLS entry). */
-export const PEERJS_TURN_TCP: RTCIceServer[] = PEERJS_DEFAULT_ICE.filter((s) =>
-  ([] as string[]).concat(s.urls).some((u) => u.startsWith('turn:')),
-).map((s) => ({
-  ...s,
-  urls: ([] as string[]).concat(s.urls).map((u) => `${u}?transport=tcp`),
-}));
-
 /** An ICE setup that can gather nothing, to break a step on purpose in tests. */
 export const BROKEN_ICE: IceChoice = { iceServers: [], iceTransportPolicy: 'relay' };
 
-/** The RTCConfiguration pieces for a probe. */
+/** Reason a relay probe is skipped when this phone has no usable relay credentials. */
+export const NO_RELAY_REASON = 'no relay credentials';
+
+/**
+ * The RTCConfiguration pieces for a probe. `relay` is the credentialed servers from the Worker (empty
+ * when there are none); null is returned for a relay probe that has nothing to use: skip it.
+ */
 export function probeIce(
   mode: ProbeMode,
   stunUrls: string[] | null = null,
   forced = false,
-): IceChoice {
+  relay: RTCIceServer[] = [],
+): IceChoice | null {
   if (forced) return BROKEN_ICE;
   switch (mode) {
     case 'stun-mic':
@@ -114,14 +115,15 @@ export function probeIce(
         iceTransportPolicy: 'all',
       };
     case 'relay':
-      return { iceServers: PEERJS_DEFAULT_ICE, iceTransportPolicy: 'relay' };
-    case 'relay-tcp':
-      return { iceServers: PEERJS_TURN_TCP, iceTransportPolicy: 'relay' };
+    case 'relay-tls': {
+      const only = relayOnlyServers(relay, mode === 'relay' ? 'udp3478' : 'tls443');
+      return only ? { iceServers: only, iceTransportPolicy: 'relay' } : null;
+    }
   }
 }
 
 export const isProbeMode = (v: unknown): v is ProbeMode =>
-  v === 'stun-mic' || v === 'stun' || v === 'relay' || v === 'relay-tcp';
+  v === 'stun-mic' || v === 'stun' || v === 'relay' || v === 'relay-tls';
 
 /** Metadata the guest puts on a probe's connect(). */
 export interface ProbeMeta {
@@ -315,7 +317,9 @@ export function probeWorked(r: ProbeRecord): boolean {
 export function probesVerdict(records: ProbeRecord[], holds: MicHold[]): string {
   if (records.length === 0) return 'not run';
   const parts = records.map((r) => {
-    if (r.outcome === 'skipped') return `${r.label}: skipped (${r.reason ?? 'not run'})`;
+    const skipped =
+      r.outcome === 'skipped' ? r : r.peerView?.outcome === 'skipped' ? r.peerView : null;
+    if (skipped) return `${r.label}: skipped (${skipped.reason ?? 'not run'})`;
     if (probeWorked(r)) {
       const rtt = r.rttMs !== null ? `, round trip ${Math.round(r.rttMs)} ms` : '';
       return `${r.label}: worked in ${secs(r.ms)} via ${pairText(r.selectedPair)}${rtt}`;

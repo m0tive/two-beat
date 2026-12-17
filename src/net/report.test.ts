@@ -10,6 +10,14 @@ function input(extra: Partial<LinkReportInput> = {}): LinkReportInput {
     ua: 'UA',
     page: { visibility: 'visible', online: true },
     options: {},
+    iceSource: {
+      configured: true,
+      host: 'ice.example.workers.dev',
+      status: 'ok',
+      ttl: 7200,
+      fetchMs: 120,
+      relayCheck: null,
+    },
     room: 'k4m9q',
     timings: { signallingOpenMs: 312.4, dataOpenMs: 1801.2, audioCallOpenMs: null },
     paths: [
@@ -60,7 +68,7 @@ describe('link report', () => {
   it('has schema fields, verdicts and survives JSON', () => {
     const r = buildLinkReport(input());
     expect(r).toMatchObject({
-      schemaVersion: 3,
+      schemaVersion: 4,
       app: 'two-beat-link',
       commit: 'abc1234',
       createdAt: '2026-02-03T04:05:06.000Z',
@@ -86,7 +94,7 @@ describe('link report', () => {
       n,
       attemptId: `x-${n}`,
       origin: 'driver' as const,
-      iceMode: 'peerjs',
+      iceMode: 'auto',
       forced: false,
       startedAtMs: 0,
       endedAtMs: 1,
@@ -126,6 +134,11 @@ describe('link report', () => {
     expect(r.verdicts['main']).toMatch(/after 1 failed/);
     expect(r.verdicts['probes']).toMatch(/failed \(no data channel/);
     expect(digest(r).join('\n')).toMatch(/Probes:/);
+  });
+  it('records the ICE source and relay status in the report and digest', () => {
+    const r = buildLinkReport(input());
+    expect(r.iceSource).toMatchObject({ status: 'ok', ttl: 7200, host: 'ice.example.workers.dev' });
+    expect(digest(r).join('\n')).toMatch(/Relay: ok/);
   });
   it('has no addresses in it', () => {
     expect(linkReportToJson(buildLinkReport(input()))).not.toMatch(/\d+\.\d+\.\d+\.\d+/);

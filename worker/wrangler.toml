@@ -1,0 +1,22 @@
+name = "two-beat-ice"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+# Monthly TURN egress cap in GB (decimal, 1 GB = 1e9 bytes). At or above this, only STUN is offered.
+CAP_GB = "100"
+# Kill switch: anything but "true" means STUN only.
+RELAY_ENABLED = "true"
+ALLOWED_ORIGINS = "https://m0tive.github.io,http://localhost:5173,http://localhost:4173"
+
+# Per-IP rate limit. If this binding is missing at runtime the Worker skips the check.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 6
+  period = 60
+
+# Secrets (set with `npx wrangler secret put NAME`, never in this file):
+#   TURN_KEY_ID, TURN_KEY_API_TOKEN, ANALYTICS_API_TOKEN, ACCOUNT_ID

@@ -38,6 +38,13 @@ import {
   type PairSnapshot,
 } from './diagnose.ts';
 import {
+  fetchIce,
+  iceSourceOf,
+  relayGatherCheck,
+  type IceConfig,
+  type IceSource,
+} from './iceConfig.ts';
+import {
   BROKEN_ICE,
   CALL_GRACE_MS,
   HOST_GRACE_MS,
@@ -45,6 +52,7 @@ import {
   MAIN_TIMEOUT_MS,
   makeAttemptId,
   mayRetryMain,
+  NO_RELAY_REASON,
   pairOutcome,
   parseAttemptId,
   parseProbeMeta,
@@ -169,8 +177,10 @@ export interface LinkState {
   iceStates: Record<string, { ice?: string; connection?: string; gathering?: string }>;
   /** Option: ask for the mic once (and release it) before connecting, to unhide local IPs. */
   shareMic: boolean;
-  /** ICE mode in use right now (may be switched to 'peerjs' by the relay retry). */
+  /** ICE mode in use (auto = the Worker's relay when offered, else STUN only). */
   iceMode: IceMode;
+  /** What the Worker said (no credentials); null until the fetch finished. */
+  iceSource: IceSource | null;
   /** Latest plain-language reason the link did or did not come up. */
   diagnosis: string | null;
   /** The mic is open right now (held while the connection is set up or probed). */
@@ -209,7 +219,8 @@ function initialState(): LinkState {
     paths: [],
     iceStates: {},
     shareMic: true,
-    iceMode: 'stun',
+    iceMode: 'auto',
+    iceSource: null,
     diagnosis: null,
     micOpen: false,
     mainAttempt: 0,
@@ -249,6 +260,8 @@ interface ProbeRun {
   n: number;
   def: ProbeDef;
   forced: boolean;
+  /** Why this phone sits the probe out (no relay credentials), or null. */
+  skip: string | null;
   conn: DataConnection | null;
   local: CandSig[];
   remote: CandSig[];
@@ -270,6 +283,9 @@ export class LinkSession {
 
   private base = performance.now();
   private opts: LinkOptions = parseOptions(new URLSearchParams());
+  /** ICE servers from the Worker (null until fetched). Holds credentials: never put it in state or the report. */
+  private ice: IceConfig | null = null;
+  private icePromise: Promise<void> = Promise.resolve();
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
   private call: MediaConnection | null = null;
@@ -446,7 +462,7 @@ export class LinkSession {
   private applyMainIce(forced = false): void {
     const c = forced
       ? BROKEN_ICE
-      : { iceServers: iceServers(this.opts), iceTransportPolicy: 'all' as const };
+      : { iceServers: iceServers(this.opts, this.ice), iceTransportPolicy: 'all' as const };
     this.rtcConfig.iceServers = c.iceServers;
     this.rtcConfig.iceTransportPolicy = c.iceTransportPolicy;
   }
@@ -458,7 +474,7 @@ export class LinkSession {
     this.begin('host', params);
     const room = newRoom();
     // getUserMedia must be called inside the tap, before anything is awaited.
-    void this.warmMic().then((ok) => ok && this.startPeer(room));
+    this.launch(room);
   }
 
   join(room: string, params: URLSearchParams): void {
@@ -469,7 +485,39 @@ export class LinkSession {
       return;
     }
     this.set({ room: code, stage: 'starting' });
-    void this.warmMic().then((ok) => ok && this.startPeer(null, code));
+    this.launch(null, code);
+  }
+
+  /** Mic warm-up (inside the tap) in parallel with the ICE fetch; then create the peer. */
+  private launch(hostRoom: string | null, joinRoom?: string): void {
+    const ice = this.icePromise;
+    void this.warmMic().then(async (ok) => {
+      if (!ok) return;
+      await ice;
+      if (ice !== this.icePromise) return; // a newer start replaced us
+      this.applyMainIce();
+      this.startPeer(hostRoom, joinRoom);
+    });
+  }
+
+  /** Fetch the ICE servers (4 s limit, never throws), then self-check the relay in the background. */
+  private fetchIceConfig(): Promise<void> {
+    const opts = this.opts;
+    const p: Promise<void> = fetchIce(opts.iceUrl, opts.stunUrls).then((c) => {
+      if (p !== this.icePromise) return;
+      this.ice = c;
+      this.set({ iceSource: iceSourceOf(c) });
+      this.log('ice config', { ...iceSourceOf(c), servers: c.servers.map((s) => s.urls) });
+      if (c.relayServers.length === 0) return;
+      void relayGatherCheck(c.relayServers).then((check) => {
+        if (p !== this.icePromise) return;
+        c.relayCheck = check;
+        this.set({ iceSource: iceSourceOf(c) });
+        this.log('relay self-check', check);
+      });
+    });
+    this.icePromise = p;
+    return p;
   }
 
   setShareMic(on: boolean): void {
@@ -547,6 +595,8 @@ export class LinkSession {
     this.destroy(false);
     this.base = performance.now();
     this.opts = parseOptions(params);
+    this.ice = null;
+    void this.fetchIceConfig();
     this.iceTimeline = [];
     this.failures = [];
     this.candidates = [];
@@ -580,7 +630,7 @@ export class LinkSession {
       beat: { ...initialState().beat, beep: this.state.beat.beep },
     };
     this.rtcConfig = {
-      iceServers: iceServers(this.opts),
+      iceServers: iceServers(this.opts, this.ice),
       sdpSemantics: 'unified-plan',
     } as RTCConfiguration;
     this.audio = new AudioLink();
@@ -590,7 +640,7 @@ export class LinkSession {
     this.set({});
     this.log('start', {
       role,
-      options: describeOptions(this.opts),
+      options: describeOptions(this.opts, this.ice),
       ctxState: this.audio.ctx.state,
       sampleRate: this.audio.ctx.sampleRate,
     });
@@ -1159,6 +1209,7 @@ export class LinkSession {
     const diagnosis = diagnose({
       connected: this.state.timings.dataOpenMs !== null,
       iceMode: this.opts.iceMode,
+      relayOffered: this.ice?.status === 'ok',
       holds: this.mic.holds,
       local: mergeSigs(side('local'), last.localCandidates),
       remote: mergeSigs(side('remote'), last.remoteCandidates),
@@ -1276,13 +1327,15 @@ export class LinkSession {
     const def = probeByN(n);
     if (!def) return null;
     const forced = this.opts.forceFail.includes(n);
-    const ice = probeIce(def.mode, this.opts.stunUrls, forced);
+    const choice = probeIce(def.mode, this.opts.stunUrls, forced, this.ice?.relayServers);
+    const ice = choice ?? BROKEN_ICE;
     this.rtcConfig.iceServers = ice.iceServers;
     this.rtcConfig.iceTransportPolicy = ice.iceTransportPolicy;
     const run: ProbeRun = {
       n,
       def,
       forced,
+      skip: choice ? null : NO_RELAY_REASON,
       conn: null,
       local: [],
       remote: [],
@@ -1318,6 +1371,10 @@ export class LinkSession {
     const run = this.probeRuns.get(n);
     const room = this.state.room;
     if (!run || run.finished || !this.peer || !room) return;
+    if (run.skip) {
+      void this.finishProbe(n);
+      return;
+    }
     run.t0 = this.now();
     const c = this.peer.connect(peerIdFor(room), {
       reliable: true,
@@ -1465,8 +1522,8 @@ export class LinkSession {
       localClasses: mergeSigs(run.local, snap?.localCandidates ?? []),
       remoteClasses: mergeSigs(run.remote, snap?.remoteCandidates ?? []),
       selectedPair: snap ? winningPair(snap.pairs) : null,
-      outcome: connected ? 'connected' : 'failed',
-      reason: connected ? null : (why ?? 'the probe connection never opened'),
+      outcome: run.skip ? 'skipped' : connected ? 'connected' : 'failed',
+      reason: run.skip ?? (connected ? null : (why ?? 'the probe connection never opened')),
       ms: run.openedAt !== null ? Math.round(run.openedAt - run.t0) : null,
       rttMs: run.rttMs === null ? null : Math.round(run.rttMs * 10) / 10,
       pairOutcome: pairOutcome(snap?.pairs ?? []),
@@ -2210,8 +2267,16 @@ export class LinkSession {
       name: s.name,
       ua: navigator.userAgent,
       page,
+      iceSource: s.iceSource ?? {
+        configured: this.opts.iceUrl !== null,
+        host: null,
+        status: 'unreachable',
+        ttl: null,
+        fetchMs: null,
+        relayCheck: null,
+      },
       options: {
-        ...describeOptions(this.opts),
+        ...describeOptions(this.opts, this.ice),
         pttStrategy: this.ptt.strategy,
         shareMic: s.shareMic,
         forceFail: this.opts.forceFail,

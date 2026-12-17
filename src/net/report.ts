@@ -10,6 +10,7 @@ import {
   type MicWarmup,
   type PairSnapshot,
 } from './diagnose.ts';
+import type { IceSource } from './iceConfig.ts';
 import { mainVerdict, probesVerdict, type ProbeRecord } from './probes.ts';
 import { pathKind, PATH_TEXT, type PathKind, type SelectedPair } from './iceStats.ts';
 
@@ -84,6 +85,8 @@ export interface LinkReportInput {
   ua: string;
   page: { visibility: string; online: boolean | null; connection?: Record<string, unknown> };
   options: Record<string, unknown>;
+  /** Where the ICE servers came from and what the relay status was (never credentials). */
+  iceSource: IceSource;
   room: string | null;
   timings: {
     signallingOpenMs: number | null;
@@ -123,7 +126,7 @@ export interface MainSummary {
 }
 
 export interface LinkReport extends Omit<LinkReportInput, 'build' | 'now'> {
-  schemaVersion: 3;
+  schemaVersion: 4;
   /** The main connection in one object. */
   main: MainSummary;
   app: 'two-beat-link';
@@ -156,6 +159,7 @@ export function verdictsFor(i: LinkReportInput): Record<string, string> {
   v['diagnosis'] = diagnose({
     connected,
     iceMode: typeof i.options['iceMode'] === 'string' ? i.options['iceMode'] : 'stun',
+    relayOffered: i.iceSource.status === 'ok',
     local: mergeSigs(fromEvents('local'), last?.localCandidates ?? []),
     remote: mergeSigs(fromEvents('remote'), last?.remoteCandidates ?? []),
     pairs: last?.pairs ?? [],
@@ -185,11 +189,11 @@ export function mainSummary(i: LinkReportInput): MainSummary {
   const dataPath = i.paths.find((p) => p.channel === 'data');
   return {
     mode: won
-      ? won.iceMode === 'peerjs'
-        ? 'relay allowed (PeerJS TURN)'
+      ? won.iceMode === 'auto' && i.iceSource.status === 'ok'
+        ? 'relay allowed (Cloudflare TURN)'
         : won.iceMode === 'none'
           ? 'host candidates only'
-          : 'STUN only'
+          : `STUN only (relay: ${i.iceSource.status})`
       : 'none',
     path: dataPath ? dataPath.path : 'none',
     connected: !!won,
@@ -202,7 +206,7 @@ export function mainSummary(i: LinkReportInput): MainSummary {
 export function buildLinkReport(i: LinkReportInput): LinkReport {
   const { build, now, ...rest } = i;
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     main: mainSummary(i),
     app: 'two-beat-link',
     commit: build.commit,
@@ -241,6 +245,12 @@ export function digest(r: LinkReport): string[] {
         (r.clock.offset ? `, offset ${round1(r.clock.offset.offsetMs)} ms` : ''),
     );
   }
+  lines.push(
+    `Relay: ${r.iceSource.status}` +
+      (r.iceSource.relayCheck?.ran
+        ? `, self-check ${r.iceSource.relayCheck.ok ? 'got a relay candidate' : 'got no relay candidate'}`
+        : ''),
+  );
   if (r.attempts.length > 0) lines.push(`Main connection: ${r.verdicts['main'] ?? 'n/a'}.`);
   if (r.probes.length > 0) lines.push(`Probes: ${r.verdicts['probes'] ?? 'n/a'}.`);
   return lines;

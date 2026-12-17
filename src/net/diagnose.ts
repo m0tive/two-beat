@@ -108,7 +108,7 @@ export interface Attempt {
   attemptId: string | null;
   /** 'driver' = this phone called connect() (guest); 'follower' = it answered (host). */
   origin: 'driver' | 'follower';
-  /** Legacy ICE mode name: stun | none | peerjs. */
+  /** ICE mode name: auto | stun | none. */
   iceMode: string;
   /** A test-only ?force-fail=0 broke this attempt on purpose. */
   forced: boolean;
@@ -232,6 +232,8 @@ export function micResultFromError(name: string | undefined): MicResult {
 export interface DiagnoseInput {
   connected: boolean;
   iceMode: string;
+  /** The relay (TURN) was offered to this phone: the Worker said ok and the main connection could use it. */
+  relayOffered?: boolean;
   local: CandSig[];
   remote: CandSig[];
   pairs: PairSnap[];
@@ -292,8 +294,8 @@ export function diagnose(i: DiagnoseInput): string {
   if ((v6only(i.local) && v4only(i.remote)) || (v6only(i.remote) && v4only(i.local))) {
     return 'IPv6 only on one side and IPv4 only on the other: no address family in common';
   }
-  if (i.iceMode === 'peerjs' && !i.local.some((c) => c.type === 'relay')) {
-    return 'relay mode was on but no relay candidate was gathered: the TURN servers were unreachable from this phone';
+  if (i.relayOffered && i.iceMode === 'auto' && !i.local.some((c) => c.type === 'relay')) {
+    return 'relay mode was on but no relay candidate was gathered: the relay (TURN) servers were unreachable from this phone';
   }
   if (!hasSrflx && i.iceMode !== 'none') {
     return 'no public (srflx) address found: STUN did not answer, so only same-network routes were possible';

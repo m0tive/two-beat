@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { copyText, canShareText, downloadText, shareText } from '../report/actions.ts';
+import { relayLine } from './iceConfig.ts';
 import { PATH_TEXT, type PathKind } from './iceStats.ts';
 import { inviteUrl, sharedParams } from './options.ts';
 import { NETWORK_ANSWERS } from './protocol.ts';
@@ -243,6 +244,7 @@ export function ConnectionCard({ params }: { params: URLSearchParams }) {
           {s.name || s.role}
           {s.peerName ? ` with ${s.peerName}` : ''}
         </Row>
+        <Row k="Relay">{relayLine(s.iceSource)}</Row>
         <Row k="Signalling open">{ms(s.timings.signallingOpenMs)}</Row>
         <Row k="Data channel open">{ms(s.timings.dataOpenMs)}</Row>
         <Row k="Audio call open">{ms(s.timings.audioCallOpenMs)}</Row>

@@ -10,22 +10,24 @@ import {
   peerIdFor,
   sharedParams,
 } from './options.ts';
+import type { IceConfig } from './iceConfig.ts';
 
 const q = (s: string) => new URLSearchParams(s);
 
 describe('parseOptions', () => {
-  it('defaults to the public broker with the PeerJS list (STUN plus TURN, relay allowed)', () => {
-    const o = parseOptions(q(''));
+  it('defaults to the public broker, auto ICE and no Worker URL', () => {
+    const o = parseOptions(q(''), undefined);
     expect(o).toEqual({
       join: null,
       broker: null,
-      iceMode: 'peerjs',
+      iceMode: 'auto',
+      iceUrl: null,
       stunUrls: null,
       forceFail: [],
       iceTimeoutMs: null,
     });
-    const urls = iceServers(o).map((s) => String(s.urls));
-    expect(urls.some((u) => u.startsWith('turn'))).toBe(true);
+    // Without a Worker answer, auto means STUN only: no dead TURN servers.
+    expect(iceServers(o).map((s) => String(s.urls))).toEqual(DEFAULT_STUN);
     expect(iceServers(parseOptions(q('ice=stun'))).map((s) => String(s.urls))).toEqual(
       DEFAULT_STUN,
     );
@@ -44,9 +46,21 @@ describe('parseOptions', () => {
     expect(o.join).toBe('abc12');
     expect(iceServers(o)).toEqual([]);
   });
-  it('lets ?ice=peerjs bring back the library default (with TURN)', () => {
-    const o = parseOptions(q('ice=peerjs'));
-    expect(iceServers(o).some((s) => String(s.urls).includes('turn'))).toBe(true);
+  it('uses the fetched servers in auto mode only', () => {
+    const ice = { servers: [{ urls: 'turn:x', username: 'u', credential: 'c' }] } as IceConfig;
+    expect(iceServers(parseOptions(q(''), undefined), ice)).toEqual(ice.servers);
+    expect(iceServers(parseOptions(q('ice=stun'), undefined), ice).map((s) => s.urls)).toEqual(
+      DEFAULT_STUN,
+    );
+  });
+  it('takes the Worker URL from ?ice-url= over the build default, and shares it', () => {
+    expect(parseOptions(q(''), 'https://w.example').iceUrl).toBe('https://w.example');
+    expect(parseOptions(q('ice-url=http://localhost:8787'), 'https://w.example').iceUrl).toBe(
+      'http://localhost:8787',
+    );
+    expect(sharedParams(q('ice-url=http://localhost:8787&join=x')).toString()).toBe(
+      'ice-url=http%3A%2F%2Flocalhost%3A8787',
+    );
   });
   it('takes a custom STUN list', () => {
     const o = parseOptions(q('ice=stun&stun=example.org:3478,stun:b.example'));

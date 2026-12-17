@@ -6,7 +6,6 @@ import {
   mainVerdict,
   makeAttemptId,
   mayRetryMain,
-  PEERJS_TURN_TCP,
   pairOutcome,
   parseAttemptId,
   parseProbeMeta,
@@ -41,25 +40,48 @@ function run(events: Parameters<typeof seqStep>[1][], from: SeqState = initialSe
 
 describe('probe table and ICE', () => {
   it('has the four probes in the agreed order; only the first holds the mic', () => {
-    expect(PROBES.map((p) => p.mode)).toEqual(['stun-mic', 'stun', 'relay', 'relay-tcp']);
+    expect(PROBES.map((p) => p.mode)).toEqual(['stun-mic', 'stun', 'relay', 'relay-tls']);
     expect(PROBES.map((p) => p.mic)).toEqual([true, false, false, false]);
     expect(PROBES[2]?.timeoutMs).toBeGreaterThan(PROBES[0]?.timeoutMs ?? 0);
   });
-  it('relay probes force the relay policy; stun probes do not', () => {
-    expect(probeIce('stun').iceTransportPolicy).toBe('all');
-    expect(probeIce('relay').iceTransportPolicy).toBe('relay');
-    expect(probeIce('relay-tcp').iceTransportPolicy).toBe('relay');
-    expect(probeIce('stun').iceServers.every((s) => String(s.urls).startsWith('stun:'))).toBe(true);
+  const relay: RTCIceServer[] = [
+    { urls: ['stun:stun.cloudflare.com:3478'] },
+    {
+      urls: [
+        'turn:turn.cloudflare.com:3478?transport=udp',
+        'turn:turn.cloudflare.com:3478?transport=tcp',
+        'turn:turn.cloudflare.com:80?transport=tcp',
+        'turns:turn.cloudflare.com:5349?transport=tcp',
+        'turns:turn.cloudflare.com:443?transport=tcp',
+      ],
+      username: 'u',
+      credential: 'c',
+    },
+  ];
+  it('relay probes force the relay policy and use only their own urls; stun probes do not', () => {
+    expect(probeIce('stun')?.iceTransportPolicy).toBe('all');
+    expect(probeIce('stun')?.iceServers.every((s) => String(s.urls).startsWith('stun:'))).toBe(
+      true,
+    );
+    const udp = probeIce('relay', null, false, relay);
+    expect(udp?.iceTransportPolicy).toBe('relay');
+    expect(udp?.iceServers.flatMap((s) => s.urls)).toEqual([
+      'turn:turn.cloudflare.com:3478?transport=udp',
+    ]);
+    const tls = probeIce('relay-tls', null, false, relay);
+    expect(tls?.iceTransportPolicy).toBe('relay');
+    expect(tls?.iceServers.flatMap((s) => s.urls)).toEqual([
+      'turns:turn.cloudflare.com:443?transport=tcp',
+    ]);
   });
-  it('TCP relay urls carry transport=tcp and no stun entries', () => {
-    const urls = PEERJS_TURN_TCP.flatMap((s) => ([] as string[]).concat(s.urls));
-    expect(urls.length).toBeGreaterThan(0);
-    expect(urls.every((u) => u.startsWith('turn:') && u.endsWith('?transport=tcp'))).toBe(true);
+  it('relay probes have nothing to use without credentials (skipped)', () => {
+    expect(probeIce('relay')).toBeNull();
+    expect(probeIce('relay-tls', null, false, [])).toBeNull();
   });
   it('a forced probe cannot gather anything', () => {
     const b = probeIce('stun', null, true);
-    expect(b.iceServers).toEqual([]);
-    expect(b.iceTransportPolicy).toBe('relay');
+    expect(b?.iceServers).toEqual([]);
+    expect(b?.iceTransportPolicy).toBe('relay');
   });
 });
 

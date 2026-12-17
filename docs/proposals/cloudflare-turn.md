@@ -1,6 +1,6 @@
 # Proposal: Cloudflare TURN relay via a tiny Worker
 
-*Status: proposed (December 2026). Not built yet.*
+*Status: built, awaiting deploy (December 2026). The Worker is in `worker/` and the site side is in `src/net/`; the owner steps below are still to do. Differences from this plan: see "As built" at the end.*
 
 ## Why
 
@@ -116,3 +116,10 @@ The same Worker could replace the public PeerJS broker for signalling, for examp
 - How quickly TURN usage shows up in GraphQL. This sets how much the cap can overshoot.
 - Whether the relay works from Firefox for Android: the docs don't say, and the probes will tell us.
 - Whether the home Wi-Fi in the failing test really isolates clients. Check with a phone-hotspot test and a Chrome-to-Chrome test.
+
+## As built
+
+- **Worker:** `worker/` (own `package.json`, `wrangler.toml`, tests, README with the owner steps). `GET /ice` only; the rate limit binding is skipped if absent; the usage check queries `callsTurnUsageAdaptiveGroups` with `date_geq`/`date_leq` (first of the UTC month to today), summing `egressBytes`.
+- **Statuses** returned in `relay`: `ok`, `capped`, `disabled`, `unavailable` (usage query or credential minting failed, fail closed). The site adds `unreachable` (Worker did not answer in 4 s) and `not-configured`.
+- **Usage cache:** the Cache API only works on custom domains, not `*.workers.dev`, so the Worker also keeps the figure in isolate memory for 5 minutes. On `workers.dev` that is best effort: an isolate that has been recycled queries again. That costs one GraphQL call, nothing more.
+- **Site:** `src/net/iceConfig.ts`. The URL comes from `VITE_ICE_URL` or `?ice-url=` (https, or http for localhost). PeerJS's dead TURN servers and `?ice=peerjs` are gone. Probes 3 and 4 are now relay-only over UDP 3478 and over TURN/TLS 443, skipped with "no relay credentials" when there are none. Each phone also does a gather-only relay self-check (5 s) right after fetching credentials. The report is `schemaVersion` 4 with an `iceSource` block.

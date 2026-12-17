@@ -1,6 +1,9 @@
 /** Link-test settings from the URL, and the room code helpers. Pure. */
 
-export type IceMode = 'stun' | 'peerjs' | 'none';
+import type { IceConfig } from './iceConfig.ts';
+
+/** auto = Cloudflare relay when the Worker offers one, else STUN only. */
+export type IceMode = 'auto' | 'stun' | 'none';
 
 export interface BrokerConfig {
   host: string;
@@ -15,6 +18,8 @@ export interface LinkOptions {
   /** null = the public PeerJS cloud broker (the library's default). */
   broker: BrokerConfig | null;
   iceMode: IceMode;
+  /** The ICE Worker URL: ?ice-url= wins over the build-time VITE_ICE_URL; null = not configured. */
+  iceUrl: string | null;
   /** Explicit STUN URLs from ?stun=a,b (overrides the default list). */
   stunUrls: string[] | null;
   /** Test only: break on purpose, from ?force-fail=0,1 (0 = the first main attempt, 9 = every main attempt, n = probe n). */
@@ -23,21 +28,11 @@ export interface LinkOptions {
   iceTimeoutMs: number | null;
 }
 
-/** STUN only: used by the probes and by ?ice=stun. */
+/** STUN only (Cloudflare and Google): the fallback whenever there is no relay. */
 export const DEFAULT_STUN = [
   'stun:stun.l.google.com:19302',
   'stun:stun1.l.google.com:19302',
   'stun:stun.cloudflare.com:3478',
-];
-
-/** PeerJS 1.5's own default list includes its free TURN relays; the main connection uses it (relay allowed). */
-export const PEERJS_DEFAULT_ICE: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  {
-    urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
-    username: 'peerjs',
-    credential: 'peerjsp',
-  },
 ];
 
 export const ROOM_PREFIX = 'twobeat-';
@@ -56,7 +51,10 @@ export function parseBroker(spec: string, secureParam: string | null): BrokerCon
   return { host, port, path: path.endsWith('/') ? path : `${path}/`, secure };
 }
 
-export function parseOptions(params: URLSearchParams): LinkOptions {
+export function parseOptions(
+  params: URLSearchParams,
+  buildIceUrl: string | undefined = import.meta.env.VITE_ICE_URL as string | undefined,
+): LinkOptions {
   const brokerSpec = params.get('broker');
   const ice = params.get('ice');
   const stun = params.get('stun');
@@ -70,7 +68,8 @@ export function parseOptions(params: URLSearchParams): LinkOptions {
     iceTimeoutMs: Number.isFinite(timeout) && timeout >= 500 ? timeout : null,
     join: normaliseRoom(params.get('join') ?? '') || null,
     broker: brokerSpec ? parseBroker(brokerSpec, params.get('secure')) : null,
-    iceMode: ice === 'stun' || ice === 'none' ? ice : 'peerjs',
+    iceMode: ice === 'stun' || ice === 'none' ? ice : 'auto',
+    iceUrl: params.get('ice-url')?.trim() || buildIceUrl?.trim() || null,
     stunUrls: stun
       ? stun
           .split(',')
@@ -81,16 +80,17 @@ export function parseOptions(params: URLSearchParams): LinkOptions {
   };
 }
 
-export function iceServers(o: LinkOptions): RTCIceServer[] {
+/** Servers for the main connection. `ice` is what the Worker returned (null until fetched). */
+export function iceServers(o: LinkOptions, ice: IceConfig | null = null): RTCIceServer[] {
   if (o.iceMode === 'none') return [];
-  if (o.iceMode === 'peerjs') return PEERJS_DEFAULT_ICE;
+  if (o.iceMode === 'auto' && ice) return ice.servers;
   return (o.stunUrls ?? DEFAULT_STUN).map((urls) => ({ urls }));
 }
 
 /** Query string that makes another phone use the same broker and ICE settings. */
 export function sharedParams(params: URLSearchParams): URLSearchParams {
   const out = new URLSearchParams();
-  for (const k of ['broker', 'secure', 'ice', 'stun', 'force-fail', 'ice-timeout']) {
+  for (const k of ['broker', 'secure', 'ice', 'stun', 'ice-url', 'force-fail', 'ice-timeout']) {
     const v = params.get(k);
     if (v !== null) out.set(k, v);
   }
@@ -120,10 +120,13 @@ export function normaliseRoom(raw: string): string {
 
 export const peerIdFor = (room: string): string => `${ROOM_PREFIX}${room}`;
 
-export function describeOptions(o: LinkOptions): Record<string, unknown> {
+export function describeOptions(
+  o: LinkOptions,
+  ice: IceConfig | null = null,
+): Record<string, unknown> {
   return {
     broker: o.broker ?? 'public PeerJS cloud (0.peerjs.com)',
     iceMode: o.iceMode,
-    iceServers: iceServers(o).map((s) => s.urls),
+    iceServers: iceServers(o, ice).map((s) => s.urls),
   };
 }
