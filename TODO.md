@@ -4,6 +4,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## In progress
 
+- **Cardboard-box restyle** (DESIGN §15): agreed moving box (about 4.2 × 2.4 actors, 1.5 deep), long lens, four depth layers, cut-card opening, no curtains or lights. Final mock-ups (bigger actors, framing per the owner's markup) in progress; then plan and build the in-game restyle. It supersedes the theatre-specific polish items below (audience rows, roof, lamp cones).
 - **M1 polish** (`#/m1`), after the rework landed:
   - when zoomed, hide or shrink the near audience rows and the stage lip (they fill the bottom third);
   - less roof in the wide shot (`WIDE_FIT` / `WIDE_FOCUS_Y` in `cameraRig.ts`);

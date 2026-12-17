@@ -272,12 +272,25 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - **Look:** back-garden production, not refined costumes: cut-out body parts painted or coloured in with crayon, with wobbly outlines and visible strokes. Refine later (see the in-game art editor idea).
   - A pose is a set of joint angles, so every pose works on every puppet.
   - Customisation means swapping cut-out pieces.
+- **The world: a puppet show in a cardboard box on the lawn, on a summer's day.** You and your friends are both actors and audience. The makers are imagined as late teens or young adults: DIY amateur dramatics or a school art project, fun but not childish (no children's-party palette).
+  - **The box:** a landscape moving box, the opening about 4.2 × 2.4 actor heights and about 1.5 deep. There are no curtains, lights or flaps: the proscenium is just the hand-cut edge of the card (wobbly knife line, off pencil guide, masking tape). A torn delivery label and a "FRAGILE" sticker fragment sit on the front; nothing branded or real.
+  - **Floorboards** are drawn on the card, so the card's brown is the wood.
+  - **Outside the box** the real world is only hinted at, out of focus: grass along the bottom, lawn at the sides, a house just visible over the top.
+  - **Palette:** kraft and fluting browns, cream paper, masking-tape beige, sage, lawn green, dusty sky blue, ochre, terracotta, faded indigo, pencil charcoal.
+  - **Camera:** high and looking slightly down (about 38°) with a long lens, so the box reads as a shallow diorama, smaller than life.
+- **Depth layers** (measured from the front of the box, in actor heights; a top-down map lives with the mock-ups):
+  1. **Front scenery** (0–0.25): one or two short pieces (about half an actor tall), such as a low hedge or a crate, that actors can walk behind.
+  2. **Actor band** (0.35–0.7): one thin lane per actor, about 0.1 apart, so actors simply pass each other.
+  3. **Main scenery** (0.8–1.25): most of the set. Side flats are turned 10–25° toward the centre and never cross in front of the actor band.
+  4. **Backdrop** (1.35–1.5): the painted back wall, with cut-outs stood just in front of it for slight parallax.
 - **Sets:** a predefined catalogue of "low-quality" cardboard Shakespearean scenes made of layered flats (backdrop, middle props, wings), in the same crayon cut-out style as the puppets. The layers move at different speeds when the camera moves.
   - Flats are angled to face in towards the centre of the stage, not square to the audience, for a slight sense of depth.
   - The floor is uneven boards of different widths, converging towards the back, which carries the perspective.
   - Standard set dressing includes paper cut-out crates as well as trees, walls and bushes.
-- **Camera onto a whole stage:** the phone is a camera looking into one complete stage (proscenium, curtains, set, footlights, audience), not a fixed frame drawn on the screen.
-  - A scene opens on a wide shot; tapping your puppet zooms in on it.
+- **Camera onto a whole stage:** the phone is a camera looking into the whole box, not a fixed frame drawn on the screen.
+  - A scene opens on a wide shot: the box's full height and roughly the middle 40% of its width. The side walls and the garden beyond appear only when you pan, or drag a puppet towards an edge.
+  - In the wide shot you can look around: drag to pan and pinch to zoom, and both spring back when you let go.
+  - Tapping your puppet zooms in on it, filling about half the screen height.
   - Dragging the torso moves the camera first, and the puppet follows on an invisible spring.
   - In portrait even the wide shot can't fit the whole stage; a landscape view may come later.
 - Each scene names a default set and default figures; the lobby can override them later.
@@ -286,7 +299,8 @@ PYRAMUS: Thus die I, thus, thus, thus.
   - **Set pieces:** draw each flat, then place it in the scene as 2D cardboard scenery on a layer (backdrop, middle, wings).
   - **Puppets:** draw each body part of the shared skeleton on its own canvas. Start from a square or rectangle base; an alpha mask cuts out complex shapes. Pivot points come from the skeleton, so every pose still works.
   - Drawings save as small images plus metadata, so they can travel with a scene link or file, and later fill the lobby's customisation and a gallery.
-- **Phone layout (portrait):** the stage, a tall proscenium, takes the top of the screen. The word pops up big in the middle, the speak button sits under the left thumb, the puppet is dragged directly on stage, and a small projection meter shows loudness. Portrait matches the TikTok-subtitle look and vertical video. Handle safe areas (notches, browser bars, Android gesture bar).
+- **UI** (word prompt, Speak, Back, Wide and Debug chips) uses Permanent Marker and Kalam on paper and tape labels: consistently themed, but outside the world of the production.
+- **Phone layout (portrait):** the stage fills the screen behind the UI. The word pops up big in the middle, the speak button sits under the left thumb, the puppet is dragged directly on stage, and a small projection meter shows loudness. Portrait matches the TikTok-subtitle look and vertical video. Handle safe areas (notches, browser bars, Android gesture bar).
 
 ## 16. Tech stack and architecture rules
 - **TypeScript, React, Vite**; deployed to **GitHub Pages**.
