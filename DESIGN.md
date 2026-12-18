@@ -108,7 +108,11 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 - **Push-to-talk in multiplayer, and you can't hear others while you talk.** The speak button *is* push-to-talk, in scenes and in the lobby.
   - While you hold: your mic is sent and scored, and all incoming audio (partners and robot) is muted locally.
   - While you're not holding: your mic isn't sent, and you hear others.
-  - Multiple people can talk at once, but they don't hear each other. A "🎙 name" indicator shows who's talking.
+  - Multiple people can talk at once, but they don't hear each other.
+  - **Voice comes from an actor.** The Speak button only shows while you have one of your actors selected, so every voice belongs to someone on stage. There's no Speak button in the wide shot.
+  - **Who's talking, zoomed in:** when someone else speaks, a small inset shows their actor's head (wobbling with their voice). It also tells you, while you're holding Speak yourself, whose voice you are muting.
+  - **Who's talking, wide shot:** no inset; the speaker's pin changes instead (e.g. a speech-bubble or pulsing badge), since their actor is already in view.
+  - **Talking wobble** applies throughout: a speaker's puppet head wobbles with their voice, yours from your mic and a partner's from their incoming audio (see §15).
 - **Echo is solved by design**, so echo cancellation, noise suppression and auto gain can stay **off**. You get raw mic audio for scoring, with no switching settings mid-session.
 - **Together mode:** voice is never relayed; you hear each other in the room. Each mic only scores inside its owner's windows, behind the noise gate.
 - **The mic is open only while it is used.** Each test or run opens it from its own tap and closes it when it ends (tracks stopped, context suspended), so it is off while results show and in the background. The `AudioContext` and the loaded worklets are kept, so reopening only re-acquires the stream and rebuilds the source side of the graph. When the page is hidden (`visibilitychange` or `pagehide`) the engine also releases the mic at once: any run in flight is abandoned and not scored, and on return the user sees "Mic paused while you were away. Tap to continue" instead of the mic silently reopening (browsers need a tap for `getUserMedia` and context resume anyway, and may ask for permission again). On iOS the context resume must still happen inside the tap.

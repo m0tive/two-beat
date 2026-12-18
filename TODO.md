@@ -47,6 +47,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Later / ideas
 
+- **Multiplayer talk UI (M4, partly M2):** Speak button only while one of your actors is selected (none in the wide shot); zoomed in, an inset of the speaking actor's head, which also shows who you're muting while you talk; wide shot, the speaker's pin changes instead; heads wobble with each speaker's voice. See DESIGN §8.
 - **Multiple actors per player:** several "YOU" pins, each naming its character, and a "<Character> is next!" warning with a headshot before a cue, so the player has to find and grab the right actor (ties in with the casting screen, M2b, and doubled parts).
 - Interaction: only your own actor is interactive (drag, pick); the other actors are unclickable. M1 still lets every actor be dragged, which is deliberate for now.
 - **Scene picker and casting screen (M2b, after M2):** scene card with title, source play and summary; actor headshots to pick your part (or a group of doubled parts). Becomes the multiplayer lobby in M4. See DESIGN §12 and §17.
