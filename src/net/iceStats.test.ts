@@ -5,6 +5,9 @@ import {
   pathKind,
   selectedPair,
   typFromCandidateLine,
+  type AddressKind,
+  type CandidateType,
+  type SelectedPair,
 } from './iceStats.ts';
 
 type S = Record<string, unknown>;
@@ -136,5 +139,29 @@ describe('helpers', () => {
       'srflx',
     );
     expect(typFromCandidateLine('garbage')).toBe('unknown');
+  });
+});
+
+describe('pathKind: hidden LAN peers', () => {
+  const side = (type: CandidateType, addressKind: AddressKind) => ({
+    type,
+    protocol: 'udp',
+    addressKind,
+  });
+  it('treats host (private) to prflx as the same network', () => {
+    expect(
+      pathKind({
+        local: side('host', 'private'),
+        remote: side('prflx', 'unknown'),
+      } as SelectedPair),
+    ).toBe('same-network');
+  });
+  it('keeps srflx pairs as across the internet', () => {
+    expect(
+      pathKind({
+        local: side('srflx', 'public'),
+        remote: side('prflx', 'unknown'),
+      } as SelectedPair),
+    ).toBe('direct-via-nat');
   });
 });

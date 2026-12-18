@@ -23,6 +23,7 @@ export class MicHolder {
     private rel: () => number,
     private onChange: (open: boolean, note: string | null) => void,
     private hostClassesSince: (kind: MicHold['kind'], ref: number) => AddrClass[],
+    private constraints: () => MediaTrackConstraints | boolean = () => true,
   ) {}
 
   get live(): boolean {
@@ -95,7 +96,7 @@ export class MicHolder {
     const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
     if (!md?.getUserMedia) return this.failed(kind, ref, startReason, 'unsupported', 0);
     const t0 = this.rel();
-    const pending = md.getUserMedia({ audio: true });
+    const pending = md.getUserMedia({ audio: this.constraints() });
     const out = await Promise.race([
       pending.then(
         (st) => ({ st }) as const,

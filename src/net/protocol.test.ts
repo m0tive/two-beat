@@ -20,6 +20,15 @@ describe('parseMsg', () => {
       probe: 2,
     });
   });
+  it('accepts the report transfer messages', () => {
+    for (const m of [
+      { t: 'report-request', id: 1 },
+      { t: 'report-part', id: 1, i: 0, n: 2, data: '{' },
+      { t: 'report-error', id: 1, reason: 'too large' },
+    ]) {
+      expect(parseMsg(m)).toEqual(m);
+    }
+  });
   it('rejects junk', () => {
     expect(parseMsg(null)).toBeNull();
     expect(parseMsg('nope')).toBeNull();

@@ -22,6 +22,20 @@ export function rmsDb(buf: Float32Array<ArrayBufferLike>): number {
   return rms > 1e-7 ? 20 * Math.log10(rms) : -140;
 }
 
+/**
+ * Mic constraints for every getUserMedia on the link page. The mic held open while connecting
+ * must ask for the same processing as the push-to-talk mic: Firefox shares one capture per
+ * device, so a held `{audio: true}` track forced echo cancellation, noise suppression and auto
+ * gain onto the push-to-talk track (seen in a two-phone Firefox report).
+ */
+export function micConstraints(processing: boolean): MediaTrackConstraints {
+  return {
+    echoCancellation: processing,
+    noiseSuppression: processing,
+    autoGainControl: processing,
+  };
+}
+
 export class AudioLink {
   readonly ctx: AudioContext;
   readonly element: HTMLAudioElement;
@@ -106,11 +120,7 @@ export class AudioLink {
 
   async openMic(opts: MicOptions): Promise<MediaTrackSettings> {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: opts.processing,
-        noiseSuppression: opts.processing,
-        autoGainControl: opts.processing,
-      },
+      audio: micConstraints(opts.processing),
     });
     this.mic = stream;
     this.micTrack = stream.getAudioTracks()[0] ?? null;

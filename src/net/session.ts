@@ -6,7 +6,7 @@
  * performance.now()). Everything here is browser-only glue; the logic lives in the pure modules.
  */
 import { Peer, type DataConnection, type MediaConnection, type PeerOptions } from 'peerjs';
-import { AudioLink } from './audioLink.ts';
+import { AudioLink, micConstraints } from './audioLink.ts';
 import {
   beatTimes,
   beatVerdict,
@@ -92,6 +92,7 @@ import {
 } from './options.ts';
 import { armThreshold, baselineDb, prune, type LevelReading } from './levels.ts';
 import { parseMsg, type LinkMsg } from './protocol.ts';
+import { chunkReport, parseGuestReport, ReportAssembler } from './reportShare.ts';
 import {
   initialPtt,
   pttStep,
@@ -161,6 +162,18 @@ export interface LifecycleView {
   } | null;
 }
 
+/** The other phone's report, pulled over the data channel (host asks, guest answers). */
+export interface PeerReportView {
+  status: 'idle' | 'waiting' | 'received' | 'failed';
+  /** Date.now() when it arrived. */
+  at: number | null;
+  /** The other phone's report as pretty JSON text (only ever shown as text). */
+  text: string | null;
+  error: string | null;
+  /** This phone answered a request with its report at this time (Date.now()). */
+  sentAt: number | null;
+}
+
 export interface LinkState {
   stage: Stage;
   role: 'host' | 'guest' | 'none';
@@ -196,6 +209,7 @@ export interface LinkState {
   life: LifecycleView;
   answers: Record<string, string>;
   peerAnswers: Record<string, string>;
+  peerReport: PeerReportView;
   events: LogEvent[];
 }
 
@@ -240,6 +254,7 @@ function initialState(): LinkState {
     life: { visible: true, hiddenCount: 0, lastReturn: null },
     answers: {},
     peerAnswers: {},
+    peerReport: { status: 'idle', at: null, text: null, error: null, sentAt: null },
     events: [],
   };
 }
@@ -277,6 +292,17 @@ interface ProbeRun {
   cached: ReturnType<typeof snapshotStats> | null;
 }
 
+/** Mic settings for the report, without the per-site device and group IDs (not needed). */
+export function reportMicSettings(
+  m: MediaTrackSettings | null,
+): Omit<MediaTrackSettings, 'deviceId' | 'groupId'> | null {
+  if (!m) return null;
+  const rest: MediaTrackSettings = { ...m };
+  delete rest.deviceId;
+  delete rest.groupId;
+  return rest;
+}
+
 export class LinkSession {
   private state: LinkState = initialState();
   private listeners = new Set<() => void>();
@@ -312,6 +338,7 @@ export class LinkSession {
             .filter((c) => c.attempt === ref && c.side === 'local' && c.type === 'host')
             .map((c) => c.cls)
         : (this.probeRuns.get(ref)?.local ?? []).filter((c) => c.type === 'host').map((c) => c.cls),
+    () => micConstraints(this.state.ptt.processing),
   );
   private mainFailures = 0;
   private unreachableTries = 0;
@@ -327,6 +354,9 @@ export class LinkSession {
   private seq: SeqState = initialSeq();
   private seqTimer: ReturnType<typeof setTimeout> | undefined;
   private probeRunId = 0;
+  private reportReqId = 0;
+  private reportAsm: ReportAssembler | null = null;
+  private reportTimer: ReturnType<typeof setTimeout> | null = null;
   private snapTimers = new Map<RTCPeerConnection, ReturnType<typeof setInterval>>();
   private startToken = 0;
   /** Shared with PeerJS (same object), so the relay retry can swap servers without a new Peer. */
@@ -547,7 +577,7 @@ export class LinkSession {
       return true;
     }
     const stop = (st: MediaStream): void => st.getTracks().forEach((t) => t.stop());
-    const pending = md.getUserMedia({ audio: true });
+    const pending = md.getUserMedia({ audio: micConstraints(this.state.ptt.processing) });
     const outcome = await Promise.race([
       pending.then(
         (st) => ({ st }) as const,
@@ -1048,6 +1078,17 @@ export class LinkSession {
         break;
       case 'probe-result':
         this.onProbeResult(m.probe, m.side);
+        break;
+      case 'report-request':
+        void this.sendReport(m.id);
+        break;
+      case 'report-part':
+        this.onReportPart(m);
+        break;
+      case 'report-error':
+        if (m.id === this.reportReqId && this.reportAsm) {
+          this.reportFailed(String(m.reason).slice(0, 200));
+        }
         break;
       case 'bye':
         this.log('peer said bye', m.reason);
@@ -2239,6 +2280,76 @@ export class LinkSession {
 
   // ---- report --------------------------------------------------------------------------------
 
+  /** Ask the other phone for its report (the host's button). */
+  requestPeerReport(): void {
+    if (!this.conn?.open) {
+      this.set({
+        peerReport: { ...this.state.peerReport, status: 'failed', error: 'not connected' },
+      });
+      return;
+    }
+    if (this.reportTimer) clearTimeout(this.reportTimer);
+    const id = ++this.reportReqId;
+    this.reportAsm = new ReportAssembler(id);
+    this.set({ peerReport: { ...this.state.peerReport, status: 'waiting', error: null } });
+    this.send({ t: 'report-request', id });
+    this.reportTimer = setTimeout(() => {
+      if (this.reportAsm?.id === id) this.reportFailed('timed out');
+    }, 8000);
+  }
+
+  private reportFailed(reason: string): void {
+    if (this.reportTimer) clearTimeout(this.reportTimer);
+    this.reportTimer = null;
+    this.reportAsm = null;
+    this.log('peer report failed', reason);
+    this.set({ peerReport: { ...this.state.peerReport, status: 'failed', error: reason } });
+  }
+
+  private onReportPart(m: Extract<LinkMsg, { t: 'report-part' }>): void {
+    const asm = this.reportAsm;
+    if (!asm || m.id !== asm.id) return;
+    const r = asm.add(m);
+    if (r.status === 'partial') return;
+    if (r.status === 'error') {
+      this.reportFailed(r.reason);
+      return;
+    }
+    const parsed = parseGuestReport(r.text);
+    if (!parsed.ok) {
+      this.reportFailed(parsed.error);
+      return;
+    }
+    if (this.reportTimer) clearTimeout(this.reportTimer);
+    this.reportTimer = null;
+    this.reportAsm = null;
+    this.log('peer report received', { chars: r.text.length });
+    this.set({
+      peerReport: {
+        ...this.state.peerReport,
+        status: 'received',
+        at: Date.now(),
+        text: JSON.stringify(parsed.value, null, 2),
+        error: null,
+      },
+    });
+  }
+
+  /** Answer a report request with a fresh report, in small parts. */
+  private async sendReport(id: number): Promise<void> {
+    try {
+      const parts = chunkReport(id, JSON.stringify(await this.buildReport()));
+      if (!parts) {
+        this.send({ t: 'report-error', id, reason: 'report too large' });
+        return;
+      }
+      for (const p of parts) if (!this.send({ t: 'report-part', ...p })) return;
+      this.set({ peerReport: { ...this.state.peerReport, sentAt: Date.now() } });
+    } catch (e) {
+      this.send({ t: 'report-error', id, reason: errText(e).slice(0, 200) });
+    }
+  }
+
   async buildReport(): Promise<LinkReport> {
     await this.refreshPaths();
     const s = this.state;
@@ -2282,7 +2393,7 @@ export class LinkSession {
         forceFail: this.opts.forceFail,
         iceTimeoutMs: this.opts.iceTimeoutMs,
         micProcessing: s.ptt.processing,
-        micSettings: s.ptt.micSettings,
+        micSettings: reportMicSettings(s.ptt.micSettings),
         lifecycle: s.life,
       },
       room: s.room,

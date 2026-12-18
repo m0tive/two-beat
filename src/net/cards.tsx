@@ -5,6 +5,7 @@ import { PATH_TEXT, type PathKind } from './iceStats.ts';
 import { inviteUrl, sharedParams } from './options.ts';
 import { NETWORK_ANSWERS } from './protocol.ts';
 import { PROBES, probesVerdict, type ProbeSide } from './probes.ts';
+import { combineReports } from './reportShare.ts';
 import { digest, linkReportToJson, type PathSummary } from './report.ts';
 import { qrSvg } from './qr.ts';
 import { link, type LinkState } from './session.ts';
@@ -740,6 +741,14 @@ export function LinkReportCard() {
           Download link-report.json
         </button>
       </div>
+      {s.role === 'host' && (
+        <PeerReportControls make={make} setMsg={setMsg} setManual={setManual} />
+      )}
+      {s.role === 'guest' && s.peerReport.sentAt !== null && (
+        <p className="summary">
+          Report sent to the host at {new Date(s.peerReport.sentAt).toLocaleTimeString()}.
+        </p>
+      )}
       {msg && (
         <p className="summary" role="status">
           {msg}
@@ -765,5 +774,88 @@ export function LinkReportCard() {
         Build {__COMMIT__} · {__BUILD_TIME__}
       </p>
     </section>
+  );
+}
+
+/** Host only: pull the guest's report over the data channel, then copy or share both together. */
+function PeerReportControls({
+  make,
+  setMsg,
+  setManual,
+}: {
+  make: () => Promise<string>;
+  setMsg: (m: string) => void;
+  setManual: (t: string | null) => void;
+}) {
+  const s: LinkState = useLink();
+  const pr = s.peerReport;
+  const connected = s.stage === 'connected';
+  const both = async (): Promise<string> =>
+    combineReports(JSON.parse(await make()), pr.text ? JSON.parse(pr.text) : null);
+  const copy = (getText: () => Promise<string>, what: string): void =>
+    void getText().then((text) =>
+      copyText(text).then((ok) => {
+        setMsg(
+          ok ? `Copied ${what}. Paste it into a message.` : 'Copy failed. Select the text below.',
+        );
+        setManual(ok ? null : text);
+      }),
+    );
+  return (
+    <div className="peer-report">
+      <div className="report-buttons">
+        <button
+          type="button"
+          className="btn primary"
+          disabled={!connected || pr.status === 'waiting'}
+          onClick={() => link.requestPeerReport()}
+        >
+          {pr.status === 'received' ? "Refresh guest's report" : "Get guest's report"}
+        </button>
+        {pr.status === 'received' && (
+          <>
+            <button type="button" className="btn" onClick={() => copy(both, 'both reports')}>
+              Copy both reports
+            </button>
+            {canShareText() && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  void both().then((text) =>
+                    shareText('Two Beat link reports (both phones)', text).then((ok) =>
+                      setMsg(ok ? 'Shared.' : 'Share was cancelled.'),
+                    ),
+                  )
+                }
+              >
+                Share both reports
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void both().then((text) => downloadText(text, 'link-reports.json'))}
+            >
+              Download link-reports.json
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => copy(() => Promise.resolve(pr.text ?? ''), "the guest's report")}
+            >
+              Copy guest only
+            </button>
+          </>
+        )}
+      </div>
+      <p className="summary" role="status">
+        {pr.status === 'idle' && "The guest's report can be fetched over the connection."}
+        {pr.status === 'waiting' && "Waiting for the guest's report..."}
+        {pr.status === 'received' &&
+          `Guest's report received at ${new Date(pr.at ?? 0).toLocaleTimeString()}.`}
+        {pr.status === 'failed' && `Could not get the guest's report: ${pr.error ?? 'failed'}.`}
+      </p>
+    </div>
   );
 }

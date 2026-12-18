@@ -20,10 +20,9 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - add a $1 budget alert;
   - send the Worker URL, so it can go into `VITE_ICE_URL`.
 - **Network tests for step 0b** (`#/link`):
-  - phone hotspot: confirms whether the mesh router blocks phone-to-phone traffic;
   - Chrome on both phones;
   - check the mesh app for client isolation or a guest network;
-  - once the relay is live, rerun on the same Wi-Fi, on different networks and on mobile data, and send both reports.
+  - once the relay is live, rerun on the same Wi-Fi, on different networks and on mobile data, and send both reports. The host's report card now has "Get guest's report" (pulled over the data channel), so copy, share or download both from the host phone.
 - **Playtests:**
   - M0 emphasis scoring and the live edge glow, on Android and iPhone;
   - Sonnet 18 with the reference reading;
@@ -71,6 +70,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
+- Step 0b hotspot test (two Android phones, Firefox): connected directly first try (data 241 ms, audio 459 ms) and survived a 17 s app switch, so the home mesh router is what blocks phone-to-phone traffic. Follow-ups fixed from that report: an audio path to a hidden LAN peer (host to prflx) was labelled "across the internet", now "same network"; the mic held open while connecting asked for default processing, which Firefox forced onto the push-to-talk mic (echo cancellation, noise suppression, auto gain on), so every link-page mic now uses the same constraints; the report no longer includes the mic's device and group IDs. Still to watch: ~110-120 ms round trip on the hotspot, and the data link reading "disconnected" after the app switch while messages still flowed.
+- Host can pull the guest's link report over the data channel (`report-request` / `report-part` messages, 12 KB parts, 256 KB cap, 8 s timeout) and copy, share or download one JSON with both phones labelled (`net/reportShare.ts`). Untested over a real connection (broker blocked in the sandbox).
 - QR code of the invite link on the `#/link` Invite card (`uqr`, error correction M, inline SVG built from the module matrix in `net/qr.ts`), so the second phone can scan instead of being sent the link.
 - Player pins (`pins.ts`, styles `?pins=a|b|c|d`, Debug cycle button) replace the pink selection ring: HTML markers above each head, projected every frame without React state, shown once the actors have landed. Default style d (number badge, picked by the owner); off screen only your own pins stay, clamped to the edge with an arrow.
 

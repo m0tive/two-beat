@@ -30,6 +30,9 @@ export type LinkMsg =
   | { t: 'probe-ack'; probe: number }
   | { t: 'probe-go'; probe: number }
   | { t: 'probe-result'; probe: number; side: ProbeSide }
+  | { t: 'report-request'; id: number }
+  | { t: 'report-part'; id: number; i: number; n: number; data: string }
+  | { t: 'report-error'; id: number; reason: string }
   | { t: 'bye'; reason: string };
 
 const TYPES = new Set([
@@ -47,6 +50,9 @@ const TYPES = new Set([
   'probe-ack',
   'probe-go',
   'probe-result',
+  'report-request',
+  'report-part',
+  'report-error',
   'bye',
 ]);
 

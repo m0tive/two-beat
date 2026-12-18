@@ -140,6 +140,10 @@ export function pathKind(p: SelectedPair | null): PathKind {
   if (!p) return 'unknown';
   if (p.local.type === 'relay' || p.remote.type === 'relay') return 'relayed';
   if (p.local.type === 'host' && p.remote.type === 'host') return 'same-network';
+  // A peer-reflexive remote seen from a private host address is almost always the other phone
+  // on the same LAN whose host candidate was hidden (mDNS) and learned during the checks.
+  if (p.local.type === 'host' && p.local.addressKind === 'private' && p.remote.type === 'prflx')
+    return 'same-network';
   if (p.local.type === 'unknown' || p.remote.type === 'unknown') return 'unknown';
   return 'direct-via-nat';
 }
