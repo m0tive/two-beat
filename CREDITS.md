@@ -11,5 +11,8 @@ Public-domain material needs no credit, but we give it anyway.
 - **Permanent Marker**, Copyright 2010 Font Diner, Inc., [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), via [`@fontsource/permanent-marker`](https://fontsource.org/fonts/permanent-marker).
 - **Kalam**, Copyright 2014 Indian Type Foundry, [SIL Open Font License 1.1](https://openfontlicense.org/), via [`@fontsource/kalam`](https://fontsource.org/fonts/kalam).
 
+## Libraries
+- [`uqr`](https://github.com/unjs/uqr) (MIT licence), QR code encoder for the invite link on `#/link`.
+
 ## Texts
 - *Hamlet* (Shakespeare), the "To be, or not to be" speech. Public domain.

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { copyText, canShareText, downloadText, shareText } from '../report/actions.ts';
 import { relayLine } from './iceConfig.ts';
 import { PATH_TEXT, type PathKind } from './iceStats.ts';
@@ -6,6 +6,7 @@ import { inviteUrl, sharedParams } from './options.ts';
 import { NETWORK_ANSWERS } from './protocol.ts';
 import { PROBES, probesVerdict, type ProbeSide } from './probes.ts';
 import { digest, linkReportToJson, type PathSummary } from './report.ts';
+import { qrSvg } from './qr.ts';
 import { link, type LinkState } from './session.ts';
 import { useLink } from './useLink.ts';
 
@@ -126,6 +127,24 @@ export function StartCard({
 
 // ---- 2. Invite ---------------------------------------------------------------------------------
 
+function QrCode({ text }: { text: string }) {
+  const { size, path } = useMemo(() => qrSvg(text), [text]);
+  return (
+    <figure className="qr">
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        role="img"
+        aria-label="QR code for the invite link"
+        shapeRendering="crispEdges"
+      >
+        <rect width={size} height={size} fill="#fff" />
+        <path d={path} fill="#000" />
+      </svg>
+      <figcaption>Scan with the other phone</figcaption>
+    </figure>
+  );
+}
+
 export function InviteCard({ params }: { params: URLSearchParams }) {
   const s = useLink();
   const [msg, setMsg] = useState('');
@@ -147,6 +166,7 @@ export function InviteCard({ params }: { params: URLSearchParams }) {
         {s.room}
       </p>
       <p className="mono link-url">{url}</p>
+      <QrCode text={url} />
       <div className="report-buttons">
         <button
           type="button"

@@ -1151,6 +1151,25 @@ textarea.mono {
   letter-spacing: 0.12em;
   line-height: 1.1;
 }
+.qr {
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.qr svg {
+  width: 224px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: #fff;
+}
+.qr figcaption {
+  font-size: 0.9rem;
+}
 .link-url {
   margin: 0 0 12px;
   padding: 8px 10px;
