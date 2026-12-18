@@ -4,17 +4,13 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## In progress
 
-- **Cardboard-box restyle** (DESIGN §15): landed in the working tree, awaiting review. Box (open-topped cuboid: full-height walls with rims, front frame with the wobbly cut-card opening about 4.2 x 2.4 actors inset on all sides, floor out to the walls so the wings are hidden strips behind the side bars where puppets (x to 8.8) can wait, backdrop painted wall to wall up to the rim, label/sticker/arrows/tape decals, pencil guide), lawn and garden; four layers (front hedge and crate, four actor lanes 0.1 apart with two extra puppets Jester and Squire, angled main scenery, backdrop); long-lens camera with a vertical stretch to match the mock-ups; retuned look-around. Card, floorboards, lawn and garden are one GLSL bake program (mode uniform) rendered once at load into small render targets (1024x512 floor, 512x512 card, small lawn/garden, no mips on the blurred ones). Loader groups box+lawn, scenery, actors, with per-step compile and GPU upload tasks, a timer that drives reveals without rAF, and a 5 s GPU-step watchdog. URL switches for device A/B: `?gl-mips=0`, `?gl-tex=bitmap|data`, `?gl-compile=async|sync|lazy`, `?gl-pr=1`. Open: real drawn art for puppets and scenery; phone GPU timings of the new bakes and choosing defaults for the gl-* switches from device data (defaults are only measured in software GL); the wide shot now frames the whole box plus lawn beyond the rim (about half the opening wide, not 40%); masking tape removed, one parcel-tape strip over the top edge; re-check the framing on real phones. Supersedes the theatre polish items below.
-- **M1 polish** (`#/m1`), after the rework landed:
-  - when zoomed, hide or shrink the near audience rows and the stage lip (they fill the bottom third);
-  - less roof in the wide shot (`WIDE_FIT` / `WIDE_FOCUS_Y` in `cameraRig.ts`);
-  - the lamp cones look beige;
-  - torsos are boxy;
-  - a hold-point prop (peg);
-  - check real fps and touch hit sizes on a phone;
-  - Back while loading: it was only slow, and hidden during the font wait. The router's navigation is a React transition that competed with the paint queue (about 0.8 s from tap to landing at 6x throttle), and Back did not exist until fonts were in. Now Back is there from the first frame and, on press, aborts everything first (AbortSignal checked between paint tasks, font wait cancelled, render loop stopped, geometries/materials/textures/renderer disposed, `forceContextLoss`); popstate does the same. About 130-200 ms to landing at 6x throttle; `window.__twoBeatLive` counters (loops, pumps, renderers) read 0 afterwards. Still open: the lazy route chunk shows nothing for the first moments, so Back cannot exist before it arrives.
-  - look around in the wide shot (`lookAround.ts`): drag on empty stage pans, pinch zooms about the midpoint, wheel / ctrl+wheel zooms; rubber-banded and capped, springs back underdamped on release. A second finger on empty stage during a puppet drag is ignored. Not in the zoomed shot. Needs a feel check on a real phone (caps `LOOK_CAP`, spring `LOOK_RELEASE`).
-  - startup (phone: long black screen; Firefox Android took ~95 s to finish painting): reworked to a blocking "Setting the stage…" loader. Web fonts are awaited first (3 s timeout, spinner only); the art is painted with real crayon textures in a time-budgeted loop (35 ms slices, MessageChannel yield, no idle callbacks, no full render per frame while loading) in three reveal groups: floor+house, then scenery, then actors, each fading and sliding in. Nothing on the stage is touchable until all three are in; Back stays. The Debug panel (shown when ready) has the build, per-group timings and a Copy details button (JSON); after 8 s of loading the loader offers Copy details too. Firefox renders at pixel ratio 1.5 and no MSAA. Still open: confirm the new timings on the real phone (Firefox and Chrome) with Copy details; chromium 4x throttle with software GL is ~2.5-2.9 s, short of the 2 s goal; OffscreenCanvas / ImageBitmap uploads are the next lever.
+- **M1 wrap-up** (`#/m1`, DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:
+  - real drawn art for the puppets and scenery (the crayon placeholders stand in; torsos still read boxy);
+  - pick defaults for the `gl-*` switches from real-phone Copy details reports (only measured in software GL so far);
+  - edge cases: a planted foot's knee flips in one frame on a facing flip; a hand drag during a facing flip can grab the other arm;
+  - pins: overlap when actors stand close; they don't shrink with depth, so back-lane pins look detached;
+  - re-check the deepest crouch (softened to −0.9, once looked cross-legged) and the pan speed (`LOOK_PAN_GAIN` 1.6) on a phone;
+  - the lazy route chunk shows a blank screen for a moment, so Back can't exist before it arrives.
 
 ## Waiting on the owner
 
@@ -32,7 +28,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - M0 emphasis scoring and the live edge glow, on Android and iPhone;
   - Sonnet 18 with the reference reading;
   - iPhone: rerun the speaker-routing card, and check whether audio returns to normal loudness after the mic closes;
-  - M1 on a real phone, once the rework lands: fps (debug panel), drag feel, zoom.
+  - M1 on a real phone: fps (Debug panel), drag and pinch feel, touch hit sizes, pin sizes, and the loader timings via Copy details (Firefox and Chrome).
 
 ## Next
 
