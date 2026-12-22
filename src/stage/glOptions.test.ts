@@ -25,6 +25,7 @@ describe('glOptions', () => {
       box: 'flaps',
       grass: 'tufts',
       grassN: 300,
+      garden: true,
       edge: 'parallax',
     });
     expect(parseGlOptions('gl-tex=data&gl-compile=lazy').tex).toBe('data');
@@ -35,6 +36,15 @@ describe('glOptions', () => {
     expect(parseGlOptions('?box=flaps').box).toBe('flaps');
     expect(parseGlOptions('box=lid').box).toBe('flaps');
     expect(readGlOptions({ search: '', hash: '#/m1?box=open' }).box).toBe('open');
+  });
+
+  it('reads the garden switch: on by default, only "off" turns it off', () => {
+    expect(parseGlOptions('').garden).toBe(true);
+    expect(parseGlOptions('garden=on').garden).toBe(true);
+    expect(parseGlOptions('?garden=off').garden).toBe(false);
+    expect(parseGlOptions('garden=maybe').garden).toBe(true);
+    expect(readGlOptions({ search: '', hash: '#/m1?garden=off' }).garden).toBe(false);
+    expect(describeGlOptions(parseGlOptions('garden=off'))).toContain('garden=off');
   });
 
   it('reads the edge mode, and falls back to the parallax', () => {
@@ -71,7 +81,7 @@ describe('glOptions', () => {
 
   it('describes the options for the debug panel', () => {
     expect(describeGlOptions(DEFAULT_GL_OPTIONS)).toBe(
-      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu box=flaps grass=tufts grass-n=auto edge=parallax',
+      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu box=flaps grass=tufts grass-n=auto garden=on edge=parallax',
     );
   });
 });

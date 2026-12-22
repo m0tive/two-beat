@@ -16,6 +16,9 @@
  *                                    sparse blade-fan and daisy sprites and a grass strip along the
  *                                    box base
  *   grass-n=<count>                  how many accent sprites (default 320, 0 to 20000)
+ *   garden=on|off                    the far garden (default on): a weathered fence, flowerbeds and a
+ *                                    tree trunk painted at the back of the lawn, loaded after the
+ *                                    stage; `off` keeps the flat grey-green placeholder
  *   edge=flat|parallax               the corrugated cut edge of the box: the baked cross-section
  *                                    alone, or with a view-dependent depth shift in the hollows
  *   box=frame|open|flaps             the box front (not a GL switch, but read the same way): the
@@ -48,6 +51,8 @@ export interface GlOptions {
   grass: GrassMode;
   /** Tuft card count override, or null for the default. */
   grassN: number | null;
+  /** The far garden (fence, flowerbeds, tree trunk) behind the lawn. */
+  garden: boolean;
   /** Corrugated cut edge: just the baked picture, or with the view-dependent depth shift. */
   edge: EdgeMode;
 }
@@ -61,6 +66,7 @@ export const DEFAULT_GL_OPTIONS: GlOptions = {
   box: 'flaps',
   grass: 'tufts',
   grassN: null,
+  garden: true,
   edge: 'parallax',
 };
 
@@ -80,6 +86,7 @@ export function parseGlOptions(query: string): GlOptions {
     canvas: pick(q.get('gl-canvas'), ['cpu', 'gpu'], 'cpu'),
     box: pick(q.get('box'), BOX_VARIANTS, 'flaps'),
     grass: pick(q.get('grass'), ['flat', 'base', 'tufts'], 'tufts'),
+    garden: q.get('garden') !== 'off',
     edge: pick(q.get('edge'), ['flat', 'parallax'], 'parallax'),
     grassN: /^\d+$/.test(gnRaw) && gn <= MAX_GRASS_N ? gn : null,
     pr: q.has('gl-pr') && Number.isFinite(pr) && pr >= 0.5 && pr <= 4 ? pr : null,
@@ -93,5 +100,5 @@ export function readGlOptions(loc: { search: string; hash: string } = window.loc
 }
 
 export function describeGlOptions(o: GlOptions): string {
-  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas} box=${o.box} grass=${o.grass} grass-n=${o.grassN ?? 'auto'} edge=${o.edge}`;
+  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas} box=${o.box} grass=${o.grass} grass-n=${o.grassN ?? 'auto'} garden=${o.garden ? 'on' : 'off'} edge=${o.edge}`;
 }
