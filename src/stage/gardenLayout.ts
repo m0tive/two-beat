@@ -22,7 +22,7 @@ export const GARDEN = {
   fenceH: 8,
   fenceExtraH: 10,
   /** The trunk: an upright body with the roots lying on the lawn in front of it. */
-  trunk: { x: -14.5, z: -23.5, bodyW: 9.14, bodyH: 8, rootDepth: 4, extraH: 8 },
+  trunk: { x: -14.5, z: -23.5, bodyW: 11.2, bodyH: 8, rootDepth: 11, extraH: 8 },
   /** Draw order, after the box shadow (1) and before the lawn sprites (2, 3). */
   orderFoliage: -2,
   orderTrunk: -1,
@@ -38,17 +38,17 @@ export interface Bed {
   phase: number;
 }
 
-/** Left to right: a small bed by the trunk, then an open stretch of lawn, then a long bed. */
+/** Left to right: a long bed behind and beside the trunk, a small one, an open stretch of lawn, a long bed. */
 export const BEDS: readonly Bed[] = [
-  { x0: -29.5, x1: -20, back: -30.3, depth: 4.4, phase: 1.1 },
-  { x0: -2.6, x1: 4.2, back: -30.4, depth: 5.0, phase: 0.2 },
-  { x0: 12, x1: 29.5, back: -30.4, depth: 5.6, phase: 2.4 },
+  { x0: -30.5, x1: -9, back: -30.6, depth: 6, phase: 1.1 },
+  { x0: -2.6, x1: 4.2, back: -30.6, depth: 5.4, phase: 0.2 },
+  { x0: 12, x1: 30, back: -30.6, depth: 6.2, phase: 2.4 },
 ];
 
 /** Cells of the foliage atlas (4 across, 2 down, each CELL px square). */
 export const CELL = 128;
 export const ATLAS_COLS = 4;
-export const ATLAS_ROWS = 2;
+export const ATLAS_ROWS = 3;
 export const Cell = {
   clumpDark: 0,
   clumpMid: 1,
@@ -58,6 +58,10 @@ export const Cell = {
   daisyPale: 5,
   soil: 6,
   fringe: 7,
+  clumpTop: 8,
+  daisyC: 9,
+  clumpDark2: 10,
+  fringeDark: 11,
 } as const;
 export type CellId = (typeof Cell)[keyof typeof Cell];
 
@@ -85,89 +89,101 @@ export function bedFrontZ(b: Bed, x: number): number {
   return b.back + b.depth * bedTaper((x - b.x0) / (b.x1 - b.x0), b.phase);
 }
 
-const CLUMPS = [Cell.clumpDark, Cell.clumpMid, Cell.clumpLight] as const;
+/** Clump cells for each row of a bed, back (dark) to front (light). */
+const ROW_CLUMPS: readonly (readonly CellId[])[] = [
+  [Cell.clumpDark, Cell.clumpDark2],
+  [Cell.clumpDark2, Cell.clumpMid],
+  [Cell.clumpMid, Cell.clumpDark2, Cell.clumpMid],
+  [Cell.clumpMid, Cell.clumpLight],
+  [Cell.clumpLight, Cell.clumpTop, Cell.clumpMid],
+  [Cell.clumpTop, Cell.clumpLight],
+];
+const ROW_FRACTIONS = [0.05, 0.22, 0.4, 0.58, 0.76, 0.92] as const;
+const FLOWERS = [Cell.daisyA, Cell.daisyA, Cell.daisyB, Cell.daisyB, Cell.daisyC] as const;
 
 /**
  * All the sprites of the beds and the fence foot, back to front (the mesh is drawn in this order
- * with no depth write). Seeded: the garden is the same every load.
+ * with no depth write). Seeded: the garden is the same every load. Each bed is a mound: rows of
+ * dense foliage, tallest and darkest at the fence and lower and lighter toward the front edge, a
+ * broken sliver of soil and a ragged fringe along the front only, and flowers at varied heights in
+ * loose clusters that keep their distance from each other.
  */
 export function layoutSprites(seed = 11): Sprite[] {
   const rng = makeRng(seed);
   const out: Sprite[] = [];
   const j = (a: number, b: number) => a + (b - a) * rng();
   const tint = (): [number, number, number] => {
-    const k = j(0.9, 1.07);
-    const w = j(-0.05, 0.05);
+    const k = j(0.93, 1.06);
+    const w = j(-0.04, 0.04);
     return [k * (1 + w), k, k * (1 - w)];
   };
   const add = (s: Omit<Sprite, 'flip' | 'tint'>) =>
     out.push({ ...s, flip: rng() < 0.5, tint: tint() });
-  // A ragged fringe along the foot of the fence: dark under it, so it never reads as a hard line.
-  for (let x = -GARDEN.fenceHalfW + 1; x < GARDEN.fenceHalfW - 1; x += j(2.3, 3.2))
+  // A low, ragged, opaque dark green line along the foot of the fence.
+  for (let x = -GARDEN.fenceHalfW + 1; x < GARDEN.fenceHalfW - 1; x += j(2.2, 2.9))
     add({
-      cell: Cell.fringe,
+      cell: Cell.fringeDark,
       x,
       y: LAWN.y,
-      z: GARDEN.fenceZ + 0.8 + rng() * 0.4,
-      w: j(3.2, 4.2),
-      h: j(2.6, 3.4),
+      z: GARDEN.fenceZ + 0.8 + rng() * 0.3,
+      w: j(3.6, 4.4),
+      h: j(2.0, 2.5),
     });
   for (const bed of BEDS) {
     const span = bed.x1 - bed.x0;
-    // Foliage in three rows, dark at the back to light at the front; thinner at the tapering ends.
-    const rows = [0.18, 0.55, 0.92] as const;
-    rows.forEach((fr, r) => {
-      for (let x = bed.x0 + j(0, 0.8); x < bed.x1; x += j(1, 1.6)) {
-        const t = (x - bed.x0) / span;
-        const d = bedTaper(t, bed.phase);
-        if (d * fr * bed.depth < 0.5 && r > 0) continue;
-        const dark = r === 0 ? 0.65 : r === 1 ? 0.2 : 0.05;
-        const pick = rng() < dark ? 0 : rng() < (r === 2 ? 0.55 : 0.3) ? 2 : 1;
-        const s = j(0.85, 1.25) * (r === 0 ? 1.1 : 1);
+    ROW_FRACTIONS.forEach((fr, r) => {
+      const cells = ROW_CLUMPS[r] as readonly CellId[];
+      for (let x = bed.x0 + j(0, 0.8); x < bed.x1; x += j(0.9, 1.4)) {
+        const d = bedTaper((x - bed.x0) / span, bed.phase);
+        if (d * fr * bed.depth < 0.4 && r > 0) continue;
+        const s = (1.5 - 0.75 * fr) * j(0.92, 1.12) * (0.65 + 0.35 * Math.min(1, d * 1.6));
         add({
-          cell: CLUMPS[pick],
+          cell: cells[Math.floor(rng() * cells.length)] as CellId,
           x: x + j(-0.3, 0.3),
           y: LAWN.y,
-          z: bed.back + bed.depth * d * fr + j(-0.15, 0.15),
-          w: 4.2 * s,
-          h: 3.9 * s,
+          z: bed.back + bed.depth * d * fr + j(-0.1, 0.1),
+          w: 4.0 * s,
+          h: 3.7 * s,
         });
       }
     });
-    // Flowers on top of the foliage, a bit higher on the rows at the back.
-    const n = Math.round(span / 1.7);
-    for (let i = 0; i < n; i++) {
-      const t = (i + rng() * 0.8 + 0.1) / n;
-      const x = bed.x0 + span * t;
-      const d = bedTaper(t, bed.phase);
-      const fr = j(0.25, 0.95);
-      const pale = rng() < 0.28;
-      const cell = pale ? Cell.daisyPale : rng() < 0.5 ? Cell.daisyA : Cell.daisyB;
-      const w = pale ? j(1.5, 2.1) : j(2.5, 3.3);
-      const baseY = Math.max(w / 2 + 0.15, pale ? j(0.5, 1.4) : j(1.2, 2.5) * (1.1 - fr * 0.4));
+    // Flowers, kept apart (centres at least most of a flower width from each other).
+    const placed: { x: number; y: number; w: number }[] = [];
+    const tries = Math.round(span * 4);
+    for (let t = 0; t < tries && placed.length < span / 1.1; t++) {
+      const fx = bed.x0 + 0.8 + (span - 1.6) * rng();
+      const tt = (fx - bed.x0) / span;
+      const d = bedTaper(tt, bed.phase);
+      if (d < 0.35) continue;
+      const fr = j(0.2, 0.95);
+      const pale = rng() < 0.22;
+      const w = pale ? j(1.0, 1.3) : j(1.5, 2.0);
+      const cy = pale ? j(0.9, 2.2) : j(1.5, 3.7) * (1.15 - fr * 0.45);
+      if (placed.some((p) => Math.hypot(p.x - fx, p.y - cy) < 0.95 * ((p.w + w) / 2) + 0.15))
+        continue;
+      placed.push({ x: fx, y: cy, w });
       add({
-        cell,
-        x,
-        y: LAWN.y + baseY - w / 2,
-        z: bed.back + bed.depth * d * fr + 1.7,
+        cell: pale ? Cell.daisyPale : (FLOWERS[Math.floor(rng() * FLOWERS.length)] as CellId),
+        x: fx,
+        y: LAWN.y + cy - w / 2,
+        z: bed.back + bed.depth * d * fr + 1.2,
         w,
         h: w,
       });
     }
-    // The soil sliver along the front edge, and a ragged fringe of blades over it.
+    // A broken sliver of dark soil and a ragged fringe along the front only.
     for (let x = bed.x0 + 0.4; x < bed.x1 - 0.2; x += 2.6) {
-      const z = bedFrontZ(bed, x);
-      add({ cell: Cell.soil, x, y: LAWN.y, z: z + 0.55, w: j(3.4, 4.2), h: 1.1 });
+      if (rng() < 0.3) continue;
+      add({ cell: Cell.soil, x, y: LAWN.y, z: bedFrontZ(bed, x) + 0.55, w: j(3.0, 4.0), h: 1.0 });
     }
-    for (let x = bed.x0 + 0.8; x < bed.x1 - 0.5; x += j(1.8, 2.8)) {
-      const z = bedFrontZ(bed, x);
+    for (let x = bed.x0 + 0.8; x < bed.x1 - 0.5; x += j(1.8, 2.6)) {
       add({
         cell: Cell.fringe,
         x,
         y: LAWN.y,
-        z: z + 0.7 + rng() * 0.15,
+        z: bedFrontZ(bed, x) + 0.75 + rng() * 0.15,
         w: j(2.6, 3.4),
-        h: j(2.0, 2.7),
+        h: j(1.8, 2.4),
       });
     }
   }
@@ -197,10 +213,10 @@ export function cellUv(
 
 /** Texture sizes (px) and what they cost: a budget the tests keep. */
 export const TEX = {
-  fence: { w: 1024, h: 64 },
+  fence: { w: 768, h: 48 },
   atlas: { w: ATLAS_COLS * CELL, h: ATLAS_ROWS * CELL },
-  /** Body (upright) on top, roots (lying on the lawn) below, 28 px per world unit. */
-  trunk: { w: 256, h: 336, bodyH: 224 },
+  /** Body (upright) on top, roots (lying on the lawn) below, 20 px per world unit across. */
+  trunk: { w: 224, h: 272, bodyH: 160 },
 } as const;
 
 /** Bytes of RGBA textures with a full mip chain. */

@@ -48,11 +48,11 @@ describe('garden layout', () => {
 
   it('keeps every sprite inside the fence and between the fence and the trunk line', () => {
     expect(sprites.length).toBeGreaterThan(60);
-    expect(sprites.length).toBeLessThan(400);
+    expect(sprites.length).toBeLessThan(700);
     for (const s of sprites) {
       expect(Math.abs(s.x)).toBeLessThan(GARDEN.fenceHalfW);
       expect(s.z).toBeGreaterThan(GARDEN.fenceZ);
-      expect(s.z).toBeLessThan(GARDEN.trunk.z);
+      expect(s.z).toBeLessThan(GARDEN.trunk.z - 0.3);
     }
   });
 
@@ -70,7 +70,35 @@ describe('garden layout', () => {
 
   it('has flowers of three kinds and soil', () => {
     const kinds = new Set(sprites.map((s) => s.cell));
-    for (const c of [3, 4, 5, 6]) expect(kinds.has(c as 3)).toBe(true);
+    for (const c of [3, 4, 5, 6, 7, 11]) expect(kinds.has(c as 3)).toBe(true);
+  });
+
+  it('keeps flowers apart and at 60% of the old size', () => {
+    const fl = sprites.filter((s) => (s.cell >= 3 && s.cell <= 5) || s.cell === 9);
+    expect(fl.length).toBeGreaterThan(20);
+    for (const f of fl) expect(f.w).toBeLessThanOrEqual(2.0);
+    for (let i = 0; i < fl.length; i++)
+      for (let k = i + 1; k < fl.length; k++) {
+        const a = fl[i] as (typeof fl)[number];
+        const b = fl[k] as (typeof fl)[number];
+        const d = Math.hypot(a.x - b.x, a.y + a.h / 2 - (b.y + b.h / 2));
+        // Beds that share no x never clash; within a bed centres keep most of a flower width apart.
+        expect(d, `${a.x},${b.x}`).toBeGreaterThan(0.6 * ((a.w + b.w) / 2));
+      }
+  });
+
+  it('is a deep mound: rows of foliage from the fence to the front, tallest at the back', () => {
+    const b = BEDS[2] as (typeof BEDS)[number];
+    const inBed = sprites.filter(
+      (s) => (s.x > b.x0 + 3 && s.x < b.x1 - 3 && s.cell <= 2) || (s.cell === 8 && s.x > b.x0 + 3),
+    );
+    expect(inBed.length).toBeGreaterThan(30);
+    const back = inBed.filter((s) => s.z < b.back + 1.5);
+    const front = inBed.filter((s) => s.z > b.back + 4);
+    expect(back.length).toBeGreaterThan(5);
+    expect(front.length).toBeGreaterThan(5);
+    const mean = (a: typeof inBed) => a.reduce((t, s) => t + s.h, 0) / a.length;
+    expect(mean(back)).toBeGreaterThan(mean(front));
   });
 
   it('stays inside the texture budget (about 1.5 MB with mips)', () => {
@@ -78,7 +106,7 @@ describe('garden layout', () => {
   });
 
   it('maps cells inside the atlas', () => {
-    for (let c = 0; c < 8; c++) {
+    for (let c = 0; c < 12; c++) {
       const u = cellUv(c as 0);
       expect(u.u0).toBeGreaterThanOrEqual(0);
       expect(u.u1).toBeLessThanOrEqual(1);

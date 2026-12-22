@@ -1369,6 +1369,7 @@ export class StageRenderer {
       if (rig) this.poseRig(rig, p);
     });
     const moving = this.stepReveals();
+    this.garden?.tick(performance.now());
     // Reveals that land in one frame share its timing entry (so none is lost).
     const tag = this.revealTags.length ? `render reveal ${this.revealTags.join('+')}` : null;
     this.revealTags.length = 0;

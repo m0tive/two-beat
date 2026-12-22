@@ -22,11 +22,16 @@ import type { LoadTask } from './loadPlan.ts';
 import { LAWN } from './set.ts';
 import { dataTexture, type PixelSource } from './textures.ts';
 
+/** Fade-in of the garden over the placeholder, ms. */
+const FADE_MS = 300;
+
 export interface Garden {
   /** Add this to the scene; it is hidden until `tasks` have all run. */
   group: Group;
   /** The loading steps, in order. The last one shows the garden and calls `onShown`. */
   tasks: LoadTask[];
+  /** Advance the fade-in (called each frame; cheap when idle). */
+  tick(now: number): void;
   dispose(): void;
 }
 
@@ -82,14 +87,15 @@ export function createGarden(d: GardenDeps): Garden {
     owned.push(x);
     return x;
   };
-  const mat = (opts: { opaque?: boolean; colors?: boolean }): MeshBasicMaterial =>
+  const mat = (opts: { colors?: boolean }): MeshBasicMaterial =>
     own(
       new MeshBasicMaterial({
         map: d.blank,
-        transparent: !opts.opaque,
-        depthWrite: !!opts.opaque,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
         vertexColors: !!opts.colors,
-        polygonOffset: !opts.opaque,
+        polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       }),
@@ -97,7 +103,7 @@ export function createGarden(d: GardenDeps): Garden {
   const y0 = LAWN.y;
 
   // Fence: one opaque plane, behind everything else.
-  const fenceMat = mat({ opaque: true });
+  const fenceMat = mat({});
   const fx = GARDEN.fenceHalfW;
   const fence = new Mesh(
     own(
@@ -173,6 +179,8 @@ export function createGarden(d: GardenDeps): Garden {
   trunk.renderOrder = GARDEN.orderTrunk;
   group.add(trunk);
 
+  let fadeStart = -1;
+  const fade = [fenceMat, foliageMat, trunkMat];
   let canvas: HTMLCanvasElement | null = null;
   let pending: PixelSource | null = null;
   // Drawing and softening are separate steps: each is short enough not to hold up a frame for long.
@@ -223,7 +231,7 @@ export function createGarden(d: GardenDeps): Garden {
     soften('fence', 1, 0, false),
     upload('fence', fenceMat, true),
     paint('foliage', drawAtlas),
-    soften('foliage', 2, 2, true),
+    soften('foliage', 3, 3, true),
     upload('foliage', foliageMat, false),
     paint('trunk', drawTrunk),
     soften('trunk', 2, 2, true),
@@ -232,8 +240,9 @@ export function createGarden(d: GardenDeps): Garden {
       name: 'show garden',
       group: 'actors',
       run: () => {
+        // One step: the whole garden appears, transparent, and fades in over FADE_MS.
         group.visible = true;
-        d.onShown();
+        fadeStart = performance.now();
       },
     },
   ];
@@ -241,6 +250,15 @@ export function createGarden(d: GardenDeps): Garden {
   return {
     group,
     tasks,
+    tick(now) {
+      if (fadeStart < 0) return;
+      const k = Math.min(1, Math.max(0, (now - fadeStart) / FADE_MS));
+      for (const m of fade) m.opacity = k;
+      if (k >= 1) {
+        fadeStart = -1;
+        d.onShown();
+      }
+    },
     dispose() {
       for (const o of owned) o.dispose();
       owned.length = 0;
