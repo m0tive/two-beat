@@ -753,3 +753,28 @@ describe('crouch and lift', () => {
     expect(p.limbs.legL.hold).toBeNull();
   });
 });
+
+describe('free arms on a moving actor', () => {
+  /** The furthest either forearm gets from hanging while the torso is dragged 3 units. */
+  const flung = (speed: number): number => {
+    const p = createPuppet(0, 'a', -3, 0);
+    for (let i = 0; i < 120; i++) stepPuppet(p, 1 / 60, { headLook: 'auto' });
+    let most = 0;
+    for (let i = 0; i < 180; i++) {
+      setTorsoTarget(p, -3 + Math.min(3, (speed * i) / 60), p.targetY);
+      stepPuppet(p, 1 / 60, { headLook: 'auto' });
+      for (const l of [p.limbs.armL, p.limbs.armR]) most = Math.max(most, Math.abs(l.a2));
+    }
+    return (most * 180) / Math.PI;
+  };
+
+  it('swings them loosely on a drag without flinging them out flat', () => {
+    expect(flung(5)).toBeGreaterThan(30);
+    expect(flung(5)).toBeLessThan(55);
+  });
+
+  it('swings them further on a quick jerk, still short of level', () => {
+    expect(flung(1000)).toBeGreaterThan(flung(5));
+    expect(flung(1000)).toBeLessThan(80);
+  });
+});

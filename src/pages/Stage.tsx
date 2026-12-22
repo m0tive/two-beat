@@ -14,7 +14,7 @@ import { buildDiagnostics } from '../stage/diagnostics.ts';
 import { loadFonts } from '../stage/fonts.ts';
 import { jointsOf } from '../stage/puppetSim.ts';
 import { headTopOf } from '../stage/costume.ts';
-import { COSTUMES } from '../stage/costumes.ts';
+import { nextCostume, readCast } from '../stage/castOptions.ts';
 import {
   layoutPin,
   nextPinStyle,
@@ -35,7 +35,6 @@ import {
   pointerDown,
   pointerMove,
   pointerUp,
-  PUPPET_NAMES,
   resetPoses,
   selectPuppet,
   setWide,
@@ -109,7 +108,7 @@ function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
   els.forEach((el, i) => {
     const p = sim.puppets[i];
     if (!el || !p) return;
-    const costume = COSTUMES[i];
+    const costume = sim.cast[i];
     if (!costume) return;
     const neck = jointsOf(p).neck;
     const s = toScreen(sim, neck.x, neck.y + headTopOf(costume) + 0.05, p.planeZ + 0.3);
@@ -139,6 +138,8 @@ export default function Stage() {
   const pinRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [pinStyle, setPinStyle] = useState<PinStyle>(() => pinStyleFrom(window.location.href));
 
+  /** Costume names by slot, for the pins and Debug buttons (the sim holds the costumes). */
+  const [names, setNames] = useState(() => readCast().map((c) => c.name));
   const [selected, setSelected] = useState(0);
   const [zoomed, setZoomed] = useState(false);
   /** The player has selected a puppet at least once this visit: the tap prompt is done. */
@@ -173,7 +174,8 @@ export default function Stage() {
     canvas.setAttribute('aria-label', 'Cardboard box stage with puppets');
     view.prepend(canvas);
     const abort = new AbortController();
-    const sim = createStageSim();
+    const sim = createStageSim(undefined, readCast());
+    setNames(sim.cast.map((c) => c.name));
     simRef.current = sim;
     sim.onSelect = setSelected;
     sim.onMode = (z) => {
@@ -415,6 +417,14 @@ export default function Stage() {
     window.setTimeout(() => setCopied(false), 2000);
   };
 
+  const cycleCostume = (slot: number) => {
+    const sim = simRef.current;
+    const current = sim?.cast[slot];
+    if (!sim || !current) return;
+    rendererRef.current?.dress(slot, nextCostume(current));
+    setNames(sim.cast.map((c) => c.name));
+  };
+
   const chooseLook = (l: HeadLook) => {
     const sim = simRef.current;
     if (sim) sim.headLook = l;
@@ -469,9 +479,9 @@ export default function Stage() {
             appear once the actors have landed, and never take a tap. */}
         {ready && (
           <div className={`pins pins-${pinStyle}`} aria-hidden="true">
-            {PUPPET_NAMES.map((n, i) => (
+            {names.map((n, i) => (
               <div
-                key={n}
+                key={i}
                 className="pin"
                 data-slot={i}
                 ref={(el) => {
@@ -523,10 +533,10 @@ export default function Stage() {
               </button>
             </div>
             <div className="stage-debug-row">
-              {PUPPET_NAMES.map((n, i) => (
+              {names.map((n, i) => (
                 <button
                   type="button"
-                  key={n}
+                  key={i}
                   className={selected === i && zoomed ? 'chosen' : ''}
                   onClick={() => simRef.current && selectPuppet(simRef.current, i)}
                 >
@@ -540,6 +550,14 @@ export default function Stage() {
               >
                 Wide
               </button>
+            </div>
+            <div className="stage-debug-row">
+              <span>Cast (tap to change):</span>
+              {names.map((n, i) => (
+                <button type="button" key={i} onClick={() => cycleCostume(i)}>
+                  P{i + 1} {n}
+                </button>
+              ))}
             </div>
             <div className="stage-debug-row">
               <span>Placeholder line:</span>

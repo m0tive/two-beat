@@ -7,6 +7,7 @@
 import type { Ctx, Rng } from './crayon.ts';
 import {
   HEAD_H,
+  PART_BY_ID,
   PARTS,
   segEnd,
   type PartId,
@@ -55,6 +56,11 @@ export interface Extra {
   x: number;
   y: number;
   box: Box;
+  /**
+   * The piece swings about its pivot as the actor is moved (a bell on a hat point). All dangling
+   * pieces of one actor share one small spring (`PuppetState.dangle`).
+   */
+  dangle?: boolean;
 }
 
 export type PartCell = PartSpec['cell'];
@@ -66,7 +72,10 @@ export interface Costume {
   cells: Record<string, CellArt>;
   /** Size changes to the shared skeleton's quads. */
   size?: Partial<Record<PartCell, { w?: number; len?: number; over?: number }>>;
-  /** A part with art of its own instead of its shared cell (e.g. odd left and right legs). */
+  /**
+   * A part with art of its own instead of its shared cell (e.g. odd left and right legs). L and R
+   * are the screen sides of an actor facing right; arm art goes with the arm when it turns.
+   */
   partCell?: Partial<Record<PartId, string>>;
   extras: readonly Extra[];
   /** Height of the top of the head or hat above the neck, for the player's pin. */
@@ -80,6 +89,17 @@ export interface Costume {
 
 export const cellOf = (costume: Costume, spec: PartSpec): string =>
   costume.partCell?.[spec.id] ?? spec.cell;
+
+/**
+ * The cell a part's quad wears for this facing. A turn swaps the two arms across the body (see
+ * `setFacing`), so facing left each shoulder wears the other arm's art: it stays with the actual
+ * arm. Legs never swap.
+ */
+export function wornCell(costume: Costume, s: PartSpec, look: Side): string {
+  const arm = s.cell === 'upperArm' || s.cell === 'foreArm' || s.cell === 'hand';
+  if (!arm || look > 0) return cellOf(costume, s);
+  return cellOf(costume, PART_BY_ID[`${s.cell}${s.side < 0 ? 'R' : 'L'}` as PartId]);
+}
 
 /** The quad of a part: the shared skeleton's size with this costume's changes. */
 export function partBox(costume: Costume, s: PartSpec): Box {
@@ -194,7 +214,7 @@ export function poseQuads(
     q.y = pl.y;
     q.rot = pl.rot;
     q.layer = s.layer;
-    q.cell = cellOf(costume, s);
+    q.cell = wornCell(costume, s, p.look);
   }
   for (let i = 0; i < costume.extras.length; i++) {
     const e = costume.extras[i] as Extra;
@@ -224,7 +244,7 @@ export function poseQuads(
     span(q, e.box, f);
     q.x = from.x + e.x * f * c - e.y * s;
     q.y = from.y + e.x * f * s + e.y * c;
-    q.rot = rot;
+    q.rot = e.dangle ? rot + p.dangle.x : rot;
   }
   return quads;
 }

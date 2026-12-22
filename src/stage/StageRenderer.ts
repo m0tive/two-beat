@@ -48,9 +48,9 @@ import { drawBoxFoot, footQuads } from './boxFoot.ts';
 import { blobStrength, flapEdge, FOOT_SHIFT, sunDistance } from './sun.ts';
 import { addSunShade } from './sunMaterial.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
-import { makeQuads, poseQuads, quadCount, type Costume, type Quad } from './costume.ts';
-import { COSTUMES } from './costumes.ts';
-import { poseOf, type StageSim } from './stageSim.ts';
+import { makeQuads, poseQuads, quadCount, SLOTS, type Costume, type Quad } from './costume.ts';
+import { PARTS } from './skeleton.ts';
+import { dressSlot, poseOf, type StageSim } from './stageSim.ts';
 import { bitmapTexture, dataTexture, readPixels, toTexture, type PixelSource } from './textures.ts';
 import {
   DEFAULT_GL_OPTIONS,
@@ -155,6 +155,8 @@ interface PuppetRig {
 }
 
 const MARKERS = LIMB_IDS.length;
+/** Room for every part, one extra per slot and the markers, so any costume fits the same mesh. */
+const MAX_QUADS = PARTS.length + Object.keys(SLOTS).length + MARKERS;
 
 type BakeName = keyof typeof BAKE;
 
@@ -350,9 +352,7 @@ export class StageRenderer {
       this.buildBox();
       this.buildScenery();
     });
-    sim.puppets.forEach((p, i) =>
-      this.rigs.push(this.buildPuppet(p, COSTUMES[i % COSTUMES.length] as Costume)),
-    );
+    sim.puppets.forEach((p, i) => this.rigs.push(this.buildPuppet(p, sim.cast[i] as Costume)));
   }
 
   private track<T extends { dispose(): void }>(d: T): T {
@@ -812,18 +812,18 @@ export class StageRenderer {
       tasks.push({ name: `paint ${key}`, group, run: () => this.paintKey(key) });
       tasks.push({ name: `gpu upload ${key}`, group, run: () => this.uploadKey(key) });
     }
-    for (const rig of this.rigs) {
+    this.rigs.forEach((rig, slot) => {
       tasks.push({
         name: `paint atlas ${rig.name}`,
         group: 'actors',
-        run: () => this.stash(`atlas ${rig.name}`, drawAtlas(rig.costume).canvas),
+        run: () => this.stash(`atlas ${slot}`, drawAtlas(rig.costume).canvas),
       });
       tasks.push({
         name: `gpu upload atlas ${rig.name}`,
         group: 'actors',
-        run: () => this.uploadAtlas(rig),
+        run: () => this.uploadAtlas(slot, rig),
       });
-    }
+    });
     return orderTasks(tasks);
   }
 
@@ -1090,8 +1090,8 @@ export class StageRenderer {
     });
   }
 
-  private uploadAtlas(rig: PuppetRig) {
-    return this.upload(`atlas ${rig.name}`, 4, (tex) => {
+  private uploadAtlas(slot: number, rig: PuppetRig) {
+    return this.upload(`atlas ${slot}`, 4, (tex) => {
       rig.mat.map = tex;
       this.textured(rig.mat);
       rig.mat.needsUpdate = true;
@@ -1321,7 +1321,7 @@ export class StageRenderer {
   }
 
   private buildPuppet(p: PuppetState, costume: Costume): PuppetRig {
-    const quads = quadCount(costume) + MARKERS;
+    const quads = MAX_QUADS;
     const geo = this.track(new BufferGeometry());
     const pos = new BufferAttribute(new Float32Array(quads * 12), 3);
     const uv = new BufferAttribute(new Float32Array(quads * 8), 2);
@@ -1356,7 +1356,35 @@ export class StageRenderer {
     this.groups.actors.add(shadow);
     const rects = atlasRects(costume);
     const posed = makeQuads(costume);
+    geo.setDrawRange(0, (quadCount(costume) + MARKERS) * 6);
     return { mesh, pos, uv, rects, shadow, name: p.name, costume, quads: posed, mat };
+  }
+
+  /**
+   * Dress a slot's puppet in another costume, once the stage is ready: paint its atlas now (cached
+   * after the first time), swap the texture on the same mesh and free the old one.
+   */
+  dress(slot: number, costume: Costume) {
+    const rig = this.rigs[slot];
+    if (this.disposed || !this.ready || !rig) return;
+    const t0 = performance.now();
+    const atlas = drawAtlas(costume);
+    const tex = this.track(toTexture(atlas.canvas, { aniso: 4, mip: this.opts.mips }));
+    this.renderer.initTexture(tex);
+    const old = rig.mat.map;
+    rig.mat.map = tex;
+    if (old) {
+      this.disposables.splice(this.disposables.indexOf(old), 1);
+      old.dispose();
+    }
+    rig.costume = costume;
+    rig.name = costume.name;
+    rig.rects = atlas.rects;
+    rig.quads = makeQuads(costume);
+    rig.mesh.geometry.setDrawRange(0, (quadCount(costume) + MARKERS) * 6);
+    dressSlot(this.sim, slot, costume);
+    this.note(`dress ${costume.name}`, t0);
+    this.dirty = true;
   }
 
   resize(width: number, height: number) {

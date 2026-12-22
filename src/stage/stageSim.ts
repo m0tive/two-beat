@@ -22,6 +22,7 @@ import {
   releaseLimb,
   resetPuppet,
   setTorsoTarget,
+  setGrip,
   settleTorso,
   stepPuppet,
   type HeadLook,
@@ -29,7 +30,8 @@ import {
   type PuppetState,
 } from './puppetSim.ts';
 import type { StartupPerf } from './startupPerf.ts';
-import { COSTUMES } from './costumes.ts';
+import type { Costume } from './costume.ts';
+import { DEFAULT_CAST } from './costumes.ts';
 import { drawOrder, PLANE_Z } from './set.ts';
 import { ANKLE_H } from './skeleton.ts';
 
@@ -37,12 +39,13 @@ import { ANKLE_H } from './skeleton.ts';
 export const KEY_SPEED = 6;
 
 /** Slot 0 is the player's own puppet; the rest are extra actors on their own lanes. */
-export const PUPPET_NAMES = COSTUMES.map((c) => c.name);
 /** Where each puppet starts (x). The player stands a little right of centre. */
-export const START_X = [1.4, -1.6, 4.9, -4.8] as const;
+export const START_X = [1.4, -0.9, 3.8, -3.1] as const;
 
 export interface StageSim {
   puppets: PuppetState[];
+  /** The costume each slot wears. */
+  cast: Costume[];
   /** The player's own puppet: what a tap zooms to. */
   selected: number;
   camera: CameraState;
@@ -72,12 +75,16 @@ export interface StageSim {
   };
 }
 
-export function createStageSim(view = { w: 390, h: 760 }): StageSim {
-  const puppets = PUPPET_NAMES.map((name, i) =>
-    createPuppet(i, name, START_X[i] ?? 0, PLANE_Z[i] ?? 0, COSTUMES[i]?.grip),
+export function createStageSim(
+  view = { w: 390, h: 760 },
+  cast: readonly Costume[] = DEFAULT_CAST,
+): StageSim {
+  const puppets = cast.map((c, i) =>
+    createPuppet(i, c.name, START_X[i] ?? 0, PLANE_Z[i] ?? 0, c.grip),
   );
   return {
     puppets,
+    cast: [...cast],
     selected: 0,
     camera: createCamera(view.w / view.h, START_X[0]),
     view: { ...view },
@@ -92,6 +99,15 @@ export function createStageSim(view = { w: 390, h: 760 }): StageSim {
     onSelect: null,
     onMode: null,
   };
+}
+
+/** Put another costume on a slot's puppet (the renderer repaints it). Pose and place stay. */
+export function dressSlot(sim: StageSim, slot: number, costume: Costume): void {
+  const p = sim.puppets[slot];
+  if (!p) return;
+  sim.cast[slot] = costume;
+  p.name = costume.name;
+  setGrip(p, costume.grip);
 }
 
 export const aspectOf = (sim: StageSim): number => sim.view.w / Math.max(1, sim.view.h);

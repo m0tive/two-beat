@@ -10,7 +10,7 @@ import {
   type Costume,
 } from './costume.ts';
 import { COSTUMES } from './costumes.ts';
-import { createPuppet, layoutPuppet, setFacing, stepPuppet } from './puppetSim.ts';
+import { createPuppet, DANGLE_MAX, layoutPuppet, setFacing, stepPuppet } from './puppetSim.ts';
 import { PART_BY_ID, PARTS, STAND_Y, type PartId } from './skeleton.ts';
 
 const by = (name: string): Costume => {
@@ -137,5 +137,39 @@ describe('a held prop', () => {
     expect(before.x - p.x.x).toBeGreaterThan(0.5);
     expect(after.x - p.x.x).toBeLessThan(-0.5);
     expect(p.y.x).toBeCloseTo(STAND_Y, 2);
+  });
+});
+
+describe('odd limbs and dangling pieces', () => {
+  const jester = by('Jester');
+  const cellsAt = (look: -1 | 1) => {
+    const q = pose(jester, settled(jester, look));
+    return PARTS.map((s, i) => [s.id, q[i]?.cell] as const);
+  };
+
+  it('keeps an arm’s colour on the actual arm through a turn, and the legs where they are', () => {
+    const right = Object.fromEntries(cellsAt(1));
+    const left = Object.fromEntries(cellsAt(-1));
+    // A turn moves each arm to the other shoulder, so its art goes with it.
+    expect(left.upperArmL).toBe(right.upperArmR);
+    expect(left.foreArmR).toBe(right.foreArmL);
+    expect(right.upperArmL).not.toBe(right.upperArmR);
+    for (const leg of ['thighL', 'shinR', 'footL', 'footR']) expect(left[leg]).toBe(right[leg]);
+  });
+
+  it('swings dangling pieces when the actor moves, then lets them settle', () => {
+    const p = settled(jester);
+    const rest = quad(jester, p, 'beard').rot - p.headRot.x;
+    p.targetX += 3;
+    let most = 0;
+    for (let i = 0; i < 30; i++) {
+      stepPuppet(p, 1 / 60, { headLook: 'auto' });
+      most = Math.max(most, Math.abs(p.dangle.x));
+    }
+    expect(rest).toBeCloseTo(0, 2);
+    expect(most).toBeGreaterThan(0.1);
+    expect(most).toBeLessThanOrEqual(DANGLE_MAX);
+    for (let i = 0; i < 600; i++) stepPuppet(p, 1 / 60, { headLook: 'auto' });
+    expect(Math.abs(p.dangle.x)).toBeLessThan(0.02);
   });
 });

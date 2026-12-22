@@ -89,6 +89,18 @@ const ELBOW_FROZEN_NEAR = 0.3;
 /** A prop arm feels this fraction of the body's jolts, and this much extra damping. */
 const PROP_ARM_GIVE = 0.3;
 const PROP_ARM_DAMP = 4;
+/**
+ * Free arms feel only this fraction of the body's sideways jolts (a prop arm less still), and never
+ * more than FREE_ARM_JOLT_MAX of them, so a drag swings them without flinging them out flat.
+ */
+export const FREE_ARM_GIVE = 0.3;
+export const FREE_ARM_JOLT_MAX = 16;
+const FREE_ARM_DAMP = 2;
+/** Dangling costume pieces (`dangle` in costume.ts): spring stiffness, damping, drive and limit. */
+const DANGLE_K = 70;
+const DANGLE_Z = 0.16;
+const DANGLE_DRIVE = 0.35;
+export const DANGLE_MAX = 0.6;
 
 export type LimbId = 'armL' | 'armR' | 'legL' | 'legR';
 export const LIMB_IDS: readonly LimbId[] = ['armL', 'armR', 'legL', 'legR'];
@@ -157,6 +169,8 @@ export interface PuppetState {
   targetY: number;
   tilt: Spring;
   headRot: Spring;
+  /** Swing (rad) of the costume's dangling pieces, if it has any. */
+  dangle: Spring;
   /** Which way the puppet faces (-1 left, 1 right): the way it was last moved. `face` animates the head's flip. */
   look: -1 | 1;
   face: Spring;
@@ -216,12 +230,6 @@ export function createPuppet(
 ): PuppetState {
   const limbs = {} as Record<LimbId, Limb>;
   for (const l of LIMB_IDS) limbs[l] = newLimb(l);
-  if (grip) {
-    const arm = limbs[x < 0 ? 'armR' : 'armL'];
-    arm.rest = grip;
-    arm.a1 = arm.side * grip.a1;
-    arm.a2 = arm.a3 = arm.side * grip.a2;
-  }
   const p: PuppetState = {
     id,
     name,
@@ -232,6 +240,7 @@ export function createPuppet(
     targetY: STAND_Y,
     tilt: { x: 0, v: 0 },
     headRot: { x: 0, v: 0 },
+    dangle: { x: 0, v: 0 },
     look: x < 0 ? 1 : -1,
     face: { x: x < 0 ? 1 : -1, v: 0 },
     lastTargetX: x,
@@ -250,7 +259,21 @@ export function createPuppet(
       limbs[l].foot.x = x + limbs[l].side * STANCE;
     }
   }
+  setGrip(p, grip);
   return p;
+}
+
+/** Give the arm on the facing side a bent rest pose (it carries a prop), or neither arm one. */
+export function setGrip(p: PuppetState, grip?: { a1: number; a2: number }): void {
+  const arms = [p.limbs.armL, p.limbs.armR];
+  for (const a of arms) a.rest = null;
+  if (!grip) return;
+  const arm = p.limbs[p.look > 0 ? 'armR' : 'armL'];
+  arm.rest = grip;
+  if (arm.hold) return;
+  arm.a1 = arm.side * grip.a1;
+  arm.a2 = arm.a3 = arm.side * grip.a2;
+  arm.w1 = arm.w2 = arm.w3 = 0;
 }
 
 export interface Joints {
@@ -614,13 +637,14 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const c1 = accelOf(l.kin[0], pivot.x, pivot.y, dt);
   const rest1 = l.rest ? l.side * l.rest.a1 : 0;
   // An arm carrying a prop is steadier: it is shaken less and settles sooner.
-  const give = l.rest ? PROP_ARM_GIVE : 1;
-  const damp = l.rest ? PROP_ARM_DAMP : 0;
+  const give = l.rest ? PROP_ARM_GIVE : isArm ? FREE_ARM_GIVE : 1;
+  const jolt = (a: number) => (isArm ? clamp(a * give, -FREE_ARM_JOLT_MAX, FREE_ARM_JOLT_MAX) : a);
+  const damp = l.rest ? PROP_ARM_DAMP : isArm ? FREE_ARM_DAMP : 0;
   [l.a1, l.w1] = pendulum(
     l.a1 - rest1,
     l.w1,
-    c1.ax * give,
-    c1.ay * give,
+    jolt(c1.ax),
+    jolt(c1.ay),
     l1 * 0.55,
     2.2 + damp,
     dt,
@@ -645,8 +669,8 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   [l.a2, l.w2] = pendulum(
     l.a2 - rest,
     l.w2,
-    c2.ax * give,
-    c2.ay * give,
+    jolt(c2.ax),
+    jolt(c2.ay),
     l2 * 0.55,
     2.4 + damp,
     dt,
@@ -661,7 +685,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const e2 = segEnd(e1.x, e1.y, l2, l.a2);
   const c3 = accelOf(l.kin[2], e2.x, e2.y, dt);
   if (isArm) {
-    [l.a3, l.w3] = pendulum(l.a3, l.w3, c3.ax, c3.ay, HAND_LEN * 0.5, 3.2, dt, minG);
+    [l.a3, l.w3] = pendulum(l.a3, l.w3, jolt(c3.ax), jolt(c3.ay), HAND_LEN * 0.5, 3.2, dt, minG);
     const r3 = l.a3 - l.a2;
     if (Math.abs(r3) > 0.9) {
       l.a3 = l.a2 + clamp(r3, -0.9, 0.9);
@@ -771,6 +795,15 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   // Head: profile, a loose wobble on the neck, and a paper-turn flip.
   stepSpring(p.headRot, p.tilt.x * 0.5, dt, 95, dampingFor(95, 0.3), -ax * 0.018);
   p.headRot.x = clamp(p.headRot.x, -0.5, 0.5);
+  stepSpring(
+    p.dangle,
+    0,
+    dt,
+    DANGLE_K,
+    dampingFor(DANGLE_K, DANGLE_Z),
+    -clamp(ax, -40, 40) * DANGLE_DRIVE,
+  );
+  p.dangle.x = clamp(p.dangle.x, -DANGLE_MAX, DANGLE_MAX);
   const moved = followMove(p, dt);
   if (ctx.headLook === 'left') setFacing(p, -1);
   else if (ctx.headLook === 'right') setFacing(p, 1);
