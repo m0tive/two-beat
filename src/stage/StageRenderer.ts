@@ -70,6 +70,7 @@ import {
 import { bleedPixels, drawGrassAtlas, drawGrassStrip, STRIP_H, STRIP_W } from './grassArt.ts';
 import { placeTufts } from './grassPlacement.ts';
 import { buildStrip, buildTufts, repeatAlong, tuftMaterial } from './grassTufts.ts';
+import { createGarden, type Garden } from './garden.ts';
 import { createPerf, timed, type PerfLog } from './startupPerf.ts';
 import {
   createTracker,
@@ -305,6 +306,10 @@ export class StageRenderer {
   private bakeMats: Partial<Record<Exclude<BakeName, 'card'>, MeshBasicMaterial>> | null = null;
   private grassAtlasMat: MeshBasicMaterial | null = null;
   private grassStripMat: MeshBasicMaterial | null = null;
+  /** The far garden and its loading steps, run after everything else is ready. */
+  private garden: Garden | null = null;
+  private gardenPlane: Mesh | null = null;
+  private late: LoadTask[] = [];
   private decalMats = new Map<string, MeshBasicMaterial>();
   private shadowTex: Texture;
   /** 1x1 stand-in map, so every material compiles its textured program up front. */
@@ -609,6 +614,23 @@ export class StageRenderer {
     );
     garden.position.set(0, LAWN.y + LAWN.gardenH / 2, LAWN.gardenZ);
     this.bakeMats = { floor: floorMat, lawn: lawnMat, garden: gardenMat };
+    this.gardenPlane = garden;
+    if (this.opts.garden) {
+      const g = createGarden({
+        renderer: this.renderer,
+        camera: this.camera,
+        blank: this.blank,
+        mips: this.opts.mips,
+        sync: this.opts.compile === 'sync',
+        onShown: () => {
+          if (this.gardenPlane) this.gardenPlane.visible = false;
+          this.dirty = true;
+        },
+      });
+      this.garden = g;
+      this.late = g.tasks;
+      this.scene.add(g.group);
+    }
     this.buildGrass();
     // Pencil guide line, round the opening and not quite followed.
     const gg = new BufferGeometry();
@@ -1094,6 +1116,7 @@ export class StageRenderer {
   private pump = () => {
     live().pumps--;
     if (this.disposed || !this.tracker) return;
+    if (!this.tasks.length && this.late.length) return this.pumpLate();
     const tracker = this.tracker;
     const ran = runSlice(
       this.tasks,
@@ -1135,8 +1158,31 @@ export class StageRenderer {
         live().pumps++;
         window.setTimeout(this.pump, 5);
       } else this.schedulePump();
-    }
+    } else if (this.late.length) this.schedulePump();
   };
+
+  /** The far garden's steps, once everything else is painted: they only add to the picture. */
+  private pumpLate() {
+    runSlice(
+      this.late,
+      SLICE_BUDGET_MS,
+      () => performance.now(),
+      {
+        onTask: (task, ms, error) => {
+          this.perf.entries.push({ name: task.name, ms });
+          if (error) {
+            this.failures.push(
+              `${task.name}: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+            );
+            this.late.length = 0;
+          }
+        },
+      },
+      this.abortCtl.signal,
+    );
+    this.dirty = true;
+    if (this.late.length) this.schedulePump();
+  }
 
   /** A GPU step that takes over 5 s is a finding: say so in the errors. */
   private watch(name: string, ms: number) {
@@ -1428,6 +1474,8 @@ export class StageRenderer {
     for (const v of this.canvases.values()) if ('close' in v) v.close();
     this.pendingBitmaps.clear();
     this.tasks.length = 0;
+    this.late.length = 0;
+    this.garden?.dispose();
     this.completed.length = 0;
     this.anims.length = 0;
     this.canvases.clear();
