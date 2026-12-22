@@ -457,7 +457,7 @@ const pull = (a: V, b: V, c: V, k: number): V => [
  * painted shape runs straight across the seam: a broad trunk whose sides flare outward into six
  * roots, each tapering to a point, at different lengths and angles, with lawn showing between the
  * tips. Flat mid brown, a few darker furrow patches running down into the roots, lighter strokes on
- * their left, blade clumps over the root bases and an irregular flat dark-green shadow.
+ * their right, blade clumps over the root bases and an irregular flat dark-green shadow.
  */
 export function drawTrunk(): HTMLCanvasElement {
   return paintScaled(() => {
@@ -483,15 +483,15 @@ export function drawTrunk(): HTMLCanvasElement {
       .slice(0, -1)
       .map((t, i) => pull(tip(t), tip(tips[i + 1] as V), centre, 0.26));
 
-    // Irregular flat dark-green shadow between and just beside the roots (sun from the left): a few
-    // overlapping flat blobs, not one ellipse.
+    // Irregular flat dark-green shadow between and just beside the roots, to the left (the stage's
+    // sun is on the right): a few overlapping flat blobs, not one ellipse.
     ctx.fillStyle = 'rgba(86,128,47,0.9)';
     const blob = (x: number, y: number, rx: number, ry: number) =>
       oval(ctx, x, y, rx, ry, (rng() - 0.5) * 0.5, 'rgba(86,128,47,0.9)');
-    blob(cx + 40, bodyH + 82, 58, 20);
-    blob(cx + 90, bodyH + 56, 30, 14);
-    blob(cx - 20, bodyH + 96, 40, 13);
-    for (const v of valleys) blob(v[0] + 8, v[1] + 8, 15, 9);
+    blob(cx - 40, bodyH + 82, 58, 20);
+    blob(cx - 90, bodyH + 56, 30, 14);
+    blob(cx + 20, bodyH + 96, 40, 13);
+    for (const v of valleys) blob(v[0] - 8, v[1] + 8, 15, 9);
 
     // The silhouette.
     const trace = () => {
@@ -519,7 +519,7 @@ export function drawTrunk(): HTMLCanvasElement {
     ctx.fill();
 
     // Furrows: flat darker lens shapes running down the trunk and out along the roots, each with a
-    // lighter stroke to its left.
+    // lighter stroke to its right, the sunny side.
     ctx.save();
     trace();
     ctx.clip();
@@ -542,7 +542,7 @@ export function drawTrunk(): HTMLCanvasElement {
       [32, 8, 82, 206],
     ];
     for (const [fx, fy, tx, ty] of runs) {
-      furrow(cx + fx - 5, fy, cx + tx - 5, ty, 4, P.barkLit);
+      furrow(cx + fx + 5, fy, cx + tx + 5, ty, 4, P.barkLit);
       furrow(cx + fx, fy, cx + tx, ty, 5, P.barkFurrow);
     }
     ctx.restore();

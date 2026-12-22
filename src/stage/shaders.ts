@@ -10,6 +10,7 @@
  */
 
 import { GRASS, glslColor } from './grassPalette.ts';
+import { FLOOR_SHADE } from './sun.ts';
 
 export const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -138,11 +139,12 @@ vec3 cardTone(vec2 uv, float wear) {
 /**
  * One fragment shader for every bake, picked by the uMode uniform: a single program to compile
  * (the bakes are temporary, so this keeps the GPU's shader count down). 0 card, 1 floor, 2 lawn,
- * 3 garden, 4 the box's shadow alone, 5 the corrugated cut edge. The bakes: a tileable sheet of cardboard (512 px = 8 world units); the floor of the box with
+ * 3 garden, 5 the corrugated cut edge. The bakes: a tileable sheet of cardboard (512 px = 8 world units); the floor of the box with
  * boards drawn in pencil (front to back, varied widths, wobbly lines, a tint each, staggered seams;
  * v = 0 is the front edge); the out-of-focus lawn with the box's shadow; the soft far garden with
  * sky and house. uSize: the floor in world units. uLawn: half width, front z, back z, and (w > 0.5) a
  * repeating lawn tile instead of the whole lawn. uBox: footprint.
+ * (The ground at the foot of the box in the grass modes is painted on a canvas, see boxFoot.ts.)
  */
 export const BAKE_FRAG = /* glsl */ `
 ${COMMON}
@@ -157,6 +159,8 @@ vec4 bakeCard() {
 
 
 const float BOARD_W = 1.5;
+const float SUN_REACH = ${FLOOR_SHADE.reach.toFixed(3)};
+const float SUN_SLOPE = ${(FLOOR_SHADE.slant / FLOOR_SHADE.reach).toFixed(3)};
 float jit(float i) {
   return (h21(vec2(i, 17.0)) - 0.5) * 0.62;
 }
@@ -198,10 +202,19 @@ vec4 bakeFloor() {
   float seamOn = step(0.25, h21(vec2(id, row)));
   float seam = (1.0 - smoothstep(0.01, 0.028, dSeam)) * seamOn;
   c = mix(c, CHARCOAL, seam * (0.2 + 0.3 * pencil));
-  // Corners and the back wall are in shadow.
-  float aoSide = 1.0 - smoothstep(0.0, 1.4, min(p.x, uSize.x - p.x));
-  float aoBack = 1.0 - smoothstep(0.0, 1.0, uSize.y - p.y);
-  c *= 1.0 - aoSide * 0.2 - aoBack * 0.2;
+  // The sun is on the right and a little in front: the right wall throws a flat shade on the floor,
+  // its leading edge slanting back from the front corner. A thin flat contact tone lies along the
+  // left and back walls. Flat paint with ragged edges, no ramps.
+  float rag = (vnoise(vec2(p.y * 2.3, p.x * 2.3), vec2(4096.0)) - 0.5) * 0.22 +
+    (vnoise(p * 7.0 + 3.0, vec2(4096.0)) - 0.5) * 0.09;
+  float fromRight = uSize.x - p.x + rag;
+  float wallShade = (1.0 - smoothstep(-0.02, 0.02, fromRight - SUN_REACH)) *
+    smoothstep(-0.02, 0.02, p.y + rag - fromRight * SUN_SLOPE);
+  c *= mix(vec3(1.0), vec3(0.885, 0.892, 0.91), wallShade);
+  float contact = max(
+    1.0 - smoothstep(-0.02, 0.02, p.x + rag * 1.5 - 0.3),
+    1.0 - smoothstep(-0.02, 0.02, uSize.y - p.y + rag * 1.5 - 0.35));
+  c *= 1.0 - contact * (1.0 - wallShade) * 0.08;
   // A thin crisp dark line where the floor meets the back of the lip.
   c *= 1.0 - (1.0 - smoothstep(0.035, 0.06, p.y)) * 0.2;
   return vec4(toLinear(c), 1.0);
@@ -213,10 +226,8 @@ const float TILE = 20.0;
 const vec3 GL_LAWN = ${glslColor(GRASS.lawn)};
 const vec3 GL_LAWN_DARK = ${glslColor(GRASS.lawnDark)};
 const vec3 GL_LAWN_LIGHT = ${glslColor(GRASS.lawnLight)};
-const vec3 GL_SHADOW = ${glslColor(GRASS.shadow)};
-const vec3 GL_SHADOW_TIGHT = ${glslColor(GRASS.shadowTight)};
 /**
- * Quiet painterly texture, shared by the lawn tile and the skirt at the box foot: one short thin
+ * Quiet painterly texture of the lawn tile: one short thin
  * curved stroke per grid cell at most, a few per cent lighter or darker than the lawn, flat. g is
  * the position in cells, per the period of the grid in cells. Returns the stroke colour and its
  * coverage.
@@ -374,35 +385,6 @@ vec4 bakeEdge() {
 }
 
 
-/**
- * The ground at the foot of the box as flat painted shapes, on its own alpha plane over the repeating
- * lawn (uLawn: half width, front z, back z of the plane; uBox: footprint). Ring round the footprint
- * (distance sd to it, edges wobbled by noise): a narrow darker green tight against the card, the dark
- * green shadow, then a skirt of exactly the lawn colour that the fringe blades stand on, so their
- * feet cannot be told from the lawn. Colour is the lawn's wherever alpha is 0.
- */
-vec4 bakeShadow() {
-  vec2 w = vec2(mix(-uLawn.x, uLawn.x, vUv.x), mix(uLawn.y, uLawn.z, vUv.y));
-  vec2 ctr = 0.5 * (uBox.xy + uBox.zw);
-  vec2 hs = 0.5 * abs(uBox.zw - uBox.xy);
-  float sd = sdBox(w - ctr, hs);
-  float n1 = vnoise(w * 1.3, vec2(4096.0)) - 0.5;
-  float n2 = vnoise(w * 3.1 + 7.0, vec2(4096.0)) - 0.5;
-  // The shadow reaches a little further on the left (the light is from the right).
-  // It stays behind the foot of the fringe in front (STRIP_OUT), and is wider beside the walls.
-  float beside = smoothstep(0.0, 0.5, abs(w.x - ctr.x) - hs.x);
-  float edge = 0.4 + 0.2 * beside + 0.1 * beside * step(w.x, ctr.x);
-  float sh = 1.0 - smoothstep(0.0, 0.07, sd - edge - (n1 * 0.2 + n2 * 0.1) * (1.0 + beside));
-  float tight = 1.0 - smoothstep(0.0, 0.05, sd - 0.1 - n2 * 0.16 - n1 * 0.08);
-  float skirt = 1.0 - smoothstep(0.0, 0.07, sd - edge - 2.3 - n1 * 0.8);
-  vec3 c = GL_LAWN;
-  vec4 st = lawnStroke(w * 2.0, vec2(4096.0));
-  c = mix(c, st.rgb, st.a);
-  c = mix(c, GL_SHADOW, sh);
-  c = mix(c, GL_SHADOW_TIGHT, tight);
-  return vec4(toLinear(c), skirt);
-}
-
 vec4 bakeGarden() {
   vec2 q = vec2((vUv.x - 0.5) * 140.0, vUv.y * 60.0);
   vec3 c = mix(SKY * 1.04, vec3(0.74, 0.83, 0.88), smoothstep(0.3, 1.0, vUv.y));
@@ -436,7 +418,6 @@ void main() {
   if (uMode == 0) gl_FragColor = bakeCard();
   else if (uMode == 1) gl_FragColor = bakeFloor();
   else if (uMode == 2) gl_FragColor = bakeLawn();
-  else if (uMode == 4) gl_FragColor = bakeShadow();
   else if (uMode == 5) gl_FragColor = bakeEdge();
   else gl_FragColor = bakeGarden();
 }

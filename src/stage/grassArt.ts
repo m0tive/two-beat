@@ -114,7 +114,7 @@ function paintTuft(ctx: Ctx, blades: Blade[]) {
   // One small flat shadow patch at the foot.
   ctx.fillStyle = GRASS.shadowTuft;
   ctx.beginPath();
-  ctx.ellipse(bx + 3, by + 4, 21, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(bx - 7, by + 3, 22, 5, 0, 0, Math.PI * 2);
   ctx.fill();
   for (const [a, len, w, bend, tone] of blades) {
     // Outer blades curl their tips up; the sign follows which way the blade lies.
@@ -126,7 +126,7 @@ function paintTuft(ctx: Ctx, blades: Blade[]) {
 /**
  * A daisy seen from above (the card is laid nearly flat on the lawn): six separate fat oval petals
  * with lawn-coloured gaps between them, a flat golden centre with one lighter dab, and a flat dark
- * green shadow shape offset down and to the right.
+ * green shadow shape offset to the left and down (the sun is on the right).
  */
 function paintDaisy(ctx: Ctx, phase: number, reach: number, pw: number, pl: number) {
   const cx = ATLAS_CELL / 2;
@@ -146,7 +146,7 @@ function paintDaisy(ctx: Ctx, phase: number, reach: number, pw: number, pl: numb
     ctx.arc(cx + ox, cy + oy, 10 * grow, 0, Math.PI * 2);
     ctx.fill();
   };
-  petals(4, 5, GRASS.shadowSmall, 1);
+  petals(-5, 4, GRASS.shadowSmall, 1);
   petals(0, 0, GRASS.petal, 1.04);
   ctx.globalAlpha = 0.4;
   petals(0, 0, GRASS.petal, 1.1);

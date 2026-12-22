@@ -54,6 +54,8 @@ import {
   type Palette,
 } from './puppetArt.ts';
 import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
+import { FOOT, drawBoxFoot } from './boxFoot.ts';
+import { FOOT_SHIFT } from './sun.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { PARTS, type PartSpec } from './skeleton.ts';
 import { poseOf, type StageSim } from './stageSim.ts';
@@ -124,16 +126,12 @@ const BAKE = {
   floor: { w: 1024, h: 512 },
   lawn: { w: 512, h: 256 },
   garden: { w: 256, h: 128 },
-  /** grass=base|tufts: the lawn is one repeating tile (LAWN_TILE world units), plus a box shadow. */
+  /** grass=base|tufts: the lawn is one repeating tile (LAWN_TILE world units). */
   lawnTile: { w: 512, h: 512 },
-  /** The ground at the foot of the box: about 39 px per world unit over the near field. */
-  shadow: { w: 1024, h: 496 },
 } as const;
 
 /** World units one repeat of the mown lawn tile covers (matches TILE in shaders.ts). */
 const LAWN_TILE = 20;
-/** How far the ground-paint plane at the box foot reaches beyond the footprint (shadow and skirt). */
-const SHADOW_REACH = 3.5;
 /** Where tuft cards may stand (world x/z), round the box. */
 const TUFT_AREA = { x0: -30, x1: 30, z0: -14, z1: 18 };
 /** The fringe along the box base: how tall it stands and how far it stands off the cardboard (the shadow band lies between). */
@@ -306,6 +304,7 @@ export class StageRenderer {
   private bakeMats: Partial<Record<Exclude<BakeName, 'card'>, MeshBasicMaterial>> | null = null;
   private grassAtlasMat: MeshBasicMaterial | null = null;
   private grassStripMat: MeshBasicMaterial | null = null;
+  private footMat: MeshBasicMaterial | null = null;
   /** The far garden and its loading steps, run after everything else is ready. */
   private garden: Garden | null = null;
   private gardenPlane: Mesh | null = null;
@@ -509,11 +508,12 @@ export class StageRenderer {
           2,
           1,
         ),
-        0.8,
+        // The sun is on the right: the left outer wall is in shade.
+        sx < 0 ? 0.73 : 0.92,
         `box side ${sx}`,
         () => {},
       );
-      // Inner walls face the inside; darker, as the light does not get in.
+      // Inner walls: the left one faces the sun, the right one is turned away from it.
       this.cardSurface(
         quadGeo(
           [
@@ -526,7 +526,7 @@ export class StageRenderer {
           2,
           1,
         ),
-        0.58,
+        sx < 0 ? 1.08 : 0.94,
         `inner wall ${sx}`,
         () => {},
       );
@@ -743,7 +743,7 @@ export class StageRenderer {
         `${piece.id} shadow`,
       );
       sh.rotation.set(-Math.PI / 2, piece.yaw, 0, 'YXZ');
-      sh.position.set(piece.x + 0.25, 0.011, piece.z + 0.05);
+      sh.position.set(piece.x + FOOT_SHIFT.x, 0.011, piece.z + FOOT_SHIFT.z + 0.1);
       if (piece.layer === 'backdrop') continue;
       this.cardSurface(
         new PlaneGeometry(Math.min(piece.w * 0.6, 2.2), 0.28 * U),
@@ -780,8 +780,10 @@ export class StageRenderer {
       });
     for (const n of ['floor', 'lawn', 'garden'] as const)
       tasks.push({ name: `bake ${n}`, group: 'box', run: () => this.applyBake(n) });
-    if (this.grass !== 'flat')
-      tasks.push({ name: 'bake shadow', group: 'box', run: () => this.applyBake('shadow') });
+    if (this.footMat) {
+      tasks.push({ name: 'paint box foot', group: 'box', run: () => this.paintFoot() });
+      tasks.push({ name: 'gpu upload box foot', group: 'box', run: () => this.uploadFoot() });
+    }
     if (this.grassAtlasMat) {
       tasks.push({ name: 'paint grass atlas', group: 'box', run: () => this.paintGrass() });
       tasks.push({ name: 'gpu upload grass atlas', group: 'box', run: () => this.uploadGrass() });
@@ -954,6 +956,20 @@ export class StageRenderer {
     });
   }
 
+  private paintFoot() {
+    this.canvases.set('box foot', bleedPixels(drawBoxFoot()));
+  }
+
+  private uploadFoot() {
+    const mat = this.footMat;
+    if (!mat) return;
+    return this.upload('box foot', 4, (tex) => {
+      mat.map = tex;
+      this.textured(mat);
+      mat.needsUpdate = true;
+    });
+  }
+
   private paintStrip() {
     this.canvases.set('grass strip', bleedPixels(drawGrassStrip()));
   }
@@ -977,38 +993,25 @@ export class StageRenderer {
   }
 
   /**
-   * grass=base|tufts: the ground at the box foot (dark green shadow band, a narrow darker one tight
-   * against the card, and a skirt of plain lawn colour for the fringe to stand on), all flat paint on
-   * its own plane over the repeating lawn; for tufts also the accent sprites (one instanced mesh)
-   * and the fringe along the box base. Everything is in the box group, so it shows with the box.
+   * grass=base|tufts: the ground at the box foot (the cast shadow of the box and the skirt the
+   * fringe stands on, see boxFoot.ts), all flat paint on its own plane over the repeating lawn; for
+   * tufts also the accent sprites (one instanced mesh) and the fringe along the box base.
+   * Everything is in the box group, so it shows with the box.
    */
   private buildGrass() {
     if (this.grass === 'flat') return;
     const D = BOX.depth;
-    const half = OUTER.w / 2 + SHADOW_REACH;
-    const z0 = -D - BOX.thick - SHADOW_REACH;
-    const z1 = SHADOW_REACH;
     const shMat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     shMat.polygonOffset = true;
     shMat.polygonOffsetFactor = -1;
     // Paint only: it must not write depth, or its pulled-forward depth cuts the tops off the tufts.
     shMat.depthWrite = false;
-    const sh = this.addMesh('box', new PlaneGeometry(2 * half, z1 - z0), shMat, 'box foot');
+    const geo = new PlaneGeometry(FOOT.x1 - FOOT.x0, FOOT.z1 - FOOT.z0);
+    const sh = this.addMesh('box', geo, shMat, 'box foot');
     sh.rotation.x = -Math.PI / 2;
-    sh.position.set(0, LAWN.y + 0.01, (z0 + z1) / 2);
+    sh.position.set((FOOT.x0 + FOOT.x1) / 2, LAWN.y + 0.01, (FOOT.z0 + FOOT.z1) / 2);
     sh.renderOrder = 1;
-    this.bakeMats = { ...this.bakeMats, shadow: shMat };
-    this.baker.add({
-      name: 'shadow',
-      mode: 4,
-      width: BAKE.shadow.w,
-      height: BAKE.shadow.h,
-      mips: false,
-      uniforms: {
-        uLawn: [half, z1, z0, 0],
-        uBox: [-OUTER.w / 2, 0, OUTER.w / 2, -D - BOX.thick],
-      },
-    });
+    this.footMat = shMat;
     if (this.grass !== 'tufts') return;
     const tufts = placeTufts({
       count: this.opts.grassN ?? DEFAULT_GRASS_N,
@@ -1333,8 +1336,9 @@ export class StageRenderer {
       }),
     );
     const shadow = new Mesh(this.track(new PlaneGeometry(1, 0.5)), smat);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(p.x.x, 0.01, p.planeZ);
+    // Laid flat and turned a little along the sun's direction.
+    shadow.rotation.set(-Math.PI / 2, 0, -0.16);
+    shadow.position.set(p.x.x + FOOT_SHIFT.x, 0.01, p.planeZ + FOOT_SHIFT.z);
     this.groups.actors.add(shadow);
     return { mesh, pos, uv, rects: atlasRects(), shadow, name: p.name, pal, mat };
   }
@@ -1486,9 +1490,11 @@ export class StageRenderer {
     rig.uv.needsUpdate = true;
 
     const lift = Math.max(0, p.y.x - 2.1);
-    rig.shadow.position.set(p.x.x, 0.01, p.planeZ);
+    // Away from the sun, and further the higher the puppet is lifted.
+    const away = 1 + lift * 0.6;
+    rig.shadow.position.set(p.x.x + FOOT_SHIFT.x * away, 0.01, p.planeZ + FOOT_SHIFT.z * away);
     const k = 1 / (1 + lift * 0.5);
-    rig.shadow.scale.set(2.4 * k, 1.4 * k, 1);
+    rig.shadow.scale.set(2.8 * k, 1.3 * k, 1);
     (rig.shadow.material as MeshBasicMaterial).opacity = k;
   }
 

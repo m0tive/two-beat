@@ -446,8 +446,26 @@ export function constructionCues(variant: BoxVariant, seed = 5): Cues {
       );
     }
     // Inside: flat shade where the wall meets the floor and the back wall, ragged on its far edge.
-    patch([sx * IW, 0, 0], [sx * IW, 0, -D], [0, 1, 0], 1.0, il, SHADE, 0.22);
-    patch([sx * IW, 0, -D], [sx * IW, top, -D], [0, 0, 1], 0.6, il, SHADE, 0.2);
+    // The left wall faces the sun and keeps only a slight contact tone; the right one is in shade.
+    const lit = sx < 0;
+    patch(
+      [sx * IW, 0, 0],
+      [sx * IW, 0, -D],
+      [0, 1, 0],
+      lit ? 0.6 : 1.0,
+      il,
+      SHADE,
+      lit ? 0.14 : 0.22,
+    );
+    patch(
+      [sx * IW, 0, -D],
+      [sx * IW, top, -D],
+      [0, 0, 1],
+      lit ? 0.4 : 0.6,
+      il,
+      SHADE,
+      lit ? 0.12 : 0.2,
+    );
   }
   // The bottom of the front panel: worn line and nicks.
   const b0: V3 = [-OW, bot, 0];

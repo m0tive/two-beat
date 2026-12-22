@@ -23,6 +23,7 @@ import {
   type Texture,
 } from 'three';
 import { ATLAS_COLS, ATLAS_ROWS, BLADE_VARIANTS, cellOf, type Tuft } from './grassPlacement.ts';
+import { spriteTint } from './sun.ts';
 
 /** How far (radians) a tuft leans back from upright toward lying on the lawn. */
 export const SPRITE_TILT = 0.45;
@@ -37,13 +38,12 @@ export function tuftMaterial(mat: MeshBasicMaterial): void {
   mat.customProgramCacheKey = () => 'grass-tufts';
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aCell;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aCell;')
       .replace(
         '#include <uv_vertex>',
         `#include <uv_vertex>
 #ifdef USE_MAP
-  vec2 tuv = vec2(mix(uv.x, 1.0 - uv.x, aCell.z), uv.y);
-  vMapUv = (tuv + aCell.xy) * vec2(${(1 / ATLAS_COLS).toFixed(4)}, ${(1 / ATLAS_ROWS).toFixed(4)});
+  vMapUv = (uv + aCell) * vec2(${(1 / ATLAS_COLS).toFixed(4)}, ${(1 / ATLAS_ROWS).toFixed(4)});
 #endif`,
       );
   };
@@ -63,7 +63,7 @@ export function buildTufts(
   y: number,
 ): InstancedMesh {
   const geo = new PlaneGeometry(1, 1);
-  const cell = new Float32Array(tufts.length * 3);
+  const cell = new Float32Array(tufts.length * 2);
   const mesh = new InstancedMesh(geo, mat, tufts.length);
   const m = new Matrix4();
   const q = new Quaternion();
@@ -80,12 +80,11 @@ export function buildTufts(
     sc.set(t.size, t.size, 1);
     mesh.setMatrixAt(i, m.compose(pos, q, sc));
     const { col, row } = cellOf(t.variant);
-    cell[i * 3] = col;
-    cell[i * 3 + 1] = ATLAS_ROWS - 1 - row;
-    cell[i * 3 + 2] = t.flip ? 1 : 0;
-    mesh.setColorAt(i, C.setRGB(t.tint, t.tint, t.tint));
+    cell[i * 2] = col;
+    cell[i * 2 + 1] = ATLAS_ROWS - 1 - row;
+    mesh.setColorAt(i, C.setRGB(...spriteTint(t.x, t.z, daisy, t.tint)));
   });
-  geo.setAttribute('aCell', new InstancedBufferAttribute(cell, 3));
+  geo.setAttribute('aCell', new InstancedBufferAttribute(cell, 2));
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.frustumCulled = false;
@@ -97,6 +96,11 @@ export function buildTufts(
 export function repeatAlong(t: Texture): void {
   t.wrapS = RepeatWrapping;
 }
+
+/** How the fringe ends: it starts to drop this far inside, runs this far past, down to this share. */
+const STRIP_END_IN = 1.3;
+const STRIP_END_OUT = 0.5;
+const STRIP_END_HEIGHT = 0.3;
 
 export interface StripSpec {
   /** Half width of the box front (at z = 0). */
@@ -119,14 +123,25 @@ export function buildStrip(mat: MeshBasicMaterial, s: StripSpec): Mesh {
   // the lawn is cut off in a straight line.
   const y0 = s.y + 0.08;
   const xo = s.halfW + s.out * 0.6;
-  const y1 = y0 + s.height;
-  const u1 = (2 * xo) / s.tileLen;
-  const pos = [-xo, y0, s.out, xo, y0, s.out, xo, y1, s.out, -xo, y1, s.out];
-  const uv = [0, 0, u1, 0, u1, 1, 0, 1];
+  // The ends run down to short blades, so the quad shows no upright edge at the corners.
+  const xs = [-xo - STRIP_END_OUT, -xo + STRIP_END_IN, xo - STRIP_END_IN, xo + STRIP_END_OUT];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  xs.forEach((x, i) => {
+    const h = i === 0 || i === 3 ? s.height * STRIP_END_HEIGHT : s.height;
+    const u = (x + xo) / s.tileLen;
+    pos.push(x, y0, s.out, x, y0 + h, s.out);
+    uv.push(u, 0, u, 1);
+  });
+  const index: number[] = [];
+  for (let i = 0; i < xs.length - 1; i++) {
+    const a = i * 2;
+    index.push(a, a + 2, a + 3, a, a + 3, a + 1);
+  }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.setIndex(index);
   mat.side = DoubleSide;
   const mesh = new Mesh(g, mat);
   mesh.frustumCulled = false;

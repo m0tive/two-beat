@@ -32,10 +32,9 @@ export interface Tuft {
   /** Sprite width and height in world units (sprites are square). */
   size: number;
   variant: number;
-  flip: boolean;
   /** Brightness multiplier, applied as the instance colour. */
   tint: number;
-  /** Turn about the card's own axis, radians: a little for tufts, anywhere for daisies (laid flat). */
+  /** Turn about the card's own axis, radians: a little, more for daisies. */
   rot: number;
 }
 
@@ -137,6 +136,9 @@ export function placeTufts(o: PlaceOpts): Tuft[] {
     }
     misses = 0;
     nextDaisy = rng() < daisyShare;
+    // One draw kept from the old mirror flag (it would turn the painted shadows toward the sun),
+    // so the approved layout stays the same.
+    rng();
     const t: Tuft = {
       x,
       z,
@@ -144,10 +146,10 @@ export function placeTufts(o: PlaceOpts): Tuft[] {
       variant: daisy
         ? BLADE_VARIANTS + Math.floor(rng() * DAISY_VARIANTS)
         : Math.floor(rng() * BLADE_VARIANTS),
-      flip: rng() < 0.5,
       // Tufts differ by a few per cent at most; daisies keep their paint.
       tint: daisy ? 1 : 0.97 + rng() * 0.06,
-      rot: daisy ? rng() * Math.PI * 2 : (rng() - 0.5) * 0.2,
+      // Small turns only: the painted shadow under a sprite must stay on the side away from the sun.
+      rot: (rng() - 0.5) * (daisy ? 0.6 : 0.2),
     };
     out.push(t);
     const k = key(cx, cz);

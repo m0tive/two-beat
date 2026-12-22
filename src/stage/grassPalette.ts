@@ -18,6 +18,12 @@ export const GRASS = {
   /** The shadow at the foot of the box, and the narrow darker part tight against the card. */
   shadow: '#56802f',
   shadowTight: '#3a5729',
+  /** The box's cast shade on the lawn: the shade itself, its darker parts and its lighter patches. */
+  shade: '#608c3a',
+  shadeDeep: '#52702e',
+  shadeLight: '#6b9538',
+  /** The sunny side: the few blades of the contact line against the card. */
+  contactLit: '#769534',
   /** The small shadow under a tuft or a daisy. */
   shadowSmall: '#749436',
   /** The patch at the foot of a tuft: closer to the lawn, so it does not read as a disc of soil. */
