@@ -29,6 +29,7 @@ import {
   type PuppetState,
 } from './puppetSim.ts';
 import type { StartupPerf } from './startupPerf.ts';
+import { COSTUMES } from './costumes.ts';
 import { drawOrder, PLANE_Z } from './set.ts';
 import { ANKLE_H } from './skeleton.ts';
 
@@ -36,7 +37,7 @@ import { ANKLE_H } from './skeleton.ts';
 export const KEY_SPEED = 6;
 
 /** Slot 0 is the player's own puppet; the rest are extra actors on their own lanes. */
-export const PUPPET_NAMES = ['Prince', 'Lady', 'Jester', 'Squire'] as const;
+export const PUPPET_NAMES = COSTUMES.map((c) => c.name);
 /** Where each puppet starts (x). The player stands a little right of centre. */
 export const START_X = [1.4, -1.6, 4.9, -4.8] as const;
 
@@ -73,7 +74,7 @@ export interface StageSim {
 
 export function createStageSim(view = { w: 390, h: 760 }): StageSim {
   const puppets = PUPPET_NAMES.map((name, i) =>
-    createPuppet(i, name, START_X[i] ?? 0, PLANE_Z[i] ?? 0),
+    createPuppet(i, name, START_X[i] ?? 0, PLANE_Z[i] ?? 0, COSTUMES[i]?.grip),
   );
   return {
     puppets,

@@ -42,23 +42,14 @@ import { CAMERA_NEAR, FOV_DEG, V_STRETCH } from './cameraRig.ts';
 import { makeCanvas, setCpuCanvas } from './crayon.ts';
 import { arrowsCanvas, cutHereCanvas, labelCanvas, stickerCanvas, tapeCanvas } from './decals.ts';
 import { layoutPuppet, LIMB_IDS, type PuppetState } from './puppetSim.ts';
-import {
-  atlasRects,
-  drawAtlas,
-  JESTER,
-  LADY,
-  PRINCE,
-  SQUIRE,
-  type Atlas,
-  type Cell,
-  type Palette,
-} from './puppetArt.ts';
+import { atlasRects, drawAtlas, type Atlas, type Rect } from './puppetArt.ts';
 import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
 import { drawBoxFoot, footQuads } from './boxFoot.ts';
 import { blobStrength, flapEdge, FOOT_SHIFT, sunDistance } from './sun.ts';
 import { addSunShade } from './sunMaterial.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
-import { PARTS, type PartSpec } from './skeleton.ts';
+import { makeQuads, poseQuads, quadCount, type Costume, type Quad } from './costume.ts';
+import { COSTUMES } from './costumes.ts';
 import { poseOf, type StageSim } from './stageSim.ts';
 import { bitmapTexture, dataTexture, readPixels, toTexture, type PixelSource } from './textures.ts';
 import {
@@ -113,8 +104,6 @@ const DROP_Y: Record<GroupId, number> = { box: 0, scenery: 3.2, actors: 2.6 };
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
-/** Layers of a raised leg: over the torso (6), under the head (7). */
-const FRONT_LEG_LAYER = { thigh: 6.2, shin: 6.4, foot: 6.6 };
 
 /**
  * Bake sizes (px): modest, because first-use GPU cost is what slows phones. The card tile covers
@@ -141,8 +130,6 @@ const STRIP_OUT = 0.8;
 
 const WHITE = new Color(1, 1, 1);
 
-const PALETTES: Palette[] = [PRINCE, LADY, JESTER, SQUIRE];
-
 /** A material that fades in with its group: `tint` is its resting brightness. */
 interface Fade {
   mat: MeshBasicMaterial;
@@ -161,7 +148,9 @@ interface PuppetRig {
   rects: Atlas['rects'];
   shadow: Mesh;
   name: string;
-  pal: Palette;
+  costume: Costume;
+  /** Posed cut-outs, reused every frame. */
+  quads: Quad[];
   mat: MeshBasicMaterial;
 }
 
@@ -362,7 +351,7 @@ export class StageRenderer {
       this.buildScenery();
     });
     sim.puppets.forEach((p, i) =>
-      this.rigs.push(this.buildPuppet(p, PALETTES[i % PALETTES.length] ?? PRINCE)),
+      this.rigs.push(this.buildPuppet(p, COSTUMES[i % COSTUMES.length] as Costume)),
     );
   }
 
@@ -827,7 +816,7 @@ export class StageRenderer {
       tasks.push({
         name: `paint atlas ${rig.name}`,
         group: 'actors',
-        run: () => this.stash(`atlas ${rig.name}`, drawAtlas(rig.pal).canvas),
+        run: () => this.stash(`atlas ${rig.name}`, drawAtlas(rig.costume).canvas),
       });
       tasks.push({
         name: `gpu upload atlas ${rig.name}`,
@@ -1331,8 +1320,8 @@ export class StageRenderer {
     return this.dirty || this.anims.length > 0;
   }
 
-  private buildPuppet(p: PuppetState, pal: Palette): PuppetRig {
-    const quads = PARTS.length + MARKERS;
+  private buildPuppet(p: PuppetState, costume: Costume): PuppetRig {
+    const quads = quadCount(costume) + MARKERS;
     const geo = this.track(new BufferGeometry());
     const pos = new BufferAttribute(new Float32Array(quads * 12), 3);
     const uv = new BufferAttribute(new Float32Array(quads * 8), 2);
@@ -1365,7 +1354,9 @@ export class StageRenderer {
     shadow.rotation.set(-Math.PI / 2, 0, -0.16);
     shadow.position.set(p.x.x + FOOT_SHIFT.x, 0.01, p.planeZ + FOOT_SHIFT.z);
     this.groups.actors.add(shadow);
-    return { mesh, pos, uv, rects: atlasRects(), shadow, name: p.name, pal, mat };
+    const rects = atlasRects(costume);
+    const posed = makeQuads(costume);
+    return { mesh, pos, uv, rects, shadow, name: p.name, costume, quads: posed, mat };
   }
 
   resize(width: number, height: number) {
@@ -1430,7 +1421,7 @@ export class StageRenderer {
       y0: number,
       y1: number,
       z: number,
-      cell: Cell,
+      cell: string,
       flipU: boolean,
     ) => {
       const c = Math.cos(rot);
@@ -1447,7 +1438,7 @@ export class StageRenderer {
         pos[o + 1] = py + lx * s + ly * c;
         pos[o + 2] = z;
       }
-      const r = rig.rects[cell];
+      const r = rig.rects[cell] as Rect;
       let u0 = r.x / A;
       let u1 = (r.x + r.w) / A;
       if (flipU) [u0, u1] = [u1, u0];
@@ -1463,50 +1454,15 @@ export class StageRenderer {
       uv[o + 6] = u0;
       uv[o + 7] = v1;
     };
-    PARTS.forEach((spec, q) => {
-      const pl = place[spec.id];
-      // A leg with its knee raised above the waist is drawn over the torso, in front of the chest.
-      const raised =
-        spec.side !== 0 &&
-        (spec.cell === 'thigh' || spec.cell === 'shin' || spec.cell === 'foot') &&
-        p.limbs[spec.side < 0 ? 'legL' : 'legR'].front;
-      const layer = raised
-        ? FRONT_LEG_LAYER[spec.cell as 'thigh' | 'shin' | 'foot'] + (spec.side + 1) * 0.02
-        : spec.layer;
-      const z = p.planeZ + layer * LAYER_Z;
-      const ext = extent(spec);
-      let x0 = ext[0];
-      let x1 = ext[1];
-      const y0 = ext[2];
-      const y1 = ext[3];
-      let flip = false;
-      // Facing left mirrors the whole upper body's art (torso, arms, hands); legs and feet never flip.
-      const mirror =
-        p.look < 0 && spec.cell !== 'foot' && spec.cell !== 'thigh' && spec.cell !== 'shin';
-      if (spec.cell === 'foot' || spec.cell === 'hand') {
-        // Shoes point the way the actor faces; hands keep their side.
-        const flipPart = spec.cell === 'foot' ? p.look < 0 : spec.side < 0 !== mirror;
-        if (flipPart) {
-          [x0, x1] = [-x1, -x0];
-          flip = true;
-        }
-      } else if (mirror && spec.id !== 'head') {
-        [x0, x1] = [-x1, -x0];
-        flip = true;
-      } else if (spec.id === 'head') {
-        const f = Math.abs(p.face.x) < 0.06 ? 0.06 : p.face.x;
-        x0 *= f;
-        x1 *= f;
-        if (f < 0) {
-          [x0, x1] = [x1, x0];
-          flip = true;
-        }
-      }
-      writeQuad(q, pl.x, pl.y, pl.rot, x0, x1, y0, y1, z, spec.cell, flip);
-    });
+    const posed = poseQuads(rig.costume, p, place, rig.quads);
+    for (let i = 0; i < posed.length; i++) {
+      const q = posed[i] as Quad;
+      const z = p.planeZ + q.layer * LAYER_Z;
+      writeQuad(i, q.x, q.y, q.rot, q.x0, q.x1, q.y0, q.y1, z, q.cell, q.flip);
+    }
     // Hold markers: a pink ring where a limb is pinned to the world.
     LIMB_IDS.forEach((id, m) => {
-      const q = PARTS.length + m;
+      const q = posed.length + m;
       const h = p.limbs[id].hold;
       if (h) writeQuad(q, h.x, h.y, 0, -0.17, 0.17, -0.17, 0.17, p.planeZ + 0.3, 'marker', false);
       else writeQuad(q, 0, 0, 0, 0, 0, 0, 0, p.planeZ, 'marker', false);
@@ -1560,17 +1516,3 @@ export class StageRenderer {
 }
 
 const ATLAS = 1024;
-
-/** Local quad extent (x0, x1, y0, y1) relative to a part's pivot, before any mirroring. */
-function extent(s: PartSpec): [number, number, number, number] {
-  switch (s.dir) {
-    case 'down':
-      return [-s.w / 2, s.w / 2, -s.len, s.over];
-    case 'up':
-      return [-s.w / 2, s.w / 2, -s.over, s.len];
-    case 'centre':
-      return [-s.w / 2, s.w / 2, -s.len / 2, s.len / 2];
-    case 'out':
-      return [-s.over, s.w - s.over, -0.14, s.len - 0.14];
-  }
-}

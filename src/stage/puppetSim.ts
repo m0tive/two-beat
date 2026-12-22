@@ -87,6 +87,9 @@ export const ELBOW_BOUNDARY_Y = 0.12;
 export const ELBOW_DEADBAND = 0.12;
 const ELBOW_FROZEN_FAR = 0.95;
 const ELBOW_FROZEN_NEAR = 0.3;
+/** A prop arm feels this fraction of the body's jolts, and this much extra damping. */
+const PROP_ARM_GIVE = 0.3;
+const PROP_ARM_DAMP = 4;
 
 export type LimbId = 'armL' | 'armR' | 'legL' | 'legR';
 export const LIMB_IDS: readonly LimbId[] = ['armL', 'armR', 'legL', 'legR'];
@@ -133,6 +136,11 @@ export interface Limb {
   lift: number;
   /** Whether the limb is being posed by IK this step (held or planted). */
   ik: boolean;
+  /**
+   * Arms: the angles the limb rests at when nothing holds it (each positive away from the body), for
+   * the arm that carries a prop; null for a relaxed arm. It stays with the actual arm on a turn.
+   */
+  rest: { a1: number; a2: number } | null;
   /** Arms: remembered elbow side while held (true up/out, false down), null when not held. */
   elbowUp: boolean | null;
   /** Legs: drawn in front of the torso (knee raised above the waist) rather than behind it. */
@@ -195,15 +203,29 @@ function newLimb(id: LimbId): Limb {
     stepDur: STEP_DUR_MAX,
     lift: 0,
     ik: false,
+    rest: null,
     elbowUp: null,
     front: false,
     kin: [newKin(), newKin(), newKin()],
   };
 }
 
-export function createPuppet(id: number, name: string, x: number, planeZ: number): PuppetState {
+/** `grip`: the arm on the facing side rests bent like this (it carries a prop). */
+export function createPuppet(
+  id: number,
+  name: string,
+  x: number,
+  planeZ: number,
+  grip?: { a1: number; a2: number },
+): PuppetState {
   const limbs = {} as Record<LimbId, Limb>;
   for (const l of LIMB_IDS) limbs[l] = newLimb(l);
+  if (grip) {
+    const arm = limbs[x < 0 ? 'armR' : 'armL'];
+    arm.rest = grip;
+    arm.a1 = arm.side * grip.a1;
+    arm.a2 = arm.a3 = arm.side * grip.a2;
+  }
   const p: PuppetState = {
     id,
     name,
@@ -594,7 +616,21 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const lim1 = limit1(l.kind, ls);
   const rel = limitRel(ls);
   const c1 = accelOf(l.kin[0], pivot.x, pivot.y, dt);
-  [l.a1, l.w1] = pendulum(l.a1, l.w1, c1.ax, c1.ay, l1 * 0.55, 2.2, dt, minG);
+  const rest1 = l.rest ? l.side * l.rest.a1 : 0;
+  // An arm carrying a prop is steadier: it is shaken less and settles sooner.
+  const give = l.rest ? PROP_ARM_GIVE : 1;
+  const damp = l.rest ? PROP_ARM_DAMP : 0;
+  [l.a1, l.w1] = pendulum(
+    l.a1 - rest1,
+    l.w1,
+    c1.ax * give,
+    c1.ay * give,
+    l1 * 0.55,
+    2.2 + damp,
+    dt,
+    minG,
+  );
+  l.a1 += rest1;
   if (l.a1 < lim1.lo || l.a1 > lim1.hi) {
     l.a1 = clamp(l.a1, lim1.lo, lim1.hi);
     l.w1 = 0;
@@ -602,8 +638,24 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const e1 = segEnd(pivot.x, pivot.y, l1, l.a1);
   const c2 = accelOf(l.kin[1], e1.x, e1.y, dt);
   // Relaxed arms keep a slight forward bend: the forearm swings about a rest angle, not straight down.
-  const rest = isArm ? p.look * REST_ELBOW_BEND : -p.look * REST_KNEE_BEND;
-  [l.a2, l.w2] = pendulum(l.a2 - rest, l.w2, c2.ax, c2.ay, l2 * 0.55, 2.4, dt, minG);
+  let rest = isArm ? p.look * REST_ELBOW_BEND : -p.look * REST_KNEE_BEND;
+  if (l.rest) {
+    // A prop arm's forearm swings out further than a relaxed one may.
+    rest = l.side * l.rest.a2;
+    const bend = l.side * (l.rest.a2 - l.rest.a1);
+    rel.lo = Math.min(rel.lo, bend);
+    rel.hi = Math.max(rel.hi, bend);
+  }
+  [l.a2, l.w2] = pendulum(
+    l.a2 - rest,
+    l.w2,
+    c2.ax * give,
+    c2.ay * give,
+    l2 * 0.55,
+    2.4 + damp,
+    dt,
+    minG,
+  );
   l.a2 += rest;
   const rel2 = l.a2 - l.a1;
   if (rel2 < rel.lo || rel2 > rel.hi) {

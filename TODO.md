@@ -5,7 +5,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 ## In progress
 
 - **M1 wrap-up** (`#/m1`, DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:
-  - real drawn art for the puppets and scenery (the crayon placeholders stand in; torsos still read boxy);
+  - real drawn art for the scenery (crayon placeholders stand in);
+  - four costumes (Youth, Lady, Old man, Guard; DESIGN §15) to judge on a phone. Weak: joints are plain overlapping ends; the Old man's stoop is slight; a skirted actor's dragged foot shows as a thin leg from behind the gown; walking still flings the arms wide (existing physics);
   - pick defaults for the `gl-*` switches from real-phone Copy details reports (only measured in software GL so far);
   - edge cases: a planted foot's knee flips in one frame on a facing flip; a hand drag during a facing flip can grab the other arm;
   - pins: overlap when actors stand close; they don't shrink with depth, so back-lane pins look detached;
@@ -55,6 +56,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Later / ideas
 
+- **More characters:** a Jester with a costume picker (odd left and right limbs, swinging points), then the bear.
 - **Multiplayer talk UI (M4, partly M2):** Speak button only while one of your actors is selected (none in the wide shot); zoomed in, an inset of the speaking actor's head, which also shows who you're muting while you talk; wide shot, the speaker's pin changes instead; heads wobble with each speaker's voice. See DESIGN §8.
 - **Multiple actors per player:** several "YOU" pins, each naming its character, and a "<Character> is next!" warning with a headshot before a cue, so the player has to find and grab the right actor (ties in with the casting screen, M2b, and doubled parts).
 - Interaction: only your own actor is interactive (drag, pick); the other actors are unclickable. M1 still lets every actor be dragged, which is deliberate for now.
