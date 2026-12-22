@@ -22,7 +22,6 @@ import {
   type MeshBasicMaterial,
   type Texture,
 } from 'three';
-import { makeRng } from './rng.ts';
 import { ATLAS_COLS, ATLAS_ROWS, BLADE_VARIANTS, cellOf, type Tuft } from './grassPlacement.ts';
 
 /** How far (radians) a tuft leans back from upright toward lying on the lawn. */
@@ -100,9 +99,8 @@ export function repeatAlong(t: Texture): void {
 }
 
 export interface StripSpec {
-  /** Half width of the box front, and its depth (front z = 0 to back z = -depth). */
+  /** Half width of the box front (at z = 0). */
   halfW: number;
-  depth: number;
   /** y of the lawn, how high the fringe stands, and how far it stands out from the cardboard. */
   y: number;
   height: number;
@@ -112,53 +110,23 @@ export interface StripSpec {
 }
 
 /**
- * The edge fringe: one quad along the front, and camera-facing pieces along each side wall's base
- * (a quad running along a side wall would be edge-on), listed back to front so blending layers
- * correctly. Each piece is the same flat tile (blades above a skirt of exactly the lawn colour);
- * the pieces overlap, so the sides read as one run of grass. Texture u runs along the pieces.
+ * The edge fringe: one quad along the front of the box (a flat tile of blades above a skirt of
+ * exactly the lawn colour). The sides have only their shadow: a quad along a side wall would be
+ * edge-on, and blades beside it read as a stray patch. Texture u runs along the quad.
  */
 export function buildStrip(mat: MeshBasicMaterial, s: StripSpec): Mesh {
   // A little above the lawn: the depth buffer is coarse at this distance, and a quad that dips into
   // the lawn is cut off in a straight line.
   const y0 = s.y + 0.08;
-  const rng = makeRng(31);
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  // The texture holds two rows: the front run (upper half, v 0.5..1) and two clumps for the sides
-  // (lower half, v 0..0.5, one clump per half of the width).
-  const quad = (
-    x0: number,
-    x1: number,
-    z: number,
-    h: number,
-    u0: number,
-    du: number,
-    v0: number,
-  ) => {
-    const b = pos.length / 3;
-    pos.push(x0, y0, z, x1, y0, z, x1, y0 + h, z, x0, y0 + h, z);
-    uv.push(u0, v0, u0 + du, v0, u0 + du, v0 + 0.5, u0, v0 + 0.5);
-    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
-  };
-  const clumpW = s.tileLen / 2;
-  const stepZ = 0.85;
-  const run = s.depth + s.out;
-  const n = Math.ceil(run / stepZ);
-  for (let k = n - 1; k >= 1; k--) {
-    const z = s.out - (k / n) * run + (rng() - 0.5) * 0.25;
-    for (const side of [-1, 1]) {
-      const xc = side * (s.halfW + s.out + clumpW * 0.5 - 0.15 + (rng() - 0.5) * 0.2);
-      const c = rng() < 0.5 ? 0 : 0.5;
-      quad(xc - clumpW / 2, xc + clumpW / 2, z, s.height * (0.8 + rng() * 0.2), c, 0.5, 0);
-    }
-  }
   const xo = s.halfW + s.out * 0.6;
-  quad(-xo, xo, s.out, s.height, 0, (2 * xo) / s.tileLen, 0.5);
+  const y1 = y0 + s.height;
+  const u1 = (2 * xo) / s.tileLen;
+  const pos = [-xo, y0, s.out, xo, y0, s.out, xo, y1, s.out, -xo, y1, s.out];
+  const uv = [0, 0, u1, 0, u1, 1, 0, 1];
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  g.setIndex(idx);
+  g.setIndex([0, 1, 2, 0, 2, 3]);
   mat.side = DoubleSide;
   const mesh = new Mesh(g, mat);
   mesh.frustumCulled = false;

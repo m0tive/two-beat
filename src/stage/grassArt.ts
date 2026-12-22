@@ -230,7 +230,7 @@ const SKIRT_Y = STRIP_H - 11;
  */
 export function drawGrassStrip(): HTMLCanvasElement {
   return withPaintScale(PX, () => {
-    const [c, ctx] = makeCanvas(STRIP_W, STRIP_H * 2);
+    const [c, ctx] = makeCanvas(STRIP_W, STRIP_H);
     const rng: Rng = makeRng(4242);
     const lean = () => (rng() - 0.5) * 9;
     // Clusters of 2 to 4 taller leaning blades, spread round the tile with irregular spacing.
@@ -268,8 +268,7 @@ export function drawGrassStrip(): HTMLCanvasElement {
     }
     // The skirt: lawn colour, with its top made of dense short blades of varying height.
     ctx.fillStyle = GRASS.lawn;
-    // (only to the end of this row: the side clumps are in the row below)
-    ctx.fillRect(0, SKIRT_Y + 5, STRIP_W, STRIP_H - SKIRT_Y - 5);
+    ctx.fillRect(0, SKIRT_Y + 5, STRIP_W, STRIP_H);
     for (let i = 0; i < 64; i++) {
       stripBlade(
         ctx,
@@ -297,68 +296,8 @@ export function drawGrassStrip(): HTMLCanvasElement {
         ctx.stroke();
       }
     }
-    paintClumps(ctx, rng);
     return c;
   });
-}
-
-/** The lower row of the tile: two clumps of blades (128 units each) for the sides of the box. */
-function paintClumps(ctx: Ctx, rng: Rng) {
-  ctx.save();
-  ctx.translate(0, STRIP_H);
-  const tones = [GRASS.lawnLight, GRASS.lawnDark, GRASS.lawn];
-  for (let k = 0; k < 2; k++) {
-    const x0 = k * 128;
-    const cx = x0 + 64;
-    const base = STRIP_H - 9;
-    // Tall blades first, behind: three small groups of leaning blades.
-    for (let g = 0; g < 3; g++) {
-      const gx = x0 + 22 + g * 40 + rng() * 14;
-      const dir = rng() < 0.5 ? -1 : 1;
-      const tall = 22 + rng() * 22;
-      const n = 2 + Math.floor(rng() * 3);
-      for (let i = 0; i < n; i++)
-        stripBlade(
-          ctx,
-          gx + i * 4 * dir,
-          base + 2,
-          tall * (0.6 + 0.4 * rng()),
-          7.5 + rng() * 3,
-          dir * (2 + i * 2) + (rng() - 0.5) * 3,
-          tones[(i + k) % 2] as string,
-        );
-    }
-    for (let i = 0; i < 12; i++)
-      stripBlade(
-        ctx,
-        x0 + 14 + rng() * 100,
-        base + 2,
-        8 + rng() * 10,
-        6 + rng() * 2.5,
-        (rng() - 0.5) * 8,
-        tones[Math.floor(rng() * 3)] as string,
-      );
-    // A low mound of exactly the lawn colour, its top a dense row of short blades.
-    ctx.fillStyle = GRASS.lawn;
-    ctx.beginPath();
-    ctx.ellipse(cx, base + 5, 56, 5.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    for (let i = 0; i < 26; i++) {
-      const t = (i + rng() * 0.8) / 26;
-      const bx = x0 + 10 + t * 108;
-      const edge = 1 - Math.abs(t - 0.5) * 2;
-      stripBlade(
-        ctx,
-        bx,
-        base + 4,
-        3 + (4 + rng() * 6) * Math.min(1, edge * 2.2),
-        5.5 + rng() * 2,
-        (rng() - 0.5) * 8,
-        GRASS.lawn,
-      );
-    }
-  }
-  ctx.restore();
 }
 
 /**

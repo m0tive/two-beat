@@ -1028,7 +1028,6 @@ export class StageRenderer {
     this.grassStripMat = stripMat;
     const strip = buildStrip(stripMat, {
       halfW: OUTER.w / 2,
-      depth: D + BOX.thick,
       y: LAWN.y,
       height: STRIP_HEIGHT,
       out: STRIP_OUT,
