@@ -233,6 +233,8 @@ export interface PaintOpts {
   amp?: number;
   step?: number;
   grain?: number;
+  /** Extra painting clipped to the shape, over the crayon strokes and under grain and outline. */
+  detail?: (ctx: Ctx) => void;
 }
 
 /** Cut out a shape, colour it in with crayon and outline it. Returns the wobbled outline. */
@@ -263,6 +265,7 @@ export function paint(ctx: Ctx, pts: Pt[], fill: string, rng: Rng, o: PaintOpts 
     o.angle ?? -0.75 + (rng() - 0.5) * 0.3,
     o.alpha ?? 0.5,
   );
+  o.detail?.(ctx);
   grain(ctx, box, rng, o.grain ?? 0.03);
   ctx.restore();
   const lw = o.lw ?? 3.2;

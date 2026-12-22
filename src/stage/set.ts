@@ -130,10 +130,8 @@ const piece = (
 /** Painted scenery, back to front. Sizes and x are in actor heights; yaw is toward centre. */
 export const SCENERY: readonly SetPiece[] = [
   // The painted back wall, floor to rim and wall to wall.
-  piece('backwall', 'backwall', 'backdrop', 0, 1.5, (2 * INNER_HALF_W) / U, RIM_Y / U, {
-    tint: 0.94,
-  }),
-  piece('cut-tree', 'cutTree', 'backdrop', 1.65, 1.4, 0.8, 1.0, { tilt: 0.02, tint: 0.92 }),
+  piece('backwall', 'backwall', 'backdrop', 0, 1.5, (2 * INNER_HALF_W) / U, RIM_Y / U, {}),
+  piece('cut-tree', 'cutTree', 'backdrop', 1.65, 1.4, 0.8, 1.0, { tilt: 0.02, tint: 0.96 }),
   piece('tree', 'tree', 'main', -1.3, 1.02, 0.95, 1.55, { yaw: deg(23), tilt: 0.01 }),
   piece('bush-mid', 'bush', 'main', -0.3, 1.1, 0.9, 0.55, {
     yaw: deg(14),
