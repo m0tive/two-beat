@@ -1,7 +1,7 @@
 /**
  * Costumes as data (DESIGN section 15): one shared skeleton and simulation, and per character the
- * art for each cut-out, a few size and joint offsets, and extra cut-outs hung on a body part (long
- * hair, a beard, a skirt, a spear). Everything here is pure geometry, so it is testable; the art
+ * art for each cut-out, how big its paper is, and extra cut-outs in a few fixed slots (long hair, a
+ * beard, a skirt, a held prop). A costume never moves a joint or picks its own draw order. Everything here is pure geometry, so it is testable; the art
  * itself is in costumes.ts and the atlas is painted by puppetArt.ts.
  */
 import type { Ctx, Rng } from './crayon.ts';
@@ -34,17 +34,27 @@ export interface CellArt {
   ppu?: number;
 }
 
+/**
+ * The only places a costume can hang something extra. Each has one parent and one layer, the same
+ * for every character (the parts' own layers are in PARTS): hair falls behind everything, a skirt
+ * covers the torso's hem and the legs, a beard lies over the chest and arms, and a prop stands in
+ * the hand, behind the fingers. 'grip': upright by itself in the hand of the arm that carries it.
+ */
+export const SLOTS = {
+  hair: { attach: 'head', layer: -1 },
+  skirt: { attach: 'torso', layer: 6.5 },
+  beard: { attach: 'head', layer: 12.5 },
+  prop: { attach: 'grip', layer: 13 },
+} as const;
+export type Slot = keyof typeof SLOTS;
+
 export interface Extra {
   /** Also the name of its art cell. */
-  id: string;
-  /** What it hangs on. 'grip': in the hand of the arm that holds the prop, upright by itself. */
-  attach: 'torso' | 'head' | 'grip';
+  slot: Slot;
   /** Its pivot in the parent's frame (world units, x toward the facing). */
   x: number;
   y: number;
   box: Box;
-  /** Draw order among the parts of one puppet (see PARTS: torso 6, head 7, arms from 8). */
-  layer: number;
 }
 
 export type PartCell = PartSpec['cell'];
@@ -59,10 +69,6 @@ export interface Costume {
   /** A part with art of its own instead of its shared cell (e.g. odd left and right legs). */
   partCell?: Partial<Record<PartId, string>>;
   extras: readonly Extra[];
-  /** A skirt or long robe: the legs are never drawn in front of it. */
-  skirt?: boolean;
-  /** Moves the head on the shoulders (a stoop); x is toward the facing. */
-  neck?: { x: number; y: number };
   /** Height of the top of the head or hat above the neck, for the player's pin. */
   headTop?: number;
   /**
@@ -70,16 +76,6 @@ export interface Costume {
    * positive away from the body.
    */
   grip?: { a1: number; a2: number };
-}
-
-/** Layers of a raised leg: over the torso (6), under the head (7). */
-const FRONT_LEG_LAYER: Partial<Record<PartCell, number>> = { thigh: 6.2, shin: 6.4, foot: 6.6 };
-
-/** Which layer a part is drawn on. `front`: its leg's knee is above the waist. */
-export function partLayer(costume: Costume, spec: PartSpec, front: boolean): number {
-  const raised = FRONT_LEG_LAYER[spec.cell];
-  if (!front || costume.skirt || spec.side === 0 || raised === undefined) return spec.layer;
-  return raised + (spec.side + 1) * 0.02;
 }
 
 export const cellOf = (costume: Costume, spec: PartSpec): string =>
@@ -107,18 +103,8 @@ export function partBox(costume: Costume, s: PartSpec): Box {
 export function costumeCells(costume: Costume): Record<string, Box> {
   const out: Record<string, Box> = {};
   for (const s of PARTS) out[cellOf(costume, s)] ??= partBox(costume, s);
-  for (const e of costume.extras) out[e.id] = e.box;
+  for (const e of costume.extras) out[e.slot] = e.box;
   return out;
-}
-
-/** Where the neck is for this costume, given the skeleton's neck joint and the facing (-1..1). */
-export function neckOf(
-  costume: Costume,
-  neck: { x: number; y: number },
-  face: number,
-): { x: number; y: number } {
-  const o = costume.neck;
-  return o ? { x: neck.x + o.x * face, y: neck.y + o.y } : neck;
 }
 
 export const headTopOf = (costume: Costume): number => costume.headTop ?? HEAD_H;
@@ -194,30 +180,29 @@ export function poseQuads(
   quads: Quad[],
 ): Quad[] {
   const face = turn(p.face.x);
-  const neck = neckOf(costume, place.head, p.face.x);
   for (let i = 0; i < PARTS.length; i++) {
     const s = PARTS[i] as PartSpec;
     const q = quads[i] as Quad;
     const pl = place[s.id];
-    const front = s.side !== 0 && p.limbs[s.side < 0 ? 'legL' : 'legR'].front;
     let f = 1;
     if (s.cell === 'foot') f = p.look;
     else if (s.cell === 'hand') f = (s.side < 0 ? p.look > 0 : p.look < 0) ? -1 : 1;
     else if (s.cell === 'head') f = face;
     else if (s.cell !== 'thigh' && s.cell !== 'shin') f = p.look;
     span(q, partBox(costume, s), f);
-    q.x = s.id === 'head' ? neck.x : pl.x;
-    q.y = s.id === 'head' ? neck.y : pl.y;
+    q.x = pl.x;
+    q.y = pl.y;
     q.rot = pl.rot;
-    q.layer = partLayer(costume, s, front);
+    q.layer = s.layer;
     q.cell = cellOf(costume, s);
   }
   for (let i = 0; i < costume.extras.length; i++) {
     const e = costume.extras[i] as Extra;
     const q = quads[PARTS.length + i] as Quad;
-    q.layer = e.layer;
-    q.cell = e.id;
-    if (e.attach === 'grip') {
+    const { attach, layer } = SLOTS[e.slot];
+    q.layer = layer;
+    q.cell = e.slot;
+    if (attach === 'grip') {
       // The same actual arm whichever way it faces (the limb objects swap sides on a turn).
       const right = p.limbs.armR.rest !== null;
       const arm = right ? p.limbs.armR : p.limbs.armL;
@@ -230,10 +215,10 @@ export function poseQuads(
       q.rot = propAngle(p.look, p.tilt.x, swing);
       continue;
     }
-    const head = e.attach === 'head';
+    const head = attach === 'head';
     const f = head ? face : p.look;
     const rot = head ? place.head.rot : place.torso.rot;
-    const from = head ? neck : place.torso;
+    const from = head ? place.head : place.torso;
     const c = Math.cos(rot);
     const s = Math.sin(rot);
     span(q, e.box, f);

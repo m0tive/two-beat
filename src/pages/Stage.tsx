@@ -13,7 +13,7 @@ import { BUILD, builtText } from '../build.ts';
 import { buildDiagnostics } from '../stage/diagnostics.ts';
 import { loadFonts } from '../stage/fonts.ts';
 import { jointsOf } from '../stage/puppetSim.ts';
-import { headTopOf, neckOf } from '../stage/costume.ts';
+import { headTopOf } from '../stage/costume.ts';
 import { COSTUMES } from '../stage/costumes.ts';
 import {
   layoutPin,
@@ -111,7 +111,7 @@ function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
     if (!el || !p) return;
     const costume = COSTUMES[i];
     if (!costume) return;
-    const neck = neckOf(costume, jointsOf(p).neck, p.face.x);
+    const neck = jointsOf(p).neck;
     const s = toScreen(sim, neck.x, neck.y + headTopOf(costume) + 0.05, p.planeZ + 0.3);
     const at = layoutPin(s.x, s.y, sim.view, PIN_BOX);
     el.style.transform = `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0)`;

@@ -6,7 +6,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 - **M1 wrap-up** (`#/m1`, DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:
   - real drawn art for the scenery (crayon placeholders stand in);
-  - four costumes (Youth, Lady, Old man, Guard; DESIGN §15) to judge on a phone. Weak: joints are plain overlapping ends; the Old man's stoop is slight; a skirted actor's dragged foot shows as a thin leg from behind the gown; walking still flings the arms wide (existing physics);
+  - four costumes (Youth, Lady, Old man, Guard; DESIGN §15) to judge on a phone. Weak: joints are plain overlapping ends; a skirted actor's dragged foot shows as a thin leg from behind the gown; walking still flings the arms wide (existing physics);
   - pick defaults for the `gl-*` switches from real-phone Copy details reports (only measured in software GL so far);
   - edge cases: a planted foot's knee flips in one frame on a facing flip; a hand drag during a facing flip can grab the other arm;
   - pins: overlap when actors stand close; they don't shrink with depth, so back-lane pins look detached;
@@ -56,6 +56,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Later / ideas
 
+- **Character creator:** see DESIGN §15; first split hats and colours out of the costume art.
 - **More characters:** a Jester with a costume picker (odd left and right limbs, swinging points), then the bear.
 - **Multiplayer talk UI (M4, partly M2):** Speak button only while one of your actors is selected (none in the wide shot); zoomed in, an inset of the speaking actor's head, which also shows who you're muting while you talk; wide shot, the speaker's pin changes instead; heads wobble with each speaker's voice. See DESIGN §8.
 - **Multiple actors per player:** several "YOU" pins, each naming its character, and a "<Character> is next!" warning with a headshot before a cue, so the player has to find and grab the right actor (ties in with the casting screen, M2b, and doubled parts).
@@ -91,7 +92,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 - Player pins (`pins.ts`, styles `?pins=a|b|c|d`, Debug cycle button) replace the pink selection ring: HTML markers above each head, projected every frame without React state, shown once the actors have landed. Default style d (number badge, picked by the owner); off screen only your own pins stay, clamped to the edge with an arrow.
 
 - Torso handling: a crouch (drag down) is kept on release instead of snapping to standing; a lifted actor falls under gravity when released (`falling` in `PuppetState`, `FALL_GRAVITY` 22, landing dip) instead of hovering, and can be caught mid-fall; releasing the up/down keys counts as a release.
-- Legs: knees always bend forward (toward the toes, which now follow the facing; `solveKnee`), dangling legs keep a slight forward bend, and a leg whose knee rises above the waist is drawn in front of the torso (hysteresis band, per leg).
+- Legs: knees always bend forward (toward the toes, which now follow the facing; `solveKnee`) and dangling legs keep a slight forward bend. Legs are always drawn behind the torso.
 - Zoomed shot dropped (`ZOOM_FIT` 3.5 x 6.4, `ZOOM_Y_OFFSET` -0.2): head about 33% from the top, torso and raised arms in shot; placeholder spoken line "To be, or not to be" (Permanent Marker on a paper strip, HTML overlay in Stage.tsx, fades with zoom, debug toggle) above the Speak button until M2.
 - Load drop-in has no black frame: pieces appear at full colour (the fade-from-black is gone) and drop in as placed.
 - Wide shot framed lower (same 24 degree pitch, `WIDE_FOCUS_Y` 1.9): back rim at the top edge, lip about 78% down, bottom quarter lawn for the UI.

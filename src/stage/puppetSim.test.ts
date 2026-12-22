@@ -26,8 +26,6 @@ import {
   THIGH,
   UPPER_ARM,
   FORE_ARM,
-  LEG_FRONT_BAND,
-  legInFront,
   solveKnee,
 } from './skeleton.ts';
 
@@ -593,29 +591,6 @@ describe('legs: forward knees and layering', () => {
       expect((l.shinL.x - l.footL.x) * look).toBeGreaterThan(0);
       expect((l.shinR.x - l.footR.x) * look).toBeGreaterThan(0);
     }
-  });
-
-  it('draws a leg in front only while the knee is above the waist, with hysteresis', () => {
-    expect(legInFront(false, 0, 0)).toBe(false);
-    expect(legInFront(false, LEG_FRONT_BAND * 0.5, 0)).toBe(false);
-    expect(legInFront(false, LEG_FRONT_BAND * 1.5, 0)).toBe(true);
-    expect(legInFront(true, LEG_FRONT_BAND * 0.5, 0)).toBe(true);
-    expect(legInFront(true, -LEG_FRONT_BAND * 0.5, 0)).toBe(true);
-    expect(legInFront(true, -LEG_FRONT_BAND * 1.5, 0)).toBe(false);
-  });
-
-  it('flags each leg independently as its foot is raised and lowered', () => {
-    const p = createPuppet(0, 'a', 0, 0);
-    setFacing(p, 1);
-    run(p, 1);
-    expect(p.limbs.legL.front || p.limbs.legR.front).toBe(false);
-    holdLimb(p, 'legR', p.x.x + 1.3, p.y.x + 0.3);
-    run(p, 1);
-    expect(p.limbs.legR.front).toBe(true);
-    expect(p.limbs.legL.front).toBe(false);
-    releaseLimb(p, 'legR');
-    run(p, 2);
-    expect(p.limbs.legR.front).toBe(false);
   });
 });
 

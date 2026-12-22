@@ -17,7 +17,6 @@ import {
   segEnd,
   solveIK2,
   solveKnee,
-  legInFront,
   type IK2,
   type PartId,
   type Placement,
@@ -143,8 +142,6 @@ export interface Limb {
   rest: { a1: number; a2: number } | null;
   /** Arms: remembered elbow side while held (true up/out, false down), null when not held. */
   elbowUp: boolean | null;
-  /** Legs: drawn in front of the torso (knee raised above the waist) rather than behind it. */
-  front: boolean;
   kin: [Kin, Kin, Kin];
 }
 
@@ -205,7 +202,6 @@ function newLimb(id: LimbId): Limb {
     ik: false,
     rest: null,
     elbowUp: null,
-    front: false,
     kin: [newKin(), newKin(), newKin()],
   };
 }
@@ -771,10 +767,6 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   syncBodyHolds(p);
   stepFeet(p, j, dt);
   for (const id of LIMB_IDS) stepLimb(p, p.limbs[id], j, dt);
-  for (const l of [p.limbs.legL, p.limbs.legR]) {
-    const h = j.hip[l.side];
-    l.front = legInFront(l.front, segEnd(h.x, h.y, THIGH, l.a1).y, h.y);
-  }
 
   // Head: profile, a loose wobble on the neck, and a paper-turn flip.
   stepSpring(p.headRot, p.tilt.x * 0.5, dt, 95, dampingFor(95, 0.3), -ax * 0.018);

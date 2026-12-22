@@ -22,7 +22,8 @@ export const TORSO_W = 0.95;
 export const TORSO_H = 1.15;
 export const SHOULDER = { x: 0.42, y: 0.42 };
 export const HIP = { x: 0.2, y: -0.55 };
-export const NECK = { x: 0, y: 0.56 };
+/** The head sits a little down into the collar. */
+export const NECK = { x: 0, y: 0.51 };
 export const HEAD_W = 0.9;
 export const HEAD_H = 0.95;
 
@@ -77,6 +78,12 @@ const part = (
   layer: number,
 ): PartSpec => ({ id, cell, w, len, over, dir, side, layer });
 
+/**
+ * The draw order is one fixed list for every character, whatever they wear or do (back to front):
+ * long hair, legs, torso, skirt, arms, head, beard, held prop, hands. A hand can so cover a face or
+ * stroke a beard, and a leg never comes in front of the body. See SLOTS in costume.ts for the layers
+ * between these parts.
+ */
 export const PARTS: readonly PartSpec[] = [
   part('footL', 'foot', 0.5, 0.32, 0.14, 'out', -1, 0),
   part('footR', 'foot', 0.5, 0.32, 0.14, 'out', 1, 1),
@@ -85,13 +92,13 @@ export const PARTS: readonly PartSpec[] = [
   part('thighL', 'thigh', 0.32, THIGH + 0.08, 0.14, 'down', -1, 4),
   part('thighR', 'thigh', 0.32, THIGH + 0.08, 0.14, 'down', 1, 5),
   part('torso', 'torso', TORSO_W, TORSO_H, 0, 'centre', 0, 6),
-  part('head', 'head', HEAD_W, HEAD_H, 0.12, 'up', 0, 7),
+  part('head', 'head', HEAD_W, HEAD_H, 0.12, 'up', 0, 12),
   part('upperArmL', 'upperArm', 0.24, UPPER_ARM + 0.06, 0.12, 'down', -1, 8),
   part('upperArmR', 'upperArm', 0.24, UPPER_ARM + 0.06, 0.12, 'down', 1, 9),
   part('foreArmL', 'foreArm', 0.22, FORE_ARM + 0.06, 0.1, 'down', -1, 10),
   part('foreArmR', 'foreArm', 0.22, FORE_ARM + 0.06, 0.1, 'down', 1, 11),
-  part('handL', 'hand', 0.26, HAND_LEN + 0.04, 0.08, 'down', -1, 12),
-  part('handR', 'hand', 0.26, HAND_LEN + 0.04, 0.08, 'down', 1, 13),
+  part('handL', 'hand', 0.26, HAND_LEN + 0.04, 0.08, 'down', -1, 14),
+  part('handR', 'hand', 0.26, HAND_LEN + 0.04, 0.08, 'down', 1, 15),
 ];
 
 export const PART_BY_ID = Object.fromEntries(PARTS.map((p) => [p.id, p])) as Record<
@@ -156,16 +163,6 @@ export function solveKnee(
   const ny = (tx - sx) * look;
   const dot = (r: IK2) => (r.jx - sx) * nx + (r.jy - sy) * ny;
   return dot(a) >= dot(b) ? a : b;
-}
-
-/**
- * Which side of the torso a leg is drawn on: in front once the knee rises above the waist, behind
- * once it drops below, with a dead band between so it does not flicker at the boundary.
- */
-export const LEG_FRONT_BAND = 0.12;
-export function legInFront(prev: boolean, kneeY: number, hipY: number): boolean {
-  if (prev) return kneeY > hipY - LEG_FRONT_BAND;
-  return kneeY > hipY + LEG_FRONT_BAND;
 }
 
 /**

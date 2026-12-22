@@ -369,9 +369,7 @@ const BRASS = '#e2b450';
 const youth: Costume = {
   name: 'Youth',
   seed: 101,
-  // The head sits a little down into the collar.
-  neck: { x: 0, y: -0.05 },
-  headTop: 1.08,
+  headTop: 1.0,
   size: {
     head: { w: 1.1, len: 1.14 },
     upperArm: { w: 0.36 },
@@ -390,11 +388,11 @@ const youth: Costume = {
           [-44, -44],
           [-70, -66],
           [-76, -112],
-          [-68, -152],
-          [-34, -180],
-          [12, -184],
-          [46, -166],
-          [58, -138],
+          [-66, -146],
+          [-34, -170],
+          [12, -174],
+          [46, -156],
+          [58, -134],
           [34, -130],
           [6, -128],
           [-8, -106],
@@ -409,36 +407,37 @@ const youth: Costume = {
       cut(
         ctx,
         [
-          [-28, -186],
-          [-56, -212],
-          [-92, -214],
-          [-106, -200],
-          [-80, -200],
-          [-70, -190],
-          [-50, -192],
-          [-30, -172],
+          [-40, -168],
+          [-68, -194],
+          [-94, -198],
+          [-108, -184],
+          [-86, -183],
+          [-78, -173],
+          [-60, -174],
+          [-42, -152],
         ],
         '#efdfae',
         rng,
         { lw: 2.4, step: 9 },
       );
-      line(ctx, rng, '#b08a3c', 2.4, [-28, -180], [-58, -201], [-98, -204]);
+      line(ctx, rng, '#b08a3c', 2.4, [-40, -161], [-68, -183], [-100, -187]);
       cut(
         ctx,
         [
-          [-56, -160],
-          [-44, -192],
-          [-10, -209],
-          [30, -201],
-          [52, -176],
-          [66, -160],
-          [38, -163],
-          [0, -168],
+          [-78, -124],
+          [-68, -164],
+          [-24, -194],
+          [28, -190],
+          [56, -160],
+          [72, -132],
+          [40, -138],
+          [-4, -142],
+          [-44, -136],
         ],
         '#a84433',
         rng,
       );
-      line(ctx, rng, BRASS, 5, [-50, -163], [0, -173], [46, -167]);
+      line(ctx, rng, BRASS, 5, [-72, -131], [-4, -148], [56, -140]);
     }),
     torso: art((ctx, rng) => {
       // Waistcoat: broad shoulders, in at the waist, flared below the belt.
@@ -534,27 +533,20 @@ const AUBURN = '#7c3c20';
 const lady: Costume = {
   name: 'Lady',
   seed: 202,
-  // The head sits a little down into the collar.
-  neck: { x: 0, y: -0.05 },
-  skirt: true,
   headTop: 0.98,
   size: { head: { w: 1.1, len: 1.05 }, upperArm: { w: 0.36 }, foreArm: { w: 0.28 } },
   extras: [
     {
-      id: 'hair',
-      attach: 'head',
+      slot: 'hair',
       x: 0,
       y: 0,
       box: { l: -0.86, r: 0.32, b: -1.02, t: 0.84 },
-      layer: 5.8,
     },
     {
-      id: 'skirt',
-      attach: 'torso',
+      slot: 'skirt',
       x: 0,
       y: -0.22,
       box: { l: -0.98, r: 0.98, b: -1.74, t: 0.08 },
-      layer: 6.1,
     },
   ],
   cells: {
@@ -777,8 +769,6 @@ const WHITE_HAIR = '#ebe7da';
 const oldMan: Costume = {
   name: 'Old man',
   seed: 303,
-  skirt: true,
-  neck: { x: 0.19, y: -0.16 },
   headTop: 0.9,
   size: {
     head: { w: 1.1 },
@@ -787,28 +777,22 @@ const oldMan: Costume = {
   },
   extras: [
     {
-      id: 'hair',
-      attach: 'head',
+      slot: 'hair',
       x: 0,
       y: 0,
       box: { l: -0.64, r: 0.06, b: -0.42, t: 0.74 },
-      layer: 5.8,
     },
     {
-      id: 'robe',
-      attach: 'torso',
+      slot: 'skirt',
       x: 0,
       y: -0.2,
       box: { l: -0.6, r: 0.6, b: -1.76, t: 0.08 },
-      layer: 6.1,
     },
     {
-      id: 'beard',
-      attach: 'head',
+      slot: 'beard',
       x: 0,
       y: 0,
       box: { l: -0.24, r: 0.5, b: -0.86, t: 0.4 },
-      layer: 7.5,
     },
   ],
   cells: {
@@ -970,7 +954,7 @@ const oldMan: Costume = {
       line(ctx, rng, shade(PURPLE, -0.3), 3.5, [36, -40], [30, 30]);
     }),
     // A narrow robe to the ankles. Its pivot is the waist.
-    robe: art((ctx, rng) => {
+    skirt: art((ctx, rng) => {
       cut(
         ctx,
         [
@@ -1158,8 +1142,6 @@ function mail(ctx: Ctx, rng: Rng, pts: Pt[]): void {
 const guard: Costume = {
   name: 'Guard',
   seed: 404,
-  // The head sits a little down into the collar.
-  neck: { x: 0, y: -0.05 },
   headTop: 1.16,
   grip: { a1: 0.45, a2: 0.95 },
   size: {
@@ -1171,21 +1153,17 @@ const guard: Costume = {
   },
   extras: [
     {
-      id: 'flap',
-      attach: 'torso',
+      slot: 'skirt',
       x: 0,
       y: -0.26,
       box: { l: -0.42, r: 0.42, b: -0.74, t: 0.08 },
-      layer: 6.1,
     },
     // Upright in his hand, in front of the body and behind the fingers.
     {
-      id: 'spear',
-      attach: 'grip',
+      slot: 'prop',
       x: 0,
       y: 0,
       box: { l: -0.23, r: 0.23, b: -1.5, t: 3.02 },
-      layer: 7.8,
     },
   ],
   cells: {
@@ -1385,7 +1363,7 @@ const guard: Costume = {
       );
     }),
     // The tabard's skirts, hanging from the belt over the thighs.
-    flap: art((ctx, rng) => {
+    skirt: art((ctx, rng) => {
       cut(
         ctx,
         [
@@ -1406,7 +1384,7 @@ const guard: Costume = {
       line(ctx, rng, RED, 9, [-68, 108], [-36, 130], [4, 98], [39, 129], [69, 110]);
       line(ctx, rng, shade(MUSTARD, -0.3), 3.5, [4, 10], [4, 92]);
     }),
-    spear: art((ctx, rng) => {
+    prop: art((ctx, rng) => {
       cut(
         ctx,
         [
