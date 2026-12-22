@@ -74,9 +74,9 @@ const DEPTH = 1.6;
 
 /**
  * The shade: a flat dark green laid over the lawn at this strength (the blend happens in screen
- * colours, so over the plain lawn it gives about #6b9238, and nearer the wall about #608b3a).
+ * colours, so over the plain lawn it gives about #678f38).
  */
-export const SHADE_PAINT = { colour: '#325a42', alpha: 0.37, wall: 0.18 } as const;
+export const SHADE_PAINT = { colour: '#325a42', alpha: 0.41 } as const;
 
 type Rng = () => number;
 
@@ -341,26 +341,6 @@ function paintMask(ctx: Ctx, rng: Rng) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
-/** The slightly deeper tone toward the wall, its boundary made of the same small marks. */
-function paintWallMask(ctx: Ctx, rng: Rng) {
-  const paint = SHADE_PAINT.colour;
-  ragged(
-    ctx,
-    rng,
-    [
-      [-OW + 0.3, -0.1],
-      [-OW + 0.3, BACK + 0.5],
-      [-OW - 0.9, BACK + 0.5],
-      [-OW - 0.9, -0.6],
-    ],
-    0.2,
-    0.2,
-    paint,
-  );
-  for (let z = -0.55; z > BACK + 0.4; z -= 0.09)
-    mark(ctx, rng, -OW - 0.9 - Math.min(rng(), rng()) * 0.5 + 0.1, z + rng() * 0.1, paint);
-}
-
 /** The thin broken contact strip against the card: the only really dark green. */
 function paintWallContact(ctx: Ctx, rng: Rng) {
   for (let z = -0.1; z > ZB; z -= 0.14 + rng() * 0.2) {
@@ -406,7 +386,6 @@ export function drawBoxFoot(): HTMLCanvasElement {
       ctx.globalAlpha = 1;
     };
     layer(paintMask, SHADE_PAINT.alpha);
-    layer(paintWallMask, SHADE_PAINT.wall);
     ctx.save();
     frame(ctx, shade);
     paintWallContact(ctx, makeRng(93));
