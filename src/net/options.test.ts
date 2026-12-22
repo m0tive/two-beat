@@ -25,6 +25,7 @@ describe('parseOptions', () => {
       stunUrls: null,
       forceFail: [],
       iceTimeoutMs: null,
+      sendGainDb: null,
     });
     // Without a Worker answer, auto means STUN only: no dead TURN servers.
     expect(iceServers(o).map((s) => String(s.urls))).toEqual(DEFAULT_STUN);
@@ -39,6 +40,14 @@ describe('parseOptions', () => {
     expect(sharedParams(q('force-fail=1&ice-timeout=2000&join=x')).toString()).toBe(
       'force-fail=1&ice-timeout=2000',
     );
+  });
+  it('reads the send-gain field-tuning override, clamped to 0..30 dB', () => {
+    expect(parseOptions(q('send-gain=12')).sendGainDb).toBe(12);
+    expect(parseOptions(q('send-gain=99')).sendGainDb).toBe(30);
+    expect(parseOptions(q('send-gain=-5')).sendGainDb).toBe(0);
+    expect(parseOptions(q('send-gain=abc')).sendGainDb).toBeNull();
+    expect(parseOptions(q('send-gain=')).sendGainDb).toBeNull();
+    expect(sharedParams(q('send-gain=9&join=x')).toString()).toBe('send-gain=9');
   });
   it('reads a local broker, plain http for localhost', () => {
     const o = parseOptions(q('broker=localhost:9000&join=ABC-12&ice=none'));

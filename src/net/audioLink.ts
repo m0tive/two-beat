@@ -6,11 +6,25 @@
  * and push-to-talk swaps the sender's track (RTCRtpSender.replaceTrack) between the mic and nothing.
  */
 import type { PttStrategy } from './ptt.ts';
+import { SEND_CHAIN, type SendChainReport, applyRamp, dbToGain, planRamp } from './sendChain.ts';
 
 export interface MicOptions {
   /** true = browser voice processing (echo cancellation, noise suppression, auto gain). */
   processing: boolean;
+  /** Makeup gain (dB) override for the sent voice, from ?send-gain=; null = SEND_CHAIN.makeupDb. */
+  makeupDb?: number | null;
 }
+
+/** The processed copy of the mic that is sent to the partner (see sendChain.ts). */
+interface SendPath {
+  source: MediaStreamAudioSourceNode;
+  nodes: AudioNode[];
+  gate: GainNode;
+  dest: MediaStreamAudioDestinationNode;
+  track: MediaStreamTrack;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export function rmsDb(buf: Float32Array<ArrayBufferLike>): number {
   let sum = 0;
@@ -46,6 +60,9 @@ export class AudioLink {
   private pc: RTCPeerConnection | null = null;
   private mic: MediaStream | null = null;
   private micTrack: MediaStreamTrack | null = null;
+  private path: SendPath | null = null;
+  /** Bumped on every send(on/off) so a stale fade-in or detach gives up. */
+  private sendSeq = 0;
   micSettings: MediaTrackSettings | null = null;
 
   constructor() {
@@ -124,9 +141,66 @@ export class AudioLink {
     });
     this.mic = stream;
     this.micTrack = stream.getAudioTracks()[0] ?? null;
-    if (this.micTrack) this.micTrack.enabled = false; // nothing leaves until send(true)
+    // The raw track stays enabled for anything that reads it; nothing leaves the phone until the
+    // gate of the send path opens (and the sender carries the path's track).
+    this.path = this.micTrack ? this.buildPath(stream, opts) : null;
     this.micSettings = this.micTrack?.getSettings() ?? {};
     return this.micSettings;
+  }
+
+  /** raw mic -> [high-pass -> compressor -> makeup -> limiter] -> gate -> destination. The gate starts shut. */
+  private buildPath(stream: MediaStream, opts: MicOptions): SendPath {
+    const ctx = this.ctx;
+    const source = ctx.createMediaStreamSource(stream);
+    const gate = ctx.createGain();
+    gate.gain.value = 0;
+    const dest = ctx.createMediaStreamDestination();
+    const nodes: AudioNode[] = [];
+    let last: AudioNode = source;
+    if (!opts.processing) {
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = SEND_CHAIN.highpassHz;
+      const setComp = (c: DynamicsCompressorNode, p: SendChainReport['comp']): void => {
+        c.threshold.value = p.thresholdDb;
+        c.knee.value = p.kneeDb;
+        c.ratio.value = p.ratio;
+        c.attack.value = p.attackMs / 1000;
+        c.release.value = p.releaseMs / 1000;
+      };
+      const comp = ctx.createDynamicsCompressor();
+      setComp(comp, SEND_CHAIN.comp);
+      const makeup = ctx.createGain();
+      makeup.gain.value = dbToGain(opts.makeupDb ?? SEND_CHAIN.makeupDb);
+      const limiter = ctx.createDynamicsCompressor();
+      setComp(limiter, SEND_CHAIN.limiter);
+      nodes.push(hp, comp, makeup, limiter);
+      for (const n of nodes) {
+        last.connect(n);
+        last = n;
+      }
+    }
+    last.connect(gate);
+    gate.connect(dest);
+    nodes.push(gate);
+    return {
+      source,
+      nodes,
+      gate,
+      dest,
+      track: dest.stream.getAudioTracks()[0] as MediaStreamTrack,
+    };
+  }
+
+  private fade(path: SendPath, to: number, ms: number): void {
+    const g = path.gate.gain;
+    applyRamp(g, planRamp(g.value, to, this.ctx.currentTime, ms));
+  }
+
+  private teardownPath(path: SendPath): void {
+    path.source.disconnect();
+    for (const n of path.nodes) n.disconnect();
+    path.track.stop();
   }
 
   get micOpen(): boolean {
@@ -135,19 +209,24 @@ export class AudioLink {
 
   async send(on: boolean, strategy: PttStrategy): Promise<void> {
     const sender = this.sender();
-    const track = this.micTrack;
+    const path = this.path;
+    const seq = ++this.sendSeq;
     if (on) {
-      if (!track) return;
-      track.enabled = true;
-      if (sender && sender.track !== track) await sender.replaceTrack(track);
+      if (!path) return;
+      await this.resume(); // a suspended context would send silence and never ramp
+      // The path's track is silent (gate shut) until the ramp below, so switching it in is click-free.
+      if (sender && sender.track !== path.track) await sender.replaceTrack(path.track);
+      if (seq !== this.sendSeq || this.path !== path) return; // released meanwhile
+      this.fade(path, 1, SEND_CHAIN.fadeInMs);
       return;
     }
-    if (strategy === 'keep-open') {
-      if (track) track.enabled = false;
-      return;
+    if (path) {
+      this.fade(path, 0, SEND_CHAIN.fadeOutMs);
+      await sleep(SEND_CHAIN.fadeOutMs + 10);
+      if (seq !== this.sendSeq) return; // pressed again during the fade
     }
+    if (strategy === 'keep-open') return;
     if (sender) await this.detach(sender);
-    if (track) track.enabled = false;
   }
 
   /** Stop sending the mic. replaceTrack(null) ends the RTP stream; fall back to the silent track. */
@@ -161,10 +240,22 @@ export class AudioLink {
 
   closeMic(): void {
     const sender = this.sender();
-    if (sender && this.micTrack && sender.track === this.micTrack) void this.detach(sender);
-    this.mic?.getTracks().forEach((t) => t.stop());
+    const path = this.path;
+    const stream = this.mic;
     this.mic = null;
     this.micTrack = null;
+    this.path = null;
+    this.sendSeq++;
+    const finish = (): void => {
+      if (sender && path && sender.track === path.track) void this.detach(sender);
+      stream?.getTracks().forEach((t) => t.stop());
+      if (path) this.teardownPath(path);
+    };
+    if (path) {
+      // Let a fade-out in progress finish (release closes the mic straight after send(false)).
+      this.fade(path, 0, SEND_CHAIN.fadeOutMs);
+      setTimeout(finish, SEND_CHAIN.fadeOutMs + 10);
+    } else finish();
   }
 
   destroy(): void {

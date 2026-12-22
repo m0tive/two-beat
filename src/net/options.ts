@@ -1,6 +1,7 @@
 /** Link-test settings from the URL, and the room code helpers. Pure. */
 
 import type { IceConfig } from './iceConfig.ts';
+import { parseSendGain } from './sendChain.ts';
 
 /** auto = Cloudflare relay when the Worker offers one, else STUN only. */
 export type IceMode = 'auto' | 'stun' | 'none';
@@ -26,6 +27,8 @@ export interface LinkOptions {
   forceFail: number[];
   /** Test only: ms to wait per attempt or probe, from ?ice-timeout=3000 (null = the defaults). */
   iceTimeoutMs: number | null;
+  /** Field tuning: makeup gain (dB, 0..30) for the sent voice, from ?send-gain=12 (null = the default). */
+  sendGainDb: number | null;
 }
 
 /** STUN only (Cloudflare and Google): the fallback whenever there is no relay. */
@@ -66,6 +69,7 @@ export function parseOptions(
       .map((x) => Number(x))
       .filter((n) => Number.isInteger(n) && n >= 0 && n <= 9),
     iceTimeoutMs: Number.isFinite(timeout) && timeout >= 500 ? timeout : null,
+    sendGainDb: parseSendGain(params.get('send-gain')),
     join: normaliseRoom(params.get('join') ?? '') || null,
     broker: brokerSpec ? parseBroker(brokerSpec, params.get('secure')) : null,
     iceMode: ice === 'stun' || ice === 'none' ? ice : 'auto',
@@ -90,7 +94,16 @@ export function iceServers(o: LinkOptions, ice: IceConfig | null = null): RTCIce
 /** Query string that makes another phone use the same broker and ICE settings. */
 export function sharedParams(params: URLSearchParams): URLSearchParams {
   const out = new URLSearchParams();
-  for (const k of ['broker', 'secure', 'ice', 'stun', 'ice-url', 'force-fail', 'ice-timeout']) {
+  for (const k of [
+    'broker',
+    'secure',
+    'ice',
+    'stun',
+    'ice-url',
+    'force-fail',
+    'ice-timeout',
+    'send-gain',
+  ]) {
     const v = params.get(k);
     if (v !== null) out.set(k, v);
   }

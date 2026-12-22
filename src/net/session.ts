@@ -7,6 +7,7 @@
  */
 import { Peer, type DataConnection, type MediaConnection, type PeerOptions } from 'peerjs';
 import { AudioLink, micConstraints } from './audioLink.ts';
+import { sendChainReport } from './sendChain.ts';
 import {
   beatTimes,
   beatVerdict,
@@ -1963,7 +1964,7 @@ export class LinkSession {
         this.acquireAt = this.now();
         this.log('getUserMedia start', { processing: this.state.ptt.processing });
         audio
-          .openMic({ processing: this.state.ptt.processing })
+          .openMic({ processing: this.state.ptt.processing, makeupDb: this.opts.sendGainDb })
           .then((settings) => {
             const ms = this.now() - this.acquireAt;
             this.log('getUserMedia ok', { ms: Math.round(ms) });
@@ -2393,6 +2394,7 @@ export class LinkSession {
         forceFail: this.opts.forceFail,
         iceTimeoutMs: this.opts.iceTimeoutMs,
         micProcessing: s.ptt.processing,
+        sendChain: sendChainReport(s.ptt.processing, this.opts.sendGainDb),
         micSettings: reportMicSettings(s.ptt.micSettings),
         lifecycle: s.life,
       },

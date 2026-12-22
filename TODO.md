@@ -24,6 +24,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - check the mesh app for client isolation or a guest network;
   - once the relay is live, rerun on the same Wi-Fi, on different networks and on mobile data, and send both reports. The host's report card now has "Get guest's report" (pulled over the data channel), so copy, share or download both from the host phone.
 - **Playtests:**
+  - two phones, push-to-talk: compare the partner's loudness (try `?send-gain=`) with voice processing off and on, and listen for clicks when connecting and releasing;
   - M0 emphasis scoring and the live edge glow, on Android and iPhone;
   - Sonnet 18 with the reference reading;
   - iPhone: rerun the speaker-routing card, and check whether audio returns to normal loudness after the mic closes;
@@ -69,6 +70,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 - Firefox for Android: right after load it showed 30 fps with CPU-backed canvases against 49 with `gl-canvas=gpu` (one reading each). Check whether it settles, or whether CPU canvases cost something every frame.
 
 ## Done (recent)
+
+- Push-to-talk voice now goes through our own send chain (`net/sendChain.ts`, `AudioLink.buildPath`): raw mic, high-pass, compressor, makeup gain, limiter, gate with a 15 ms fade-in and 20 ms fade-out, so the partner hears a normal level and no click at connect or release; scoring still reads the raw mic. Link report has `sendChain`; `?send-gain=<dB>` tunes the makeup. Measured in Chromium with a fake mic only, untested between real phones.
 
 - Step 0b hotspot test (two Android phones, Firefox): connected directly first try (data 241 ms, audio 459 ms) and survived a 17 s app switch, so the home mesh router is what blocks phone-to-phone traffic. Follow-ups fixed from that report: an audio path to a hidden LAN peer (host to prflx) was labelled "across the internet", now "same network"; the mic held open while connecting asked for default processing, which Firefox forced onto the push-to-talk mic (echo cancellation, noise suppression, auto gain on), so every link-page mic now uses the same constraints; the report no longer includes the mic's device and group IDs. Still to watch: ~110-120 ms round trip on the hotspot, and the data link reading "disconnected" after the app switch while messages still flowed.
 - Host can pull the guest's link report over the data channel (`report-request` / `report-part` messages, 12 KB parts, 256 KB cap, 8 s timeout) and copy, share or download one JSON with both phones labelled (`net/reportShare.ts`). Untested over a real connection (broker blocked in the sandbox).
