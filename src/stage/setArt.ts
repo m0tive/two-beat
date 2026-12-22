@@ -266,10 +266,10 @@ function sky(ctx: Ctx, W: number, H: number, rng: Rng) {
   grain(ctx, [0, 0, W, H], rng, 0.007);
 }
 
-/** The painted back wall, rim to floor: a tall sky with clouds, then hills and a card castle low down (5.2 by 2.7 actors). */
+/** The painted back wall, rim to floor: a tall sky with clouds, then hills and a card castle low down (5.2 by 2.2 actors). */
 function backwall(): Canvas {
   const W = 1280;
-  const H = 664;
+  const H = 541;
   const rng = makeRng(11);
   const ox = (W - 1024) / 2;
   const [c, ctx] = makeCanvas(W, H);
@@ -290,12 +290,12 @@ function backwall(): Canvas {
       });
     }
   };
-  cloud(ox + 150, 60, 1.1);
-  cloud(ox + 560, 150, 0.9);
-  cloud(ox + 880, 40, 1.15);
-  cloud(ox - 90, 210, 0.8);
-  cloud(ox + 240, 300, 1.0);
-  cloud(ox + 700, 330, 0.85);
+  cloud(ox + 150, 62, 1.05);
+  cloud(ox + 545, 96, 0.85);
+  cloud(ox + 890, 58, 1.05);
+  cloud(ox - 80, 190, 0.8);
+  cloud(ox + 285, 168, 0.85);
+  cloud(ox + 735, 190, 0.8);
   const ridge = (base: number, amp: number, fill: string, ph: number) => {
     const pts: Pt[] = [[-6, H + 6]];
     for (let x = -6; x <= W + 6; x += 56)

@@ -31,7 +31,7 @@ describe('sun', () => {
 
   it('casts the box shadow a few units to the left, from the front-left corner', () => {
     const reach = -SUN.x * BOX_HEIGHT;
-    expect(reach).toBeGreaterThan(3);
+    expect(reach).toBeGreaterThan(2.5);
     expect(reach).toBeLessThan(4.5);
     expect(BOX_SHADOW[0]).toEqual([-OW, 0]);
   });

@@ -23,7 +23,7 @@ export const U = 3.6;
 export const BOX = {
   /** The hand-cut opening. */
   openW: 4.2 * U,
-  openH: 2.4 * U,
+  openH: 1.9 * U,
   depth: 1.5 * U,
   /** Front frame: the card left beside the opening, above it, and the lip below the floor. */
   sideMargin: 0.6 * U,

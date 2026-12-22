@@ -153,15 +153,14 @@ describe('framing of the box', () => {
     const bottom = project(pose, 0, -BOX.lip, 0).ny;
     const frontTop = project(pose, 0, OUTER.yMax, 0).ny;
     const top = project(pose, 0, OUTER.yMax, -BOX.depth - BOX.thick).ny;
-    // The box sits high: the back rim is at or just above the top edge, the front top bar is near
-    // the top, the lip ends about three quarters down, and the bottom quarter is out-of-focus lawn
+    // The box sits high: a strip of garden shows above the back rim, the front flaps end lower, the lip ends about three quarters down, and the bottom quarter is out-of-focus lawn
     // (room for the UI).
-    expect(frontTop).toBeGreaterThan(0.84);
-    expect(frontTop).toBeLessThan(0.96);
+    expect(frontTop).toBeGreaterThan(0.58);
+    expect(frontTop).toBeLessThan(0.72);
     expect(bottom).toBeGreaterThan(-0.65);
     expect(bottom).toBeLessThan(-0.5);
-    expect(top).toBeGreaterThan(1.0);
-    expect(top).toBeLessThan(1.25);
+    expect(top).toBeGreaterThan(0.85);
+    expect(top).toBeLessThan(0.96);
     // Still open-topped: the back rim shows clearly above the front bar, with the backdrop between.
     expect(top - frontTop).toBeGreaterThan(0.2);
     const l = unproject(pose, -1, 0, 0);

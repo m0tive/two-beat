@@ -25,8 +25,8 @@ const TAN_HALF_Y = TAN_HALF / V_STRETCH;
 
 /**
  * What the camera has to fit: visible world size on the focus plane (width, height). The wide shot
- * shows the whole open-topped box (front lip to back rim, a little lawn beyond the rim and below the
- * lip) and about half of the opening's width on a portrait phone.
+ * shows the whole open-topped box (front lip to back rim, a strip of garden above the rim and lawn
+ * below the lip) and about half of the opening's width on a portrait phone.
  */
 export const WIDE_FIT = { w: 6.1, h: 18.6 };
 /** The zoomed shot: head about a third from the top, torso and raised arms in shot, room below for the spoken line. */

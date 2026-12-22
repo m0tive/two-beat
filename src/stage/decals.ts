@@ -76,7 +76,10 @@ export function labelCanvas(): Canvas {
   return c;
 }
 
-/** Torn sticker fragment reading "FRAGI". 560 x 280. */
+/**
+ * Sticker reading "FRAGILE" with the end torn off: "FRAGI" runs right up to the ragged right edge (the
+ * left on screen, as the box stands upside down); the other end is cut clean. 560 x 280.
+ */
 export function stickerCanvas(): Canvas {
   const [c, ctx] = makeCanvas(560, 280);
   const rng = makeRng(77);
@@ -87,7 +90,7 @@ export function stickerCanvas(): Canvas {
     [552, 24],
     ...tornEdge(540, 24, 266, 10, rng),
     [30, 270],
-    ...tornEdge(24, 266, 24, 12, rng),
+    ...tornEdge(24, 266, 24, 1.5, rng),
   ]);
   ctx.fillStyle = '#b4593e';
   ctx.fill();
@@ -98,7 +101,8 @@ export function stickerCanvas(): Canvas {
   ctx.fillStyle = '#f0e6cf';
   ctx.font = `800 118px ${SANS}`;
   ctx.textBaseline = 'middle';
-  ctx.fillText('FRAGI', 40, 150);
+  ctx.textAlign = 'right';
+  ctx.fillText('FRAGI', 526, 150);
   ctx.restore();
   return c;
 }

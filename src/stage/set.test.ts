@@ -19,7 +19,7 @@ const depthU = (z: number) => -z / U;
 describe('box', () => {
   it('is a landscape moving box, about 4.2 by 2.4 actors with a depth of 1.5', () => {
     expect(BOX.openW / U).toBeCloseTo(4.2, 6);
-    expect(BOX.openH / U).toBeCloseTo(2.4, 6);
+    expect(BOX.openH / U).toBeCloseTo(1.9, 6);
     expect(BOX.depth / U).toBeCloseTo(1.5, 6);
     expect(BOX.openW).toBeGreaterThan(BOX.openH * 1.5);
     expect(BOX.thick).toBeGreaterThan(0);

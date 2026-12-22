@@ -82,7 +82,7 @@ export const FOOT_SHIFT = { x: -0.45, z: -0.16 } as const;
  * shadow per unit of the caster's height. The small z part keeps the front flap's corner of shade
  * in front of the actors' lanes, so on them the edge is the wall's clean diagonal.
  */
-export const STAGE_SUN = { x: -0.56, z: -0.1 } as const;
+export const STAGE_SUN = { x: -0.68, z: -0.12 } as const;
 
 /**
  * Height the right wall and flap cast from: a little over the rim, so the inner right wall, which
