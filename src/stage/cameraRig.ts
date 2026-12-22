@@ -7,6 +7,13 @@ import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
  * long (narrow) lens so the box reads as a shallow diorama. World units: see set.ts (U = one actor).
  */
 export const FOV_DEG = 16;
+/**
+ * Near plane of the render camera. The depth buffer is coarse over the camera's range (to 320), so
+ * the nearer this is the better. The closest the camera gets to any visible geometry is the zoomed
+ * shot (about 23 units from the focus plane, nearest visible lawn about 20 away), the pinch zoom
+ * of the wide shot stops at 1.5 squared closer than about 66, and the debug poses are further out.
+ */
+export const CAMERA_NEAR = 16;
 const TAN_HALF = Math.tan((FOV_DEG * Math.PI) / 360);
 /**
  * The picture is stretched vertically by 1/cos(elevation), so things standing upright are not

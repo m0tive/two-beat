@@ -1,133 +1,167 @@
 /**
- * The grass sprites, painted once at load on CPU canvases, in a soft painterly cartoon style (no ink
- * outlines, little shading, muted like the rest of the set): an atlas of three low splayed fans of
- * flat leaves and one daisy (2 x 2 cells of 128 drawing units, painted at 2 px per unit, so 512 x
- * 512), and a horizontally tileable strip of loose blades that fringes the base of the box (256 x
- * 64 units, 512 x 128 px). Sprite cells keep a clear margin so mipmaps do not bleed between them.
+ * The grass sprites, painted once at load on CPU canvases in a flat, painterly cartoon style: no
+ * ink outlines and no gradients anywhere (a tone change is always another flat shape, its edge a
+ * couple of pixels soft). An atlas of four hand-designed tufts and two daisies (3 x 2 cells of 128
+ * drawing units at 2 px per unit), and a horizontally tileable strip of blades (256 x 64 units)
+ * that fringes the base of the box. Cells keep a clear margin so mipmaps do not bleed.
+ * Colours come from the shared palette (grassPalette.ts), so the foot of a blade is the lawn.
  */
 import { makeCanvas, withPaintScale, type Ctx } from './crayon.ts';
 import { ATLAS_CELL, ATLAS_COLS, ATLAS_ROWS, BLADE_VARIANTS, cellOf } from './grassPlacement.ts';
+import { GRASS } from './grassPalette.ts';
 import { makeRng } from './rng.ts';
 import { readPixels, type PixelSource } from './textures.ts';
 
 /** Pixels per drawing unit for both canvases. */
 const PX = 2;
-/** One row of the strip tile in drawing units (4:1 on the lawn); the tile stacks two rows. */
+/** One tile of the strip in drawing units (4:1 on the lawn). */
 export const STRIP_W = 256;
 export const STRIP_H = 64;
-/** Colour written under fully clear pixels so minified edges blend to green, not black. */
-const BLEED = [100, 140, 70] as const;
-
-/** The one mid-dark leaf green, only a little darker than the lawn. */
-const LEAF = '#4d8a3a';
+/** Colour written under fully clear pixels so minified edges blend to the lawn, not to black. */
+const BLEED = [0x8d, 0xb2, 0x34] as const;
 
 type Rng = () => number;
 
-/** A flat leaf: a lens from the base (bx, by) along angle `ang` (0 = up), `w` wide at its fullest. */
-function leafPath(ctx: Ctx, bx: number, by: number, ang: number, len: number, w: number) {
-  const dx = Math.sin(ang);
-  const dy = -Math.cos(ang);
-  const px = -dy;
-  const py = dx;
-  const tx = bx + dx * len;
-  const ty = by + dy * len;
-  const mx = bx + dx * len * 0.5;
-  const my = by + dy * len * 0.5;
-  ctx.beginPath();
-  ctx.moveTo(bx, by);
-  ctx.quadraticCurveTo(mx + px * w, my + py * w, tx, ty);
-  ctx.quadraticCurveTo(mx - px * w, my - py * w, bx, by);
-  ctx.closePath();
+/**
+ * One chunky leaf in the current frame (origin at its foot, pointing up): fat, widest around the
+ * middle, tapering to a blunt point; `w` is the full width as a share of `len`, `bend` leans the tip.
+ * Painted as a faint wider halo (a soft, brushed edge) and then the flat body.
+ */
+function leaf(ctx: Ctx, len: number, w: number, bend: number, fill: string) {
+  const c = (w * len) / 1.5;
+  const path = (grow: number) => {
+    const L = len * grow;
+    const C = c * grow;
+    const b = bend * L;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-C * 0.9 + b * 0.2, -L * 0.2, -C + b * 0.7, -L * 0.62, b, -L);
+    ctx.bezierCurveTo(C + b * 0.7, -L * 0.62, C * 0.9 + b * 0.2, -L * 0.2, 0, 0);
+    ctx.closePath();
+  };
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = fill;
+  path(1.05);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  path(1);
+  ctx.fill();
+  // A round join blunts the tip.
+  ctx.strokeStyle = fill;
+  ctx.lineWidth = 0.8;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
 }
 
-/** Soft dark oval on the ground under a sprite. */
-function groundShadow(ctx: Ctx, cx: number, cy: number, rx: number, ry: number) {
+/** A leaf placed at (x, y), turned `ang` from straight up. */
+function leafAt(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  ang: number,
+  len: number,
+  w: number,
+  bend: number,
+  fill: string,
+) {
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(1, ry / rx);
-  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-  g.addColorStop(0, 'rgba(40,80,30,0.22)');
-  g.addColorStop(1, 'rgba(40,80,30,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(0, 0, rx, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  leaf(ctx, len, w, bend, fill);
   ctx.restore();
 }
 
-/** One brush-stroke leaf: a faint wide halo for a soft edge, then the flat body. */
-function paintLeaf(ctx: Ctx, bx: number, by: number, ang: number, len: number, w: number) {
-  leafPath(ctx, bx, by, ang, len * 1.04, w * 1.25);
-  ctx.fillStyle = 'rgba(77,138,58,0.3)';
-  ctx.fill();
-  leafPath(ctx, bx, by, ang, len, w);
-  ctx.fillStyle = LEAF;
-  ctx.fill();
-}
-
+/** [angle from up, length, width share of length, bend, tone (0 mid, 1 lighter, 2 darker)]. */
+type Blade = [number, number, number, number, number];
 /**
- * A low splayed fan: 5 to 7 separate leaves radiating from one point with gaps between them, the
- * outer ones nearly horizontal, so the whole is about 1.6 times wider than tall.
+ * Hand-designed tufts: 4 or 5 separate chunky blades from one point, small, medium, large, small in
+ * spirit, never symmetric. The outer ones lie low, nearly flat. Drawn left to right, big last.
  */
-function paintFan(ctx: Ctx, rng: Rng, leaves: number, lean: number) {
+const TUFTS: Blade[][] = [
+  [
+    [-1.45, 38, 0.4, 0.2, 2],
+    [-0.68, 46, 0.4, 0.1, 0],
+    [0.12, 54, 0.38, -0.06, 1],
+    [1.3, 34, 0.42, 0.2, 0],
+  ],
+  [
+    [-1.45, 32, 0.42, 0.2, 0],
+    [-0.9, 42, 0.4, 0.12, 2],
+    [-0.1, 52, 0.37, 0.05, 0],
+    [0.7, 46, 0.4, -0.1, 1],
+    [1.42, 36, 0.42, 0.2, 2],
+  ],
+  [
+    [-1.35, 44, 0.4, 0.2, 1],
+    [-0.45, 54, 0.38, 0.08, 0],
+    [0.55, 46, 0.4, -0.1, 2],
+    [1.45, 30, 0.44, 0.2, 0],
+  ],
+  [
+    [-1.45, 30, 0.44, 0.2, 0],
+    [-0.85, 40, 0.4, 0.12, 1],
+    [-0.1, 48, 0.38, 0, 2],
+    [0.55, 56, 0.37, -0.08, 0],
+    [1.35, 38, 0.42, 0.18, 1],
+  ],
+];
+
+const TONES = [GRASS.tuft, GRASS.tuftLight, GRASS.tuftDark];
+
+function paintTuft(ctx: Ctx, blades: Blade[]) {
   const bx = ATLAS_CELL / 2;
-  const by = ATLAS_CELL - 26;
-  groundShadow(ctx, bx, by + 4, 52, 8);
-  for (let i = 0; i < leaves; i++) {
-    const k = leaves === 1 ? 0.5 : i / (leaves - 1);
-    const ang = lean + (k - 0.5) * 2 * 1.3 + (rng() - 0.5) * 0.1;
-    const cen = 1 - Math.abs(k - 0.5) * 2;
-    const len = 32 + cen * 14 + rng() * 5;
-    paintLeaf(ctx, bx + (k - 0.5) * 4, by, ang, len, 12 + rng() * 3);
+  const by = ATLAS_CELL - 30;
+  // One small flat shadow patch at the foot.
+  ctx.fillStyle = GRASS.shadowTuft;
+  ctx.beginPath();
+  ctx.ellipse(bx + 3, by + 4, 21, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (const [a, len, w, bend, tone] of blades) {
+    // Outer blades curl their tips up; the sign follows which way the blade lies.
+    const b = Math.abs(a) > 0.6 ? -Math.sign(a) * bend : bend;
+    leafAt(ctx, bx + Math.sin(a) * 5, by, a, len, w, b, TONES[tone] as string);
   }
 }
 
-/** A daisy seen from above: seven or eight fat, round, soft cream petals and a warm yellow centre. */
-function paintDaisy(ctx: Ctx, rng: Rng) {
+/**
+ * A daisy seen from above (the card is laid nearly flat on the lawn): six separate fat oval petals
+ * with lawn-coloured gaps between them, a flat golden centre with one lighter dab, and a flat dark
+ * green shadow shape offset down and to the right.
+ */
+function paintDaisy(ctx: Ctx, phase: number, reach: number, pw: number, pl: number) {
   const cx = ATLAS_CELL / 2;
-  const cy = ATLAS_CELL / 2 + 4;
-  const squash = 0.86;
-  groundShadow(ctx, cx, cy + 22, 44, 10);
-  const petals = 8;
-  const a0 = rng() * 0.4;
-  const petal = (a: number, fill: string, grow: number, dy: number) => {
-    ctx.save();
-    ctx.translate(cx, cy + dy);
-    ctx.scale(1, squash);
-    ctx.rotate(a);
-    ctx.translate(25, 0);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 19 * grow, 15.5 * grow, 0, 0, Math.PI * 2);
+  const cy = ATLAS_CELL / 2;
+  const petals = (ox: number, oy: number, fill: string, grow: number) => {
     ctx.fillStyle = fill;
+    for (let i = 0; i < 6; i++) {
+      ctx.save();
+      ctx.translate(cx + ox, cy + oy);
+      ctx.rotate(phase + (i / 6) * Math.PI * 2);
+      ctx.beginPath();
+      ctx.ellipse(reach, 0, pl * grow, pw * grow, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, 10 * grow, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   };
-  // A soft halo, a shaded undercopy a touch lower, then the lit petals.
-  for (let i = 0; i < petals; i++)
-    petal(a0 + (i / petals) * Math.PI * 2, 'rgba(255,250,235,0.3)', 1.14, 0);
-  for (let i = 0; i < petals; i++) petal(a0 + (i / petals) * Math.PI * 2, '#e6dcc0', 1, 2.5);
-  for (let i = 0; i < petals; i++) petal(a0 + (i / petals) * Math.PI * 2, '#fff9ea', 0.96, 0);
-  const g = ctx.createRadialGradient(cx - 2, cy - 3, 1, cx, cy, 15);
-  g.addColorStop(0, '#fde76e');
-  g.addColorStop(0.75, '#f6c437');
-  g.addColorStop(1, '#eba626');
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(1, squash);
+  petals(4, 5, GRASS.shadowSmall, 1);
+  petals(0, 0, GRASS.petal, 1.04);
+  ctx.globalAlpha = 0.4;
+  petals(0, 0, GRASS.petal, 1.1);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = GRASS.centre;
   ctx.beginPath();
-  ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
-  ctx.fillStyle = g;
+  ctx.arc(cx, cy, 10, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
+  ctx.fillStyle = GRASS.centreDab;
+  ctx.beginPath();
+  ctx.arc(cx - 2.6, cy - 2.8, 3.3, 0, Math.PI * 2);
+  ctx.fill();
 }
 
-const FANS: { leaves: number; lean: number }[] = [
-  { leaves: 6, lean: 0 },
-  { leaves: 5, lean: -0.1 },
-  { leaves: 7, lean: 0.08 },
-];
-
-/** Paint the atlas: leaf fans in cells 0..2, the daisy in cell 3 (row 0 is the top). */
+/** Paint the atlas: tufts in cells 0..3, two daisies in cells 4 and 5 (row 0 is the top). */
 export function drawGrassAtlas(): HTMLCanvasElement {
   return withPaintScale(PX, () => {
     const [c, ctx] = makeCanvas(ATLAS_CELL * ATLAS_COLS, ATLAS_CELL * ATLAS_ROWS);
@@ -138,11 +172,9 @@ export function drawGrassAtlas(): HTMLCanvasElement {
       ctx.beginPath();
       ctx.rect(0, 0, ATLAS_CELL, ATLAS_CELL);
       ctx.clip();
-      const rng = makeRng(700 + v * 31);
-      if (v < BLADE_VARIANTS) {
-        const f = FANS[v] as (typeof FANS)[number];
-        paintFan(ctx, rng, f.leaves, f.lean);
-      } else paintDaisy(ctx, rng);
+      if (v < BLADE_VARIANTS) paintTuft(ctx, TUFTS[v] as Blade[]);
+      else if (v === BLADE_VARIANTS) paintDaisy(ctx, 0.2, 25, 8.6, 14);
+      else paintDaisy(ctx, 0.52, 24, 9.4, 13);
       ctx.restore();
     }
     return c;
@@ -150,9 +182,8 @@ export function drawGrassAtlas(): HTMLCanvasElement {
 }
 
 /**
- * One blade of the edge strip, also drawn a tile to each side so the strip repeats without a seam.
- * `base` is where its foot starts (it varies, so the lower edge is ragged); the foot fades out in
- * alpha and its colour is the lawn's, so it dissolves into the grass.
+ * One fringe blade, also drawn a tile to each side so the strip repeats without a seam: a curved
+ * flat leaf from foot (x, base) up and leaning, widest low, pointed tip, plus a faint halo.
  */
 function stripBlade(
   ctx: Ctx,
@@ -161,128 +192,177 @@ function stripBlade(
   h: number,
   w: number,
   lean: number,
-  shade: number,
-  solid: boolean,
+  fill: string,
 ) {
   for (const off of [-STRIP_W, 0, STRIP_W]) {
     const bx = x + off;
-    if (bx < -30 || bx > STRIP_W + 30) continue;
-    const tx = bx + lean;
-    const ty = base - h;
-    ctx.beginPath();
-    ctx.moveTo(bx - w / 2, base);
-    ctx.quadraticCurveTo(bx - w * 0.45 + lean * 0.3, base - h * 0.6, tx, ty);
-    ctx.quadraticCurveTo(bx + w * 0.45 + lean * 0.3, base - h * 0.55, bx + w / 2, base);
-    ctx.closePath();
-    const g = ctx.createLinearGradient(bx, base, tx, ty);
-    g.addColorStop(0, solid ? 'rgba(80,122,56,0.95)' : 'rgba(112,158,70,0)');
-    // The front row turns solid low down, so it covers the shadow line under the cardboard.
-    const mid = solid ? 0.4 : 0.2;
-    if (shade === 0) {
-      g.addColorStop(mid, 'rgba(88,134,58,0.85)');
-      g.addColorStop(1, '#6a9f44');
-    } else if (shade === 1) {
-      g.addColorStop(mid, 'rgba(100,148,62,0.85)');
-      g.addColorStop(1, '#93bf55');
-    } else {
-      g.addColorStop(mid, 'rgba(112,160,66,0.85)');
-      g.addColorStop(1, '#b0d062');
-    }
-    ctx.fillStyle = g;
+    if (bx < -40 || bx > STRIP_W + 40) continue;
+    const path = (grow: number) => {
+      const hh = h * grow;
+      const ww = (w / 2) * grow;
+      const tx = bx + lean * grow;
+      ctx.beginPath();
+      ctx.moveTo(bx - ww, base);
+      ctx.quadraticCurveTo(bx - ww * 0.9 + lean * 0.15, base - hh * 0.62, tx, base - hh);
+      ctx.quadraticCurveTo(bx + ww * 0.9 + lean * 0.5, base - hh * 0.5, bx + ww, base);
+      ctx.closePath();
+    };
+    ctx.fillStyle = fill;
+    ctx.globalAlpha = 0.35;
+    path(1.07);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    path(1);
     ctx.fill();
   }
 }
 
-/** Fade the alpha of everything already drawn in the current clip: 1 down to `from`, 0 at the bottom. */
-function fadeFoot(ctx: Ctx, from: number, to: number) {
-  ctx.globalCompositeOperation = 'destination-in';
-  const mask = ctx.createLinearGradient(0, from, 0, to);
-  mask.addColorStop(0, 'rgba(0,0,0,1)');
-  mask.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = mask;
-  ctx.fillRect(0, 0, STRIP_W, STRIP_H * 2);
-  ctx.globalCompositeOperation = 'source-over';
-}
+/** Where the solid lawn-coloured skirt starts in the tile (its ragged top is made of short blades). */
+const SKIRT_Y = STRIP_H - 11;
 
 /**
- * The edge strip tile, 512 x 256 px, two stacked rows that repeat along x. The top half is the back
- * row, tall and dense over a dark base: it stands against the cardboard and hides its bottom edge.
- * The bottom half is the front row, shorter and looser, whose feet are at ragged heights and fade
- * out: it stands on the lawn and dissolves into it, so no row of blades ends in a straight line.
+ * The fringe tile, 512 x 128 px, one row that repeats along x. Everything in it is a flat shape in
+ * the lawn's own colours: tall blades in the lighter and darker lawn tones stand behind, and in
+ * front is a dense row of short blades in exactly the lawn colour, over a solid lawn-coloured skirt
+ * that fills the bottom of the tile. Tall blades start inside the skirt, so no foot shows: the
+ * lawn simply ends in blades. Most blades are short, with small clusters of taller leaning ones and
+ * real gaps between.
  */
 export function drawGrassStrip(): HTMLCanvasElement {
   return withPaintScale(PX, () => {
     const [c, ctx] = makeCanvas(STRIP_W, STRIP_H * 2);
-    const rng = makeRng(4242);
-    const row = (
-      y0: number,
-      layers: { n: number; h: [number, number]; w: [number, number]; foot: number }[],
-    ) => {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, y0, STRIP_W, STRIP_H);
-      ctx.clip();
-      ctx.translate(0, y0);
-      layers.forEach((l, shade) => {
-        for (let i = 0; i < l.n; i++) {
-          const x = ((i + rng() * 0.9) / l.n) * STRIP_W;
-          const base = STRIP_H - 2 - rng() * l.foot;
-          const h = Math.min(base - 2, l.h[0] + rng() * (l.h[1] - l.h[0]));
-          stripBlade(
-            ctx,
-            x,
-            base,
-            h,
-            l.w[0] + rng() * (l.w[1] - l.w[0]),
-            (rng() - 0.5) * 12,
-            shade,
-            y0 === 0,
-          );
-        }
-      });
-      ctx.restore();
-    };
-    // Back row: blades start low, over a dark base that is solid where it meets the cardboard.
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, STRIP_W, STRIP_H);
-    ctx.clip();
-    const foot = ctx.createLinearGradient(0, STRIP_H - 18, 0, STRIP_H);
-    foot.addColorStop(0, 'rgba(66,108,50,0)');
-    foot.addColorStop(0.6, 'rgba(66,108,50,1)');
-    foot.addColorStop(1, 'rgba(66,108,50,1)');
-    ctx.fillStyle = foot;
-    ctx.fillRect(0, STRIP_H - 18, STRIP_W, 18);
-    ctx.restore();
-    row(0, [
-      { n: 34, h: [18, 46], w: [9, 14], foot: 8 },
-      { n: 40, h: [14, 38], w: [9, 14], foot: 6 },
-    ]);
-    // Only the last sliver of the back row dissolves (it hangs a little below the cardboard).
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, STRIP_W, STRIP_H);
-    ctx.clip();
-    fadeFoot(ctx, STRIP_H * 0.78, STRIP_H);
-    ctx.restore();
-    // Front row: loose, short, feet spread out, then the whole lower half dissolves.
-    row(STRIP_H, [
-      { n: 34, h: [14, 40], w: [7, 11], foot: 26 },
-      { n: 40, h: [10, 34], w: [7, 11], foot: 30 },
-    ]);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, STRIP_H, STRIP_W, STRIP_H);
-    ctx.clip();
-    fadeFoot(ctx, STRIP_H * 1.72, STRIP_H * 2);
-    ctx.restore();
+    const rng: Rng = makeRng(4242);
+    const lean = () => (rng() - 0.5) * 9;
+    // Clusters of 2 to 4 taller leaning blades, spread round the tile with irregular spacing.
+    const tones = [GRASS.lawnLight, GRASS.lawnDark, GRASS.lawn];
+    let x = 6 + rng() * 14;
+    while (x < STRIP_W) {
+      const n = 2 + Math.floor(rng() * 3);
+      const tall = 24 + rng() * 22;
+      const dir = rng() < 0.5 ? -1 : 1;
+      for (let i = 0; i < n; i++) {
+        const h = tall * (0.55 + 0.45 * (i === 1 ? 1 : rng()));
+        stripBlade(
+          ctx,
+          x + i * (3.5 + rng() * 2.5) * dir,
+          SKIRT_Y + 6,
+          h,
+          7.5 + rng() * 3,
+          dir * (2 + i * 2.5) + lean() * 0.4,
+          tones[(i + Math.floor(rng() * 2)) % 2] as string,
+        );
+      }
+      x += 18 + rng() * 38;
+    }
+    // Medium and short scattered blades, in all three lawn tones.
+    for (let i = 0; i < 24; i++) {
+      stripBlade(
+        ctx,
+        rng() * STRIP_W,
+        SKIRT_Y + 6,
+        8 + rng() * 10,
+        6 + rng() * 2.5,
+        lean(),
+        tones[Math.floor(rng() * 3)] as string,
+      );
+    }
+    // The skirt: lawn colour, with its top made of dense short blades of varying height.
+    ctx.fillStyle = GRASS.lawn;
+    ctx.fillRect(0, SKIRT_Y + 5, STRIP_W, STRIP_H);
+    for (let i = 0; i < 90; i++) {
+      stripBlade(
+        ctx,
+        ((i + rng() * 0.8) / 90) * STRIP_W,
+        SKIRT_Y + 8,
+        4 + rng() * 8 + (rng() < 0.1 ? 6 : 0),
+        5.5 + rng() * 2.2,
+        lean(),
+        GRASS.lawn,
+      );
+    }
+    // Quiet strokes on the skirt, as on the lawn, so it does not read as a plain strip.
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 70; i++) {
+      const sx = rng() * STRIP_W;
+      const sy = SKIRT_Y + 7 + rng() * (STRIP_H - SKIRT_Y - 9);
+      const l = 3 + rng() * 5;
+      const d = (rng() - 0.5) * 4;
+      ctx.strokeStyle = rng() < 0.5 ? GRASS.lawnLight : GRASS.lawnDark;
+      for (const off of [-STRIP_W, 0, STRIP_W]) {
+        ctx.beginPath();
+        ctx.moveTo(sx + off - l, sy + d);
+        ctx.quadraticCurveTo(sx + off, sy - 2.2, sx + off + l, sy - d);
+        ctx.stroke();
+      }
+    }
+    paintClumps(ctx, rng);
     return c;
   });
 }
 
+/** The lower row of the tile: two clumps of blades (128 units each) for the sides of the box. */
+function paintClumps(ctx: Ctx, rng: Rng) {
+  ctx.save();
+  ctx.translate(0, STRIP_H);
+  const tones = [GRASS.lawnLight, GRASS.lawnDark, GRASS.lawn];
+  for (let k = 0; k < 2; k++) {
+    const x0 = k * 128;
+    const cx = x0 + 64;
+    const base = STRIP_H - 9;
+    // Tall blades first, behind: three small groups of leaning blades.
+    for (let g = 0; g < 3; g++) {
+      const gx = x0 + 22 + g * 40 + rng() * 14;
+      const dir = rng() < 0.5 ? -1 : 1;
+      const tall = 22 + rng() * 22;
+      const n = 2 + Math.floor(rng() * 3);
+      for (let i = 0; i < n; i++)
+        stripBlade(
+          ctx,
+          gx + i * 4 * dir,
+          base + 2,
+          tall * (0.6 + 0.4 * rng()),
+          7.5 + rng() * 3,
+          dir * (2 + i * 2) + (rng() - 0.5) * 3,
+          tones[(i + k) % 2] as string,
+        );
+    }
+    for (let i = 0; i < 12; i++)
+      stripBlade(
+        ctx,
+        x0 + 14 + rng() * 100,
+        base + 2,
+        8 + rng() * 10,
+        6 + rng() * 2.5,
+        (rng() - 0.5) * 8,
+        tones[Math.floor(rng() * 3)] as string,
+      );
+    // A low mound of exactly the lawn colour, its top a dense row of short blades.
+    ctx.fillStyle = GRASS.lawn;
+    ctx.beginPath();
+    ctx.ellipse(cx, base + 5, 56, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 26; i++) {
+      const t = (i + rng() * 0.8) / 26;
+      const bx = x0 + 10 + t * 108;
+      const edge = 1 - Math.abs(t - 0.5) * 2;
+      stripBlade(
+        ctx,
+        bx,
+        base + 4,
+        3 + (4 + rng() * 6) * Math.min(1, edge * 2.2),
+        5.5 + rng() * 2,
+        (rng() - 0.5) * 8,
+        GRASS.lawn,
+      );
+    }
+  }
+  ctx.restore();
+}
+
 /**
- * Pixels for the upload, bottom row first, with the colour of fully clear pixels set to a green
- * (canvas storage forgets it) so minified edges blend to green, not to black.
+ * Pixels for the upload, bottom row first, with the colour of fully clear pixels set to the lawn
+ * green (canvas storage forgets it) so minified edges blend to the lawn, not to black.
  */
 export function bleedPixels(c: HTMLCanvasElement): PixelSource {
   const p = readPixels(c);

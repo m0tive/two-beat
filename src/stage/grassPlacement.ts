@@ -6,10 +6,10 @@
  */
 import { makeRng } from './rng.ts';
 
-/** Variants in the atlas: 0..2 blade fans, 3 daisy; the atlas is ATLAS_COLS x ATLAS_ROWS cells. */
-export const BLADE_VARIANTS = 3;
-export const DAISY_VARIANT = 3;
-export const ATLAS_COLS = 2;
+/** Variants in the atlas: 0..3 tufts, 4 and 5 daisies; the atlas is ATLAS_COLS x ATLAS_ROWS cells. */
+export const BLADE_VARIANTS = 4;
+export const DAISY_VARIANTS = 2;
+export const ATLAS_COLS = 3;
 export const ATLAS_ROWS = 2;
 /** Drawing units per atlas cell (the painter scales these up to pixels). */
 export const ATLAS_CELL = 128;
@@ -33,10 +33,9 @@ export interface Tuft {
   size: number;
   variant: number;
   flip: boolean;
-  /** Brightness multiplier and a small warm/cool shift, applied as the instance colour. */
+  /** Brightness multiplier, applied as the instance colour. */
   tint: number;
-  warm: number;
-  /** Lean about the view axis, radians. */
+  /** Turn about the card's own axis, radians: a little for tufts, anywhere for daisies (laid flat). */
   rot: number;
 }
 
@@ -99,7 +98,7 @@ export function placeTufts(o: PlaceOpts): Tuft[] {
     z0: keepOut.z0 - m,
     z1: keepOut.z1 + m,
   };
-  const daisyShare = o.daisyShare ?? 0.24;
+  const daisyShare = o.daisyShare ?? 0.4;
   const out: Tuft[] = [];
   // A hash grid of cell 6 world units: neighbours are looked up in the 3 x 3 block round a candidate.
   const CELL = 6;
@@ -117,9 +116,9 @@ export function placeTufts(o: PlaceOpts): Tuft[] {
     if (x > keep.x0 && x < keep.x1 && z > keep.z0 && z < keep.z1) continue;
     if (rng() > density(x, z, keepOut)) continue;
     const daisy = nextDaisy;
-    // Miniature world: a blade fan is about 0.7 to 1.1 of an actor wide (U = 3.6), a daisy card
+    // Miniature world: a tuft is about 0.7 to 1.1 of an actor wide (U = 3.6), a daisy card
     // holds a head about the size of a puppet's.
-    const base = daisy ? 1.1 + rng() * 0.4 : 1.6 + rng() * 0.7;
+    const base = daisy ? 1.35 + rng() * 0.5 : 2.1 + rng() * 0.9;
     const size = base * sizeScale(z, area) * lipScale(z, keepOut);
     const cx = Math.floor(x / CELL);
     const cz = Math.floor(z / CELL);
@@ -142,11 +141,13 @@ export function placeTufts(o: PlaceOpts): Tuft[] {
       x,
       z,
       size,
-      variant: daisy ? DAISY_VARIANT : Math.floor(rng() * BLADE_VARIANTS),
+      variant: daisy
+        ? BLADE_VARIANTS + Math.floor(rng() * DAISY_VARIANTS)
+        : Math.floor(rng() * BLADE_VARIANTS),
       flip: rng() < 0.5,
-      tint: 0.92 + rng() * 0.14,
-      warm: rng(),
-      rot: (rng() - 0.5) * 0.2,
+      // Tufts differ by a few per cent at most; daisies keep their paint.
+      tint: daisy ? 1 : 0.97 + rng() * 0.06,
+      rot: daisy ? rng() * Math.PI * 2 : (rng() - 0.5) * 0.2,
     };
     out.push(t);
     const k = key(cx, cz);

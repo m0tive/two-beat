@@ -17,33 +17,30 @@ import {
   Shape,
   ShapeGeometry,
   Path,
-  RepeatWrapping,
+  ClampToEdgeWrapping,
   SRGBColorSpace,
   WebGLRenderer,
   type Material,
   Texture,
 } from 'three';
 import { Baker } from './bake.ts';
+import { addEdgeParallax } from './edgeMaterial.ts';
 import {
   CARD_TILE,
+  constructionCues,
   cutEdge,
   decalSpots,
+  floorRect,
   frontFace,
   guideLine,
   lipTop,
   openingOutline,
   OUTER,
+  rimUv,
 } from './boxGeometry.ts';
-import { FOV_DEG, V_STRETCH } from './cameraRig.ts';
+import { CAMERA_NEAR, FOV_DEG, V_STRETCH } from './cameraRig.ts';
 import { makeCanvas, setCpuCanvas } from './crayon.ts';
-import {
-  arrowsCanvas,
-  cutHereCanvas,
-  edgeCanvas,
-  labelCanvas,
-  stickerCanvas,
-  tapeCanvas,
-} from './decals.ts';
+import { arrowsCanvas, cutHereCanvas, labelCanvas, stickerCanvas, tapeCanvas } from './decals.ts';
 import { layoutPuppet, LIMB_IDS, type PuppetState } from './puppetSim.ts';
 import {
   atlasRects,
@@ -122,23 +119,26 @@ const FRONT_LEG_LAYER = { thigh: 6.2, shin: 6.4, foot: 6.6 };
  */
 const BAKE = {
   card: { w: 512, h: 512 },
+  /** The corrugated cut edge: 16 flutes along x, the card thickness across y. */
+  edge: { w: 1024, h: 128 },
   floor: { w: 1024, h: 512 },
   lawn: { w: 512, h: 256 },
   garden: { w: 256, h: 128 },
   /** grass=base|tufts: the lawn is one repeating tile (LAWN_TILE world units), plus a box shadow. */
   lawnTile: { w: 512, h: 512 },
-  shadow: { w: 256, h: 256 },
+  /** The ground at the foot of the box: about 39 px per world unit over the near field. */
+  shadow: { w: 1024, h: 496 },
 } as const;
 
 /** World units one repeat of the mown lawn tile covers (matches TILE in shaders.ts). */
 const LAWN_TILE = 20;
-/** How far the box shadow plane reaches beyond the box footprint (the shadow fades out within 8). */
-const SHADOW_REACH = 10;
+/** How far the ground-paint plane at the box foot reaches beyond the footprint (shadow and skirt). */
+const SHADOW_REACH = 3.5;
 /** Where tuft cards may stand (world x/z), round the box. */
 const TUFT_AREA = { x0: -30, x1: 30, z0: -14, z1: 18 };
-/** The edge strip along the box base: how tall it stands and how far it stands off the cardboard. */
-const STRIP_HEIGHT = 0.95;
-const STRIP_OUT = 0.4;
+/** The fringe along the box base: how tall it stands and how far it stands off the cardboard (the shadow band lies between). */
+const STRIP_HEIGHT = 1.0;
+const STRIP_OUT = 1.2;
 
 const WHITE = new Color(1, 1, 1);
 
@@ -342,7 +342,7 @@ export class StageRenderer {
     this.perf.gl = readGlInfo(this.renderer);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setClearColor(0x0d0b12, 1);
-    this.camera = new PerspectiveCamera(FOV_DEG, 0.5, 10, 320);
+    this.camera = new PerspectiveCamera(FOV_DEG, 0.5, CAMERA_NEAR, 320);
     for (const g of GROUPS) {
       this.groups[g].visible = false;
       this.scene.add(this.groups[g]);
@@ -410,6 +410,16 @@ export class StageRenderer {
     place: (m: Mesh) => void,
     group: GroupId = 'box',
   ): Mesh {
+    // Each panel looks at a different part of the tile (offset, scale, maybe mirrored), so the
+    // repeat of the card tile does not show from panel to panel.
+    const uv = geo.getAttribute('uv') as BufferAttribute;
+    let h = 2166136261;
+    for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
+    const r = (k: number) => ((Math.imul(h ^ (k * 2654435761), 2246822519) >>> 8) & 0xffff) / 65535;
+    const sc = 0.92 + 0.16 * r(1);
+    const flip = r(2) < 0.5 ? -1 : 1;
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, uv.getX(i) * sc * flip + r(3), uv.getY(i) * sc + r(4));
     const mat = this.basic(group, '#c09a64', tint);
     this.cardMats.push(this.fades[group][this.fades[group].length - 1] as Fade);
     const mesh = this.addMesh(group, geo, mat, name);
@@ -453,11 +463,9 @@ export class StageRenderer {
     this.cardSurface(faceGeo, 1, 'box front', () => {});
     // The cut edge of the card around the opening.
     const edge = front.edge ? cutEdge(front.edge, front.closed) : null;
-    const edgeMat = this.basic('box', '#ffffff', 0.95, { side: DoubleSide });
-    const edgeTex = this.track(toTexture(edgeCanvas(), { mip: false }));
-    edgeTex.wrapS = edgeTex.wrapT = RepeatWrapping;
-    edgeMat.map = edgeTex;
-    this.textured(edgeMat);
+    // Its corrugated cross-section is baked on the GPU (the `edge` bake) like the card.
+    const edgeMat = this.basic('box', '#d9b887', 1, { side: DoubleSide });
+    if (this.opts.edge === 'parallax') addEdgeParallax(edgeMat);
     if (edge) {
       const eg = new BufferGeometry();
       eg.setAttribute('position', new BufferAttribute(edge.positions, 3));
@@ -477,14 +485,9 @@ export class StageRenderer {
         this.cardSurface(quadGeo(corners, normal, 0, 2), 1.05, name, () => {});
         return;
       }
+      // u along the length of the wall, v across its thickness.
       const g = quadGeo(corners, normal, 0, 2);
-      const a = corners[0] as readonly [number, number, number];
-      const b = corners[1] as readonly [number, number, number];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-      g.setAttribute(
-        'uv',
-        new BufferAttribute(new Float32Array([0, 0, len / 3, 0, len / 3, 1, 0, 1]), 2),
-      );
+      g.setAttribute('uv', new BufferAttribute(rimUv(corners), 2));
       this.addMesh('box', g, edgeMat, name);
     };
     // The rest of the open-topped cuboid: side walls and back wall as tall as the front face, each
@@ -573,6 +576,19 @@ export class StageRenderer {
         [0, 1, 0],
         `rim ${name}`,
       );
+    // Weight and construction: worn edges, dark lines where panels meet, soft shade in the corners.
+    const cues = constructionCues(variant);
+    const cueMat = this.basic('box', '#ffffff', 1, { transparent: true, side: DoubleSide });
+    cueMat.vertexColors = true;
+    cueMat.polygonOffset = true;
+    cueMat.polygonOffsetFactor = -1;
+    cueMat.polygonOffsetUnits = -2;
+    this.textured(cueMat);
+    const cg = new BufferGeometry();
+    cg.setAttribute('position', new BufferAttribute(cues.positions, 3));
+    cg.setAttribute('color', new BufferAttribute(cues.colors, 4));
+    cg.setIndex(cues.index);
+    this.addMesh('box', cg, cueMat, 'box cues');
     // The card behind the painted back wall (the painted piece stands on it).
     this.cardSurface(
       quadGeo(
@@ -591,10 +607,13 @@ export class StageRenderer {
       () => {},
     );
     // Floor: the boards are drawn on the card by the floor bake.
+    // It starts behind the front lip (whose top is the cut edge, see `floorRect`) so the two are
+    // never coplanar.
+    const fr = floorRect();
     const floorMat = this.basic('box', '#b98a55', 1);
-    const floor = this.addMesh('box', new PlaneGeometry(2 * IW, D), floorMat, 'floor');
+    const floor = this.addMesh('box', new PlaneGeometry(2 * fr.halfW, fr.depth), floorMat, 'floor');
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, 0, -D / 2);
+    floor.position.set(0, 0, (fr.zFront + fr.zBack) / 2);
     // The lawn and the far garden.
     const lawnMat = this.basic('box', '#6f8a4e', 1);
     const lawn = this.addMesh(
@@ -613,7 +632,7 @@ export class StageRenderer {
       'garden',
     );
     garden.position.set(0, LAWN.y + LAWN.gardenH / 2, LAWN.gardenZ);
-    this.bakeMats = { floor: floorMat, lawn: lawnMat, garden: gardenMat };
+    this.bakeMats = { floor: floorMat, lawn: lawnMat, garden: gardenMat, edge: edgeMat };
     this.gardenPlane = garden;
     if (this.opts.garden) {
       const g = createGarden({
@@ -660,12 +679,20 @@ export class StageRenderer {
       aniso: 8,
     });
     this.baker.add({
+      name: 'edge',
+      mode: 5,
+      width: BAKE.edge.w,
+      height: BAKE.edge.h,
+      repeat: true,
+      aniso: 8,
+    });
+    this.baker.add({
       name: 'floor',
       mode: 1,
       mips: this.opts.mips,
       width: BAKE.floor.w,
       height: BAKE.floor.h,
-      uniforms: { uSize: [2 * IW, D] },
+      uniforms: { uSize: [2 * fr.halfW, fr.depth] },
       aniso: 8,
     });
     this.baker.add({
@@ -744,6 +771,7 @@ export class StageRenderer {
     }
     tasks.push({ name: 'paint decals', group: 'box', run: () => this.paintDecals() });
     tasks.push({ name: 'bake card', group: 'box', run: () => this.applyBake('card') });
+    tasks.push({ name: 'bake edge', group: 'box', run: () => this.applyBake('edge') });
     for (const key of this.decalMats.keys())
       tasks.push({
         name: `gpu upload decal ${key}`,
@@ -846,6 +874,7 @@ export class StageRenderer {
     }
     const mat = this.bakeMats?.[name];
     if (!mat) return;
+    if (name === 'edge') tex.wrapT = ClampToEdgeWrapping;
     if (name === 'lawn' && this.grass !== 'flat')
       tex.repeat.set((2 * LAWN.halfW) / LAWN_TILE, (LAWN.frontZ - LAWN.backZ) / LAWN_TILE);
     mat.map = tex;
@@ -948,9 +977,10 @@ export class StageRenderer {
   }
 
   /**
-   * grass=base|tufts: the box shadow (with a tight contact shadow) on its own plane over the
-   * repeating lawn; for tufts also the accent sprites (one instanced mesh) and the edge strip along
-   * the box base. Everything is in the box group, so it shows with the box.
+   * grass=base|tufts: the ground at the box foot (dark green shadow band, a narrow darker one tight
+   * against the card, and a skirt of plain lawn colour for the fringe to stand on), all flat paint on
+   * its own plane over the repeating lawn; for tufts also the accent sprites (one instanced mesh)
+   * and the fringe along the box base. Everything is in the box group, so it shows with the box.
    */
   private buildGrass() {
     if (this.grass === 'flat') return;
@@ -958,10 +988,12 @@ export class StageRenderer {
     const half = OUTER.w / 2 + SHADOW_REACH;
     const z0 = -D - BOX.thick - SHADOW_REACH;
     const z1 = SHADOW_REACH;
-    const shMat = this.basic('box', '#000000', 1, { transparent: true, alpha: 1 });
+    const shMat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     shMat.polygonOffset = true;
     shMat.polygonOffsetFactor = -1;
-    const sh = this.addMesh('box', new PlaneGeometry(2 * half, z1 - z0), shMat, 'box shadow');
+    // Paint only: it must not write depth, or its pulled-forward depth cuts the tops off the tufts.
+    shMat.depthWrite = false;
+    const sh = this.addMesh('box', new PlaneGeometry(2 * half, z1 - z0), shMat, 'box foot');
     sh.rotation.x = -Math.PI / 2;
     sh.position.set(0, LAWN.y + 0.01, (z0 + z1) / 2);
     sh.renderOrder = 1;
@@ -983,12 +1015,13 @@ export class StageRenderer {
       area: TUFT_AREA,
       keepOut: { x0: -OUTER.w / 2, x1: OUTER.w / 2, z0: -D - BOX.thick, z1: 0.1 },
     });
-    // Soft-edged sprites are blended; they are sparse and spaced apart, so no sorting is needed.
+    // Sprites are blended; they are sparse and spaced apart, so no sorting is needed.
     const mat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     tuftMaterial(mat);
     this.grassAtlasMat = mat;
     const mesh = buildTufts(mat, tufts, LAWN.y);
-    mesh.renderOrder = 2;
+    // After the fringe: tufts stand in front of it, and its lawn-coloured skirt would paint over them.
+    mesh.renderOrder = 3;
     this.groups.box.add(mesh);
     this.track(mesh);
     const stripMat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
@@ -1001,7 +1034,7 @@ export class StageRenderer {
       out: STRIP_OUT,
       tileLen: (STRIP_HEIGHT * STRIP_W) / STRIP_H,
     });
-    strip.renderOrder = 3;
+    strip.renderOrder = 2;
     this.track(strip.geometry);
     this.groups.box.add(strip);
   }

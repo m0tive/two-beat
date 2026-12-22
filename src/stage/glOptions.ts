@@ -19,6 +19,8 @@
  *   garden=on|off                    the far garden (default on): a weathered fence, flowerbeds and a
  *                                    tree trunk painted at the back of the lawn, loaded after the
  *                                    stage; `off` keeps the flat grey-green placeholder
+ *   edge=flat|parallax               the corrugated cut edge of the box: the baked cross-section
+ *                                    alone, or with a view-dependent depth shift in the hollows
  *   box=frame|open|flaps             the box front (not a GL switch, but read the same way): the
  *                                    full frame, open at the top and the front, or
  *                                    only the top bar dropped (default; DESIGN section 15)
@@ -27,6 +29,7 @@ export type TexMode = 'canvas' | 'bitmap' | 'data';
 export type CompileMode = 'async' | 'sync' | 'lazy';
 export type CanvasMode = 'cpu' | 'gpu';
 export type GrassMode = 'flat' | 'base' | 'tufts';
+export type EdgeMode = 'flat' | 'parallax';
 
 /** Accent sprites when `grass=tufts` and no `grass-n` is given. */
 export const DEFAULT_GRASS_N = 320;
@@ -50,6 +53,8 @@ export interface GlOptions {
   grassN: number | null;
   /** The far garden (fence, flowerbeds, tree trunk) behind the lawn. */
   garden: boolean;
+  /** Corrugated cut edge: just the baked picture, or with the view-dependent depth shift. */
+  edge: EdgeMode;
 }
 
 export const DEFAULT_GL_OPTIONS: GlOptions = {
@@ -62,6 +67,7 @@ export const DEFAULT_GL_OPTIONS: GlOptions = {
   grass: 'flat',
   grassN: null,
   garden: true,
+  edge: 'parallax',
 };
 
 const pick = <T extends string>(v: string | null, allowed: readonly T[], dflt: T): T =>
@@ -81,6 +87,7 @@ export function parseGlOptions(query: string): GlOptions {
     box: pick(q.get('box'), BOX_VARIANTS, 'flaps'),
     grass: pick(q.get('grass'), ['flat', 'base', 'tufts'], 'flat'),
     garden: q.get('garden') !== 'off',
+    edge: pick(q.get('edge'), ['flat', 'parallax'], 'parallax'),
     grassN: /^\d+$/.test(gnRaw) && gn <= MAX_GRASS_N ? gn : null,
     pr: q.has('gl-pr') && Number.isFinite(pr) && pr >= 0.5 && pr <= 4 ? pr : null,
   };
@@ -93,5 +100,5 @@ export function readGlOptions(loc: { search: string; hash: string } = window.loc
 }
 
 export function describeGlOptions(o: GlOptions): string {
-  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas} box=${o.box} grass=${o.grass} grass-n=${o.grassN ?? 'auto'} garden=${o.garden ? 'on' : 'off'}`;
+  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas} box=${o.box} grass=${o.grass} grass-n=${o.grassN ?? 'auto'} garden=${o.garden ? 'on' : 'off'} edge=${o.edge}`;
 }

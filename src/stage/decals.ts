@@ -165,23 +165,3 @@ export function cutHereCanvas(): Canvas {
   ctx.stroke();
   return c;
 }
-
-/** The fluting seen on the cut edge: alternating light and dark waves. 128 x 32. */
-export function edgeCanvas(): Canvas {
-  const [c, ctx] = makeCanvas(128, 32);
-  ctx.fillStyle = '#d6b585';
-  ctx.fillRect(0, 0, 128, 32);
-  ctx.strokeStyle = 'rgba(138,98,56,0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  for (let x = 0; x <= 128; x += 2) {
-    const y = 16 + Math.sin((x / 128) * Math.PI * 2 * 8) * 9;
-    if (x) ctx.lineTo(x, y);
-    else ctx.moveTo(x, y);
-  }
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(100,70,40,0.25)';
-  ctx.fillRect(0, 0, 128, 3);
-  ctx.fillRect(0, 29, 128, 3);
-  return c;
-}
