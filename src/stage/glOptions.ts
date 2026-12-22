@@ -11,10 +11,11 @@
  *   gl-canvas=cpu|gpu                where 2D canvases are painted (default cpu): `cpu` asks for
  *                                    willReadFrequently, so the browser keeps them in main memory
  *                                    and uploading them needs no slow read back from the GPU
- *   grass=flat|mown|tufts            the lawn (default flat, as before): `mown` is a better baked
- *                                    lawn (stripes, mottling, fine blades, sharper); `tufts` adds
- *                                    instanced cards of grass tufts and daisies on top of it
- *   grass-n=<count>                  how many tuft cards (default 1200, 0 to 20000)
+ *   grass=flat|base|tufts            the lawn (default flat, as before): `base` is a painted lawn of
+ *                                    soft green patches with the box's contact shadow; `tufts` adds
+ *                                    sparse blade-fan and daisy sprites and a grass strip along the
+ *                                    box base
+ *   grass-n=<count>                  how many accent sprites (default 320, 0 to 20000)
  *   box=frame|open|flaps             the box front (not a GL switch, but read the same way): the
  *                                    full frame, open at the top and the front, or
  *                                    only the top bar dropped (default; DESIGN section 15)
@@ -22,10 +23,10 @@
 export type TexMode = 'canvas' | 'bitmap' | 'data';
 export type CompileMode = 'async' | 'sync' | 'lazy';
 export type CanvasMode = 'cpu' | 'gpu';
-export type GrassMode = 'flat' | 'mown' | 'tufts';
+export type GrassMode = 'flat' | 'base' | 'tufts';
 
-/** Tuft cards when `grass=tufts` and no `grass-n` is given. */
-export const DEFAULT_GRASS_N = 1200;
+/** Accent sprites when `grass=tufts` and no `grass-n` is given. */
+export const DEFAULT_GRASS_N = 320;
 export const MAX_GRASS_N = 20000;
 export const BOX_VARIANTS = ['frame', 'open', 'flaps'] as const;
 export type BoxVariant = (typeof BOX_VARIANTS)[number];
@@ -72,7 +73,7 @@ export function parseGlOptions(query: string): GlOptions {
     compile: pick(q.get('gl-compile'), ['async', 'sync', 'lazy'], 'async'),
     canvas: pick(q.get('gl-canvas'), ['cpu', 'gpu'], 'cpu'),
     box: pick(q.get('box'), BOX_VARIANTS, 'flaps'),
-    grass: pick(q.get('grass'), ['flat', 'mown', 'tufts'], 'flat'),
+    grass: pick(q.get('grass'), ['flat', 'base', 'tufts'], 'flat'),
     grassN: /^\d+$/.test(gnRaw) && gn <= MAX_GRASS_N ? gn : null,
     pr: q.has('gl-pr') && Number.isFinite(pr) && pr >= 0.5 && pr <= 4 ? pr : null,
   };

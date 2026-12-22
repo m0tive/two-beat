@@ -59,8 +59,8 @@ describe('glOptions', () => {
   });
 
   it('reads the grass switches from the hash route', () => {
-    const o = readGlOptions({ search: '', hash: '#/m1?grass=mown' });
-    expect(o.grass).toBe('mown');
+    const o = readGlOptions({ search: '', hash: '#/m1?grass=base' });
+    expect(o.grass).toBe('base');
   });
 
   it('describes the options for the debug panel', () => {

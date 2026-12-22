@@ -171,31 +171,31 @@ vec4 bakeFloor() {
 }
 
 
-/** World size of the repeating lawn tile (the grass=mown and grass=tufts lawn). */
-const float TILE = 16.0;
+/** World size of the repeating lawn tile (the grass=base and grass=tufts lawn). */
+const float TILE = 20.0;
 /**
- * The lawn as a tile that repeats (uv 0..1 is TILE world units, every noise periodic): mown bands
- * with wobbly edges, warm and cool mottling, darker and paler patches, blade streaks and flecks.
- * Sharper than the single big bake because the tile covers a small area.
+ * The lawn as a painted tile that repeats (uv 0..1 is TILE world units, every noise periodic):
+ * soft patches of bright, warm and deeper greens with faint short brush dabs. No stripes and no
+ * hard specks. The grass sprites go on top of it.
  */
 vec4 bakeLawnTile() {
   vec2 uv = vUv;
-  float edge = (vnoise(vec2(uv.x * 6.0, 1.0), vec2(6.0, 1.0)) - 0.5) * 0.07;
-  float band = smoothstep(0.38, 0.62, sin((uv.y + edge) * 6.2831853 * 2.0) * 0.5 + 0.5);
-  vec3 c = LAWN * (0.86 + 0.26 * band);
-  c = mix(c, c * vec3(1.06, 1.04, 0.9), band * 0.5);
-  float m = fbm(uv * 3.0, vec2(3.0));
-  c = mix(c * vec3(0.93, 1.0, 1.08), c * vec3(1.09, 1.04, 0.88), smoothstep(0.3, 0.7, m));
-  c = mix(c, LAWN * 0.7, smoothstep(0.55, 0.85, fbm(uv * 5.0 + 0.37, vec2(5.0))) * 0.3);
-  c = mix(c, SAGE, smoothstep(0.55, 0.9, fbm(uv * 2.0 + 0.61, vec2(2.0))) * 0.25);
-  float s1 = vnoise(uv * vec2(96.0, 64.0), vec2(96.0, 64.0));
-  float s2 = vnoise(uv * vec2(192.0, 64.0) + 0.3, vec2(192.0, 64.0));
-  c *= 1.0 + (s1 - 0.5) * 0.17 + (s2 - 0.5) * 0.12;
-  float fl = vnoise(uv * 256.0, vec2(256.0));
-  c = mix(c, c * 1.4 + vec3(0.02), smoothstep(0.8, 0.95, fl) * 0.4);
-  float fd = vnoise(uv * 192.0 + 0.5, vec2(192.0));
-  c *= 1.0 - smoothstep(0.82, 0.97, fd) * 0.24;
-  c *= 1.0 + (h21(floor(gl_FragCoord.xy)) - 0.5) * 0.05;
+  // Warm, lighter than the flat lawn, but muted to sit with the crayon set.
+  vec3 BRIGHT = vec3(0.47, 0.67, 0.27);
+  vec3 LIGHT = vec3(0.58, 0.75, 0.32);
+  vec3 WARM = vec3(0.65, 0.74, 0.31);
+  vec3 DEEP = vec3(0.37, 0.57, 0.26);
+  vec3 c = BRIGHT;
+  c = mix(c, LIGHT, smoothstep(0.38, 0.68, fbm(uv * 4.0, vec2(4.0))) * 0.7);
+  c = mix(c, DEEP, smoothstep(0.52, 0.78, fbm(uv * 6.0 + 0.31, vec2(6.0))) * 0.55);
+  c = mix(c, WARM, smoothstep(0.5, 0.85, fbm(uv * 3.0 + 0.57, vec2(3.0))) * 0.4);
+  // Faint soft dabs: low-frequency noise bent by a second noise, so they are round and irregular.
+  vec2 wp = vec2(vnoise(uv * 10.0, vec2(10.0)), vnoise(uv * 10.0 + 0.37, vec2(10.0))) - 0.5;
+  float d1 = vnoise((uv + wp * 0.08) * 40.0, vec2(40.0));
+  float d2 = vnoise((uv - wp * 0.08) * 28.0 + 0.4, vec2(28.0));
+  c = mix(c, LIGHT * 1.05, smoothstep(0.55, 0.9, d1) * 0.22);
+  c = mix(c, DEEP, smoothstep(0.6, 0.92, d2) * 0.16);
+  c *= 1.0 + (h21(floor(gl_FragCoord.xy)) - 0.5) * 0.02;
   return vec4(toLinear(c), 1.0);
 }
 
@@ -208,6 +208,19 @@ float boxShadow(vec2 w) {
   float sd = sdBox(w - 0.5 * (uBox.xy + uBox.zw), 0.5 * abs(uBox.zw - uBox.xy));
   float sd2 = sdBox(w - 0.5 * (uBox.xy + uBox.zw) - vec2(-3.5, -1.5), 0.5 * abs(uBox.zw - uBox.xy) + 1.0);
   return 0.38 * (1.0 - smoothstep(-1.0, 6.0, sd2)) + 0.2 * (1.0 - smoothstep(-0.2, 1.8, sd));
+}
+/**
+ * The shadow for the painted lawn: the darkest part is right under the cardboard (the grass fringe
+ * hides most of it, so it shows through the gaps), a faint short falloff in front of that, and the
+ * wide soft shadow thrown to the left.
+ */
+float boxShadowSoft(vec2 w) {
+  vec2 c = 0.5 * (uBox.xy + uBox.zw);
+  vec2 h = 0.5 * abs(uBox.zw - uBox.xy);
+  float sd = sdBox(w - c, h);
+  float sd2 = sdBox(w - c - vec2(-3.5, -1.5), h + 1.0);
+  return 0.6 * (1.0 - smoothstep(0.0, 0.35, sd)) + 0.1 * (1.0 - smoothstep(0.0, 2.4, sd))
+    + 0.3 * (1.0 - smoothstep(-1.0, 6.0, sd2));
 }
 vec4 bakeLawn() {
   if (uLawn.w > 0.5) return bakeLawnTile();
@@ -235,7 +248,7 @@ vec4 bakeLawn() {
 /** The box's shadow alone, as black with an alpha, on its own small plane over the repeating lawn. */
 vec4 bakeShadow() {
   vec2 w = vec2(mix(-uLawn.x, uLawn.x, vUv.x), mix(uLawn.y, uLawn.z, vUv.y));
-  return vec4(toLinear(vec3(0.05, 0.08, 0.04)), boxShadow(w));
+  return vec4(toLinear(vec3(0.09, 0.2, 0.07)), min(0.72, boxShadowSoft(w)));
 }
 
 vec4 bakeGarden() {

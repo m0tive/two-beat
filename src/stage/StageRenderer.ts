@@ -67,9 +67,9 @@ import {
   describeGlOptions,
   type GlOptions,
 } from './glOptions.ts';
-import { atlasPixels, drawGrassAtlas } from './grassArt.ts';
+import { bleedPixels, drawGrassAtlas, drawGrassStrip, STRIP_H, STRIP_W } from './grassArt.ts';
 import { placeTufts } from './grassPlacement.ts';
-import { buildTufts, tuftMaterial } from './grassTufts.ts';
+import { buildStrip, buildTufts, repeatAlong, tuftMaterial } from './grassTufts.ts';
 import { createPerf, timed, type PerfLog } from './startupPerf.ts';
 import {
   createTracker,
@@ -124,17 +124,20 @@ const BAKE = {
   floor: { w: 1024, h: 512 },
   lawn: { w: 512, h: 256 },
   garden: { w: 256, h: 128 },
-  /** grass=mown|tufts: the lawn is one repeating tile (LAWN_TILE world units), plus a box shadow. */
+  /** grass=base|tufts: the lawn is one repeating tile (LAWN_TILE world units), plus a box shadow. */
   lawnTile: { w: 512, h: 512 },
   shadow: { w: 256, h: 256 },
 } as const;
 
 /** World units one repeat of the mown lawn tile covers (matches TILE in shaders.ts). */
-const LAWN_TILE = 16;
+const LAWN_TILE = 20;
 /** How far the box shadow plane reaches beyond the box footprint (the shadow fades out within 8). */
-const SHADOW_REACH = 14;
+const SHADOW_REACH = 10;
 /** Where tuft cards may stand (world x/z), round the box. */
-const TUFT_AREA = { x0: -26, x1: 26, z0: -12, z1: 16 };
+const TUFT_AREA = { x0: -30, x1: 30, z0: -14, z1: 18 };
+/** The edge strip along the box base: how tall it stands and how far it stands off the cardboard. */
+const STRIP_HEIGHT = 0.95;
+const STRIP_OUT = 0.4;
 
 const WHITE = new Color(1, 1, 1);
 
@@ -301,6 +304,7 @@ export class StageRenderer {
   private cardMats: Fade[] = [];
   private bakeMats: Partial<Record<Exclude<BakeName, 'card'>, MeshBasicMaterial>> | null = null;
   private grassAtlasMat: MeshBasicMaterial | null = null;
+  private grassStripMat: MeshBasicMaterial | null = null;
   private decalMats = new Map<string, MeshBasicMaterial>();
   private shadowTex: Texture;
   /** 1x1 stand-in map, so every material compiles its textured program up front. */
@@ -732,6 +736,10 @@ export class StageRenderer {
       tasks.push({ name: 'paint grass atlas', group: 'box', run: () => this.paintGrass() });
       tasks.push({ name: 'gpu upload grass atlas', group: 'box', run: () => this.uploadGrass() });
     }
+    if (this.grassStripMat) {
+      tasks.push({ name: 'paint grass strip', group: 'box', run: () => this.paintStrip() });
+      tasks.push({ name: 'gpu upload grass strip', group: 'box', run: () => this.uploadStrip() });
+    }
     // Scenery, crayon on canvas.
     const keys = [...this.slots.keys()];
     const kindOf = (k: string) => (this.slots.get(k) as { piece: SetPiece }[])[0]?.piece.kind;
@@ -866,16 +874,22 @@ export class StageRenderer {
   }
 
   /** The GPU upload of one texture, as its own step (initTexture). 'retry' while it is not ready. */
-  private upload(key: string, aniso: number, apply: (t: Texture) => void): void | 'retry' {
+  private upload(
+    key: string,
+    aniso: number,
+    apply: (t: Texture) => void,
+    prep?: (t: Texture) => void,
+  ): void | 'retry' {
     const tex = this.takeTexture(key, aniso);
     if (!tex) return 'retry';
+    prep?.(tex);
     this.renderer.initTexture(tex);
     apply(tex);
   }
 
   /** The grass atlas, painted on a CPU canvas and kept as pixels (clear pixels coloured green). */
   private paintGrass() {
-    this.canvases.set('grass atlas', atlasPixels(drawGrassAtlas()));
+    this.canvases.set('grass atlas', bleedPixels(drawGrassAtlas()));
   }
 
   private uploadGrass() {
@@ -889,9 +903,32 @@ export class StageRenderer {
     });
   }
 
+  private paintStrip() {
+    this.canvases.set('grass strip', bleedPixels(drawGrassStrip()));
+  }
+
+  private uploadStrip() {
+    const mat = this.grassStripMat;
+    if (!mat) return;
+    return this.upload(
+      'grass strip',
+      4,
+      (tex) => {
+        mat.map = tex;
+        this.textured(mat);
+        mat.needsUpdate = true;
+      },
+      (tex) => {
+        tex.magFilter = LinearFilter;
+        repeatAlong(tex);
+      },
+    );
+  }
+
   /**
-   * grass=mown|tufts: the box shadow on its own plane over the repeating lawn, and for tufts the
-   * one instanced mesh of grass cards. Everything is in the box group, so it shows with the box.
+   * grass=base|tufts: the box shadow (with a tight contact shadow) on its own plane over the
+   * repeating lawn; for tufts also the accent sprites (one instanced mesh) and the edge strip along
+   * the box base. Everything is in the box group, so it shows with the box.
    */
   private buildGrass() {
     if (this.grass === 'flat') return;
@@ -924,12 +961,27 @@ export class StageRenderer {
       area: TUFT_AREA,
       keepOut: { x0: -OUTER.w / 2, x1: OUTER.w / 2, z0: -D - BOX.thick, z1: 0.1 },
     });
-    const mat = this.basic('box', '#ffffff', 1);
+    // Soft-edged sprites are blended; they are sparse and spaced apart, so no sorting is needed.
+    const mat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     tuftMaterial(mat);
     this.grassAtlasMat = mat;
     const mesh = buildTufts(mat, tufts, LAWN.y);
+    mesh.renderOrder = 2;
     this.groups.box.add(mesh);
     this.track(mesh);
+    const stripMat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
+    this.grassStripMat = stripMat;
+    const strip = buildStrip(stripMat, {
+      halfW: OUTER.w / 2,
+      depth: D + BOX.thick,
+      y: LAWN.y,
+      height: STRIP_HEIGHT,
+      out: STRIP_OUT,
+      tileLen: (STRIP_HEIGHT * STRIP_W) / STRIP_H,
+    });
+    strip.renderOrder = 3;
+    this.track(strip.geometry);
+    this.groups.box.add(strip);
   }
 
   private paintDecals() {
