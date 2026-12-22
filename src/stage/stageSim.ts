@@ -31,7 +31,7 @@ import {
 } from './puppetSim.ts';
 import type { StartupPerf } from './startupPerf.ts';
 import type { Costume } from './costume.ts';
-import { DEFAULT_CAST } from './costumes.ts';
+import { DEFAULT_CAST } from './castOptions.ts';
 import { drawOrder, PLANE_Z } from './set.ts';
 import { ANKLE_H } from './skeleton.ts';
 

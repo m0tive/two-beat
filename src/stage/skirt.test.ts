@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { costumeCells } from './costume.ts';
-import { COSTUMES } from './costumes.ts';
+import { PRESET_COSTUMES as COSTUMES } from './wardrobe/look.ts';
 import {
   compression,
   HEM_CLEAR,

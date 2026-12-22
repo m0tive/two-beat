@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { castName, nextCostume, parseCast, readCast } from './castOptions.ts';
-import { COSTUMES, DEFAULT_CAST } from './costumes.ts';
+import { castLink, DEFAULT_CAST, nextPreset, parseCast, readCast } from './castOptions.ts';
+import { PRESETS } from './wardrobe/presets.ts';
 
 const names = (query: string) => parseCast(query).map((c) => c.name);
 
 describe('cast switch', () => {
   it('defaults to the four archetypes in slot order', () => {
     expect(names('')).toEqual(['Youth', 'Lady', 'Old man', 'Guard']);
+    expect(parseCast('').map((c) => c.code)).toEqual(DEFAULT_CAST.map((c) => c.code));
   });
 
-  it('names a costume per slot', () => {
+  it('still reads the old links of plain names', () => {
     expect(names('?cast=jester,bear,oldman,youth')).toEqual(['Jester', 'Bear', 'Old man', 'Youth']);
     expect(names('cast=Bear,bear')).toEqual(['Bear', 'Bear', 'Old man', 'Guard']);
   });
@@ -24,6 +25,15 @@ describe('cast switch', () => {
     ]);
   });
 
+  it('applies changes to a preset', () => {
+    const [bear, lady, , guard] = parseCast(
+      '?cast=bear.hat-jester,lady.main-teal,oldman,guard.hat-none',
+    );
+    expect(bear?.look).toMatchObject({ outfit: 'fur', face: 'bear', hat: 'jester' });
+    expect(lady?.look).toMatchObject({ outfit: 'gown', main: 'teal' });
+    expect(guard?.look).toMatchObject({ hat: 'none', prop: 'spear' });
+  });
+
   it('reads it before or inside the hash route', () => {
     expect(readCast({ search: '?cast=bear', hash: '#/m1' })[0]?.name).toBe('Bear');
     expect(readCast({ search: '', hash: '#/m1?sun=off&cast=youth,jester' })[1]?.name).toBe(
@@ -31,10 +41,17 @@ describe('cast switch', () => {
     );
   });
 
-  it('has a URL name for every costume, and cycles through them all', () => {
-    expect(COSTUMES.map(castName)).toEqual(['youth', 'lady', 'oldman', 'guard', 'jester', 'bear']);
-    let c = DEFAULT_CAST[0]!;
-    for (let i = 0; i < COSTUMES.length; i++) c = nextCostume(c);
-    expect(c).toBe(DEFAULT_CAST[0]);
+  it('makes a link that reads back, keeping the other switches', () => {
+    const codes = ['bear.hat-jester', 'lady', 'oldman', 'guard.hat-none'];
+    const link = castLink('https://x.test/two-beat/?cast=youth#/m1?sun=off&cast=bear', codes);
+    expect(link).toBe(`https://x.test/two-beat/#/m1?sun=off&cast=${codes.join(',')}`);
+    const url = new URL(link);
+    expect(readCast(url).map((c) => c.code)).toEqual(codes);
+  });
+
+  it('cycles through every preset', () => {
+    let look = PRESETS[0]!.look;
+    for (let i = 0; i < PRESETS.length; i++) look = nextPreset(look);
+    expect(look).toEqual(PRESETS[0]!.look);
   });
 });

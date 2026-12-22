@@ -9,7 +9,7 @@ import {
   SLOTS,
   type Costume,
 } from './costume.ts';
-import { COSTUMES } from './costumes.ts';
+import { PRESET_COSTUMES as COSTUMES } from './wardrobe/look.ts';
 import { createPuppet, DANGLE_MAX, layoutPuppet, setFacing, stepPuppet } from './puppetSim.ts';
 import { PART_BY_ID, PARTS, STAND_Y, type PartId } from './skeleton.ts';
 
@@ -51,12 +51,14 @@ describe('costumes', () => {
   it('draws every character in one fixed order: hair, legs, torso, skirt, arms, head, beard, prop, hands', () => {
     const at = (id: PartId) => PART_BY_ID[id].layer;
     const order = [
-      [SLOTS.hair.layer],
+      [SLOTS.hairBack.layer, SLOTS.hatBack.layer],
       [at('footL'), at('footR'), at('shinL'), at('shinR'), at('thighL'), at('thighR')],
       [at('torso')],
       [SLOTS.skirt.layer],
       [at('upperArmL'), at('upperArmR'), at('foreArmL'), at('foreArmR')],
       [at('head')],
+      [SLOTS.hairFront.layer],
+      [SLOTS.hat.layer, SLOTS.hatTip.layer],
       [SLOTS.beard.layer],
       [SLOTS.prop.layer],
       [at('handL'), at('handR')],
@@ -87,8 +89,8 @@ describe('costumes', () => {
     const c = by('Lady');
     const right = settled(c, 1);
     const left = settled(c, -1);
-    const a = quad(c, right, 'hair');
-    const b = quad(c, left, 'hair');
+    const a = quad(c, right, 'hairBack');
+    const b = quad(c, left, 'hairBack');
     expect(a.flip).toBe(false);
     expect(b.flip).toBe(true);
     expect(b.x0).toBeCloseTo(-a.x1, 1);
@@ -159,7 +161,7 @@ describe('odd limbs and dangling pieces', () => {
 
   it('swings dangling pieces when the actor moves, then lets them settle', () => {
     const p = settled(jester);
-    const rest = quad(jester, p, 'beard').rot - p.headRot.x;
+    const rest = quad(jester, p, 'hatTip').rot - p.headRot.x;
     p.targetX += 3;
     let most = 0;
     for (let i = 0; i < 30; i++) {

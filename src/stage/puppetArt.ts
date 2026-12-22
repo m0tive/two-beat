@@ -20,6 +20,7 @@ export interface Rect {
 
 /** The ring marking a pinned hand or foot, in every atlas. */
 const MARKER: CellArt = {
+  seed: 7,
   draw(ctx, rng) {
     const ring = ell(0, 0, 23, 23, 14);
     stroke(ctx, ring.concat([ring[0] as Pt]), '#ff2fa0', 5, rng, 0.95, 1);
@@ -95,37 +96,56 @@ export interface Atlas {
   rects: Record<string, Rect>;
 }
 
-const atlasCache = new Map<number, Atlas>();
+/**
+ * How much of the usual pixel density to try, in turn, until everything fits: a mix with many big
+ * pieces is painted a little coarser. The presets fit at full.
+ */
+export const DENSITIES = [1, 0.92, 0.85, 0.78, 0.72] as const;
 
-/** Atlas layout without painting it. */
-export function atlasRects(costume: Costume): Record<string, Rect> {
-  const rects = packCells(cellSizes(costume));
-  if (!rects) throw new Error(`${costume.name}: puppet atlas does not fit`);
-  return rects;
+/** Atlas layout without painting it, and the density it took. */
+export function atlasLayout(costume: Costume): { rects: Record<string, Rect>; density: number } {
+  const sizes = cellSizes(costume);
+  for (const density of DENSITIES) {
+    const scaled = Object.fromEntries(
+      Object.entries(sizes).map(([n, s]) => [
+        n,
+        { w: Math.round(s.w * density), h: Math.round(s.h * density) },
+      ]),
+    );
+    const rects = packCells(scaled);
+    if (rects) return { rects, density };
+  }
+  throw new Error(`${costume.code}: puppet atlas does not fit`);
 }
+export const atlasRects = (costume: Costume): Record<string, Rect> => atlasLayout(costume).rects;
+
+/** Painted atlases kept by look (4 MB each): what is on stage is held by its texture anyway. */
+export const ATLAS_KEEP = 4;
+const atlasCache = new Map<string, Atlas>();
 
 export function drawAtlas(costume: Costume): Atlas {
-  const hit = atlasCache.get(costume.seed);
-  if (hit) return hit;
-  const atlas = paintAtlas(costume);
-  atlasCache.set(costume.seed, atlas);
+  const atlas = atlasCache.get(costume.code) ?? paintAtlas(costume);
+  // Last used goes to the end; the oldest is dropped.
+  atlasCache.delete(costume.code);
+  atlasCache.set(costume.code, atlas);
+  if (atlasCache.size > ATLAS_KEEP) atlasCache.delete(atlasCache.keys().next().value as string);
   return atlas;
 }
 
 function paintAtlas(costume: Costume): Atlas {
   const rects = atlasRects(costume);
   const [canvas, ctx] = makeCanvas(ATLAS_SIZE, ATLAS_SIZE);
-  const rng = makeRng(costume.seed);
   for (const { name, box, art } of cellsOf(costume)) {
     const r = rects[name] as Rect;
     ctx.save();
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
     ctx.clip();
-    const k = (art.ppu ?? PPU) / PPU;
-    ctx.translate(r.x - box.l * PPU * k, r.y + box.t * PPU * k);
-    ctx.scale(k, k);
-    art.draw(ctx, rng);
+    const kx = r.w / ((box.r - box.l) * PPU);
+    const ky = r.h / ((box.t - box.b) * PPU);
+    ctx.translate(r.x - box.l * PPU * kx, r.y + box.t * PPU * ky);
+    ctx.scale(kx, ky);
+    art.draw(ctx, makeRng(art.seed));
     ctx.restore();
   }
   return { canvas, rects };

@@ -1344,6 +1344,11 @@ textarea.mono {
   right: calc(8px + env(safe-area-inset-right));
   left: calc(8px + env(safe-area-inset-left));
   z-index: 3;
+  /* Stops above the Speak button. */
+  max-height: calc(100% - 180px - env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 8px;
   font-family: var(--font-mono);
   font-size: 0.72rem;
@@ -1365,6 +1370,11 @@ textarea.mono {
   background: var(--tape-deep);
   border: 1px solid var(--ink);
   cursor: pointer;
+}
+
+.stage-debug-code {
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .stage-debug button.chosen {

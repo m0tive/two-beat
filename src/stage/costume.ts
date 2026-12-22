@@ -1,8 +1,9 @@
 /**
  * Costumes as data (DESIGN section 15): one shared skeleton and simulation, and per character the
- * art for each cut-out, how big its paper is, and extra cut-outs in a few fixed slots (long hair, a
- * beard, a skirt, a held prop). A costume never moves a joint or picks its own draw order. Everything here is pure geometry, so it is testable; the art
- * itself is in costumes.ts and the atlas is painted by puppetArt.ts.
+ * art for each cut-out, how big its paper is, and extra cut-outs in a few fixed slots (hair, a hat,
+ * a beard, a skirt, a held prop). A costume never moves a joint or picks its own draw order.
+ * Everything here is pure geometry, so it is testable. A costume is put together from a `Look` by
+ * wardrobe/look.ts, and the atlas is painted by puppetArt.ts.
  */
 import type { Ctx, Rng } from './crayon.ts';
 import {
@@ -16,6 +17,7 @@ import {
   type Side,
 } from './skeleton.ts';
 import type { PuppetState } from './puppetSim.ts';
+import type { Look } from './wardrobe/look.ts';
 import { shapeSkirt, SKIRT_VERTS } from './skirt.ts';
 
 /** A cut-out's quad relative to its pivot, world units, y up, drawn facing right. */
@@ -32,20 +34,27 @@ export interface CellArt {
    * down, whatever the cell's size or resolution.
    */
   draw: (ctx: Ctx, rng: Rng) => void;
+  /** For the crayon's wobble. */
+  seed: number;
   /** Pixels per world unit in the atlas, when not the usual. */
   ppu?: number;
 }
 
 /**
  * The only places a costume can hang something extra. Each has one parent and one layer, the same
- * for every character (the parts' own layers are in PARTS): hair falls behind everything, a skirt
- * covers the torso's hem and the legs, a beard lies over the chest and arms, and a prop stands in
- * the hand, behind the fingers. 'grip': upright by itself in the hand of the arm that carries it.
+ * for every character (the parts' own layers are in PARTS): long hair and then a hat's hanging back
+ * fall behind everything, a skirt covers the torso's hem and the legs, the hairline and hat go on
+ * the head, a beard hangs over them, the chest and arms, and a prop stands in the hand, behind the
+ * fingers. 'grip': upright by itself in the hand of the arm that carries it.
  */
 export const SLOTS = {
-  hair: { attach: 'head', layer: -1 },
+  hairBack: { attach: 'head', layer: -2 },
+  hatBack: { attach: 'head', layer: -1 },
   skirt: { attach: 'torso', layer: 6.5 },
-  beard: { attach: 'head', layer: 12.5 },
+  hairFront: { attach: 'head', layer: 12.2 },
+  hat: { attach: 'head', layer: 12.4 },
+  hatTip: { attach: 'head', layer: 12.5 },
+  beard: { attach: 'head', layer: 12.7 },
   prop: { attach: 'grip', layer: 13 },
 } as const;
 export type Slot = keyof typeof SLOTS;
@@ -67,8 +76,11 @@ export interface Extra {
 export type PartCell = PartSpec['cell'];
 
 export interface Costume {
+  /** The nearest preset's name. */
   name: string;
-  seed: number;
+  /** Its whole `Look` as a short code: equal codes are painted the same. */
+  code: string;
+  look: Look;
   /** Art by cell name: the eight part cells, plus one for every extra. */
   cells: Record<string, CellArt>;
   /** Size changes to the shared skeleton's quads. */

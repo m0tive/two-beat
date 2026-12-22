@@ -14,7 +14,15 @@ import { buildDiagnostics } from '../stage/diagnostics.ts';
 import { loadFonts } from '../stage/fonts.ts';
 import { jointsOf } from '../stage/puppetSim.ts';
 import { headTopOf } from '../stage/costume.ts';
-import { nextCostume, readCast } from '../stage/castOptions.ts';
+import { castLink, nextPreset, readCast } from '../stage/castOptions.ts';
+import {
+  costumeFor,
+  cycleLook,
+  LOOK_KEYS,
+  LOOK_LABELS,
+  randomLook,
+  type Look,
+} from '../stage/wardrobe/look.ts';
 import {
   layoutPin,
   nextPinStyle,
@@ -138,8 +146,12 @@ export default function Stage() {
   const pinRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [pinStyle, setPinStyle] = useState<PinStyle>(() => pinStyleFrom(window.location.href));
 
-  /** Costume names by slot, for the pins and Debug buttons (the sim holds the costumes). */
-  const [names, setNames] = useState(() => readCast().map((c) => c.name));
+  /** Who wears what, by slot, for the pins and Debug buttons (the sim holds the same). */
+  const [cast, setCast] = useState(() => readCast());
+  const names = cast.map((c) => c.name);
+  /** The actor the Debug dressing buttons change. */
+  const [actor, setActor] = useState(0);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [selected, setSelected] = useState(0);
   const [zoomed, setZoomed] = useState(false);
   /** The player has selected a puppet at least once this visit: the tap prompt is done. */
@@ -175,7 +187,7 @@ export default function Stage() {
     view.prepend(canvas);
     const abort = new AbortController();
     const sim = createStageSim(undefined, readCast());
-    setNames(sim.cast.map((c) => c.name));
+    setCast([...sim.cast]);
     simRef.current = sim;
     sim.onSelect = setSelected;
     sim.onMode = (z) => {
@@ -417,12 +429,25 @@ export default function Stage() {
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  const cycleCostume = (slot: number) => {
+  const dressActor = (change: (look: Look) => Look) => {
     const sim = simRef.current;
-    const current = sim?.cast[slot];
+    const current = sim?.cast[actor];
     if (!sim || !current) return;
-    rendererRef.current?.dress(slot, nextCostume(current));
-    setNames(sim.cast.map((c) => c.name));
+    rendererRef.current?.dress(actor, costumeFor(change(current.look)));
+    setCast([...sim.cast]);
+  };
+
+  const copyCastLink = () => {
+    const sim = simRef.current;
+    if (!sim) return;
+    copyText(
+      castLink(
+        window.location.href,
+        sim.cast.map((c) => c.code),
+      ),
+    );
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 2000);
   };
 
   const chooseLook = (l: HeadLook) => {
@@ -506,7 +531,7 @@ export default function Stage() {
           </p>
         )}
         {ready && debug && (
-          <div className="stage-debug" onPointerDown={stop}>
+          <div className="stage-debug" data-touch-scroll onPointerDown={stop}>
             <div className="stage-debug-row">
               <span>
                 Build {BUILD.commit} · {builtText(BUILD.builtAt)}
@@ -514,23 +539,6 @@ export default function Stage() {
             </div>
             <div className="stage-debug-row">
               <span ref={fpsRef}>- fps</span>
-            </div>
-            <div className="stage-debug-row">
-              <span>{groupLine}</span>
-            </div>
-            <div className="stage-debug-row">
-              <span>{bakeLine}</span>
-            </div>
-            <div className="stage-debug-row">
-              <span>{glLine}</span>
-            </div>
-            <div className="stage-debug-row">
-              <span>{perfLine}</span>
-            </div>
-            <div className="stage-debug-row">
-              <button type="button" onClick={copyDiagnostics}>
-                {copied ? 'Copied' : 'Copy details'}
-              </button>
             </div>
             <div className="stage-debug-row">
               {names.map((n, i) => (
@@ -552,12 +560,36 @@ export default function Stage() {
               </button>
             </div>
             <div className="stage-debug-row">
-              <span>Cast (tap to change):</span>
+              <span>Dress:</span>
               {names.map((n, i) => (
-                <button type="button" key={i} onClick={() => cycleCostume(i)}>
+                <button
+                  type="button"
+                  key={i}
+                  className={actor === i ? 'chosen' : ''}
+                  onClick={() => setActor(i)}
+                >
                   P{i + 1} {n}
                 </button>
               ))}
+            </div>
+            <div className="stage-debug-row">
+              <button type="button" onClick={() => dressActor(nextPreset)}>
+                Preset: {names[actor]}
+              </button>
+              {LOOK_KEYS.map((k) => (
+                <button type="button" key={k} onClick={() => dressActor((l) => cycleLook(l, k))}>
+                  {LOOK_LABELS[k]}: {cast[actor]?.look[k]}
+                </button>
+              ))}
+              <button type="button" onClick={() => dressActor(() => randomLook())}>
+                Random
+              </button>
+              <button type="button" onClick={copyCastLink}>
+                {linkCopied ? 'Copied' : 'Copy link'}
+              </button>
+            </div>
+            <div className="stage-debug-row">
+              <span className="stage-debug-code">{cast[actor]?.code}</span>
             </div>
             <div className="stage-debug-row">
               <span>Placeholder line:</span>
@@ -591,6 +623,23 @@ export default function Stage() {
             <div className="stage-debug-row">
               <button type="button" onClick={() => simRef.current && resetPoses(simRef.current)}>
                 Reset poses and holds
+              </button>
+            </div>
+            <div className="stage-debug-row">
+              <span>{groupLine}</span>
+            </div>
+            <div className="stage-debug-row">
+              <span>{bakeLine}</span>
+            </div>
+            <div className="stage-debug-row">
+              <span>{glLine}</span>
+            </div>
+            <div className="stage-debug-row">
+              <span>{perfLine}</span>
+            </div>
+            <div className="stage-debug-row">
+              <button type="button" onClick={copyDiagnostics}>
+                {copied ? 'Copied' : 'Copy details'}
               </button>
             </div>
           </div>

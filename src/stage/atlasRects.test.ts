@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COSTUMES } from './costumes.ts';
+import { PRESET_COSTUMES as COSTUMES } from './wardrobe/look.ts';
 import { ATLAS_SIZE, atlasRects, packCells } from './puppetArt.ts';
 import { SCENERY } from './set.ts';
 import { FLAT_COLOUR } from './setArt.ts';

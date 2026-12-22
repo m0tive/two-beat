@@ -1,18 +1,19 @@
 /**
- * Who wears what: `?cast=youth,lady,oldman,guard` names a costume per player slot (before the `#`
- * or inside the hash route, like the switches in glOptions.ts). Names are the costume's, lower
- * case without spaces; a missing or unknown name leaves that slot's default.
+ * Who wears what: `?cast=youth,lady.main-teal,bear.hat-jester` gives a look code per player slot
+ * (before the `#` or inside the hash route, like the switches in glOptions.ts). A missing or
+ * unknown entry leaves that slot's default (see `decodeLook`).
  */
-import { COSTUMES, DEFAULT_CAST } from './costumes.ts';
 import type { Costume } from './costume.ts';
+import { costumeFor, decodeLook, nearestPreset, type Look } from './wardrobe/look.ts';
+import { PRESETS } from './wardrobe/presets.ts';
 
-export const castName = (c: Costume): string => c.name.toLowerCase().replace(/ /g, '');
+/** Who is on stage unless told otherwise, in player-slot order: the four archetypes. */
+const DEFAULT_LOOKS: readonly Look[] = PRESETS.slice(0, 4).map((p) => p.look);
+export const DEFAULT_CAST: readonly Costume[] = DEFAULT_LOOKS.map(costumeFor);
 
 export function parseCast(query: string): Costume[] {
-  const names = (new URLSearchParams(query.replace(/^[?]/, '')).get('cast') ?? '').split(',');
-  return DEFAULT_CAST.map(
-    (dflt, i) => COSTUMES.find((c) => castName(c) === names[i]?.trim().toLowerCase()) ?? dflt,
-  );
+  const codes = (new URLSearchParams(query.replace(/^[?]/, '')).get('cast') ?? '').split(',');
+  return DEFAULT_LOOKS.map((dflt, i) => costumeFor(decodeLook(codes[i] ?? '', dflt)));
 }
 
 export function readCast(loc: { search: string; hash: string } = window.location): Costume[] {
@@ -20,6 +21,18 @@ export function readCast(loc: { search: string; hash: string } = window.location
   return parseCast(`${loc.search}&${inHash.replace(/^[?]/, '')}`);
 }
 
-/** The costume after this one in the wardrobe, for the Debug picker. */
-export const nextCostume = (c: Costume): Costume =>
-  COSTUMES[(COSTUMES.indexOf(c) + 1) % COSTUMES.length] as Costume;
+/** The preset after the one this look is nearest to, for the Debug picker. */
+export function nextPreset(look: Look): Look {
+  const i = PRESETS.indexOf(nearestPreset(look));
+  return (PRESETS[(i + 1) % PRESETS.length] as (typeof PRESETS)[number]).look;
+}
+
+/** This page's address with the cast in the hash route, replacing any cast already there. */
+export function castLink(href: string, codes: readonly string[]): string {
+  const url = new URL(href);
+  url.searchParams.delete('cast');
+  const [route = '', query = ''] = url.hash.slice(1).split('?');
+  const kept = query.split('&').filter((q) => q && !q.startsWith('cast='));
+  url.hash = `${route || '/m1'}?${[...kept, `cast=${codes.join(',')}`].join('&')}`;
+  return url.toString();
+}

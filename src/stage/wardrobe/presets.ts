@@ -1,0 +1,103 @@
+/** The named characters: each is only a `Look`. */
+import type { Look } from './look.ts';
+
+const look = (
+  outfit: Look['outfit'],
+  face: Look['face'],
+  hair: Look['hair'],
+  beard: Look['beard'],
+  hat: Look['hat'],
+  prop: Look['prop'],
+  skin: Look['skin'],
+  haircol: Look['haircol'],
+  main: Look['main'],
+  second: Look['second'],
+): Look => ({ outfit, face, hair, beard, hat, prop, skin, haircol, main, second });
+
+export const PRESETS: readonly { id: string; name: string; look: Look }[] = [
+  {
+    id: 'youth',
+    name: 'Youth',
+    look: look(
+      'waistcoat',
+      'youth',
+      'curls',
+      'none',
+      'cap',
+      'none',
+      'peach',
+      'chestnut',
+      'blue',
+      'red',
+    ),
+  },
+  {
+    id: 'lady',
+    name: 'Lady',
+    look: look(
+      'gown',
+      'lady',
+      'long',
+      'none',
+      'circlet',
+      'none',
+      'peach',
+      'auburn',
+      'plum',
+      'cream',
+    ),
+  },
+  {
+    id: 'oldman',
+    name: 'Old man',
+    look: look(
+      'robe',
+      'elder',
+      'fringe',
+      'long',
+      'none',
+      'none',
+      'rose',
+      'grey',
+      'purple',
+      'ochre',
+    ),
+  },
+  {
+    id: 'guard',
+    name: 'Guard',
+    look: look(
+      'armour',
+      'soldier',
+      'none',
+      'moustache',
+      'morion',
+      'spear',
+      'tan',
+      'dark',
+      'mustard',
+      'red',
+    ),
+  },
+  {
+    id: 'jester',
+    name: 'Jester',
+    look: look(
+      'motley',
+      'jester',
+      'tuft',
+      'none',
+      'jester',
+      'none',
+      'peach',
+      'straw',
+      'teal',
+      'flame',
+    ),
+  },
+  {
+    id: 'bear',
+    name: 'Bear',
+    look: look('fur', 'bear', 'none', 'none', 'none', 'none', 'peach', 'chestnut', 'blue', 'red'),
+  },
+];
