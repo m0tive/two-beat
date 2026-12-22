@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OUTER } from './boxGeometry.ts';
+import { shadeSprites } from './grassPlacement.ts';
 import { BOX } from './set.ts';
 import {
   BOX_HEIGHT,
@@ -59,5 +60,12 @@ describe('sun', () => {
       expect(r).toBeLessThan(g);
       expect(b).toBeGreaterThanOrEqual(g);
     }
+  });
+
+  it('stands a few sprites in the box shade', () => {
+    const inside = shadeSprites({ x0: -OW, x1: OW, z0: -BOX.depth, z1: 0 });
+    expect(inside.length).toBeGreaterThanOrEqual(3);
+    expect(inside.length).toBeLessThanOrEqual(5);
+    for (const t of inside) expect(inBoxShadow(t.x, t.z)).toBe(true);
   });
 });

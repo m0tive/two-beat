@@ -159,3 +159,25 @@ export function placeTufts(o: PlaceOpts): Tuft[] {
   }
   return out;
 }
+
+/**
+ * A few sprites standing in the box's shade, where the random scatter keeps out (its clear margin
+ * round the box): plants that cross from sun into shade show that it is shade. Added by hand, so
+ * the scattered layout stays as it was.
+ */
+export function shadeSprites(keepOut: Rect): Tuft[] {
+  const at = (dx: number, z: number, size: number, variant: number, rot = 0): Tuft => ({
+    x: keepOut.x0 - dx,
+    z,
+    size,
+    variant,
+    tint: 1,
+    rot,
+  });
+  return [
+    at(2.7, -1.9, 1.7, 1),
+    at(1.3, -3.1, 1.15, BLADE_VARIANTS, 0.2),
+    at(2.2, -5.0, 1.9, 3),
+    at(1.4, -0.9, 0.95, BLADE_VARIANTS + 1, -0.2),
+  ];
+}

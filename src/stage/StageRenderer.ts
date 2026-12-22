@@ -54,7 +54,7 @@ import {
   type Palette,
 } from './puppetArt.ts';
 import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
-import { FOOT, drawBoxFoot } from './boxFoot.ts';
+import { drawBoxFoot, footQuads } from './boxFoot.ts';
 import { FOOT_SHIFT } from './sun.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { PARTS, type PartSpec } from './skeleton.ts';
@@ -67,7 +67,7 @@ import {
   type GlOptions,
 } from './glOptions.ts';
 import { bleedPixels, drawGrassAtlas, drawGrassStrip, STRIP_H, STRIP_W } from './grassArt.ts';
-import { placeTufts } from './grassPlacement.ts';
+import { placeTufts, shadeSprites } from './grassPlacement.ts';
 import { buildStrip, buildTufts, repeatAlong, tuftMaterial } from './grassTufts.ts';
 import { createGarden, type Garden } from './garden.ts';
 import { createPerf, timed, type PerfLog } from './startupPerf.ts';
@@ -1006,18 +1006,22 @@ export class StageRenderer {
     shMat.polygonOffsetFactor = -1;
     // Paint only: it must not write depth, or its pulled-forward depth cuts the tops off the tufts.
     shMat.depthWrite = false;
-    const geo = new PlaneGeometry(FOOT.x1 - FOOT.x0, FOOT.z1 - FOOT.z0);
+    const quads = footQuads();
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(quads.positions, 3));
+    geo.setAttribute('uv', new BufferAttribute(quads.uv, 2));
+    geo.setIndex(quads.index);
+    // Seen from above (the quads are wound that way).
     const sh = this.addMesh('box', geo, shMat, 'box foot');
-    sh.rotation.x = -Math.PI / 2;
-    sh.position.set((FOOT.x0 + FOOT.x1) / 2, LAWN.y + 0.01, (FOOT.z0 + FOOT.z1) / 2);
+    sh.position.y = LAWN.y + 0.01;
     sh.renderOrder = 1;
     this.footMat = shMat;
     if (this.grass !== 'tufts') return;
-    const tufts = placeTufts({
-      count: this.opts.grassN ?? DEFAULT_GRASS_N,
-      area: TUFT_AREA,
-      keepOut: { x0: -OUTER.w / 2, x1: OUTER.w / 2, z0: -D - BOX.thick, z1: 0.1 },
-    });
+    const keepOut = { x0: -OUTER.w / 2, x1: OUTER.w / 2, z0: -D - BOX.thick, z1: 0.1 };
+    const tufts = [
+      ...placeTufts({ count: this.opts.grassN ?? DEFAULT_GRASS_N, area: TUFT_AREA, keepOut }),
+      ...shadeSprites(keepOut),
+    ];
     // Sprites are blended; they are sparse and spaced apart, so no sorting is needed.
     const mat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     tuftMaterial(mat);

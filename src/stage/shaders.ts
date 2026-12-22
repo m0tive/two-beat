@@ -161,6 +161,7 @@ vec4 bakeCard() {
 const float BOARD_W = 1.5;
 const float SUN_REACH = ${FLOOR_SHADE.reach.toFixed(3)};
 const float SUN_SLOPE = ${(FLOOR_SHADE.slant / FLOOR_SHADE.reach).toFixed(3)};
+const float FLAP_W = ${FLOOR_SHADE.flap.toFixed(3)};
 float jit(float i) {
   return (h21(vec2(i, 17.0)) - 0.5) * 0.62;
 }
@@ -210,7 +211,12 @@ vec4 bakeFloor() {
   float fromRight = uSize.x - p.x + rag;
   float wallShade = (1.0 - smoothstep(-0.02, 0.02, fromRight - SUN_REACH)) *
     smoothstep(-0.02, 0.02, p.y + rag - fromRight * SUN_SLOPE);
-  c *= mix(vec3(1.0), vec3(0.885, 0.892, 0.91), wallShade);
+  // The front flap right of the opening: its inner edge cast back and to the left, as a slanted
+  // wedge reaching further in than the wall's shade.
+  float flapShade = (1.0 - smoothstep(-0.02, 0.02, fromRight - p.y / SUN_SLOPE - FLAP_W)) *
+    (1.0 - smoothstep(-0.02, 0.02, p.y + rag - SUN_REACH * SUN_SLOPE));
+  wallShade = max(wallShade, flapShade);
+  c *= mix(vec3(1.0), vec3(0.868, 0.876, 0.896), wallShade);
   float contact = max(
     1.0 - smoothstep(-0.02, 0.02, p.x + rag * 1.5 - 0.3),
     1.0 - smoothstep(-0.02, 0.02, uSize.y - p.y + rag * 1.5 - 0.35));
