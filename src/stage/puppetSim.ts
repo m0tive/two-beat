@@ -54,17 +54,32 @@ export const STRAIN_RELEASE = 1.45;
 /** Torso height above which standing feet leave the floor (and below which they land again). */
 const LIFT_MARGIN = 0.3;
 const LAND_MARGIN = 0.05;
-const STANCE = 0.3;
-/** Own-hip offset of a settled foot, toward its side (feet rest at torso x +- STANCE). */
+export const STANCE = 0.3;
+/**
+ * Standing feet rest this far behind the body, away from the way the actor faces. Shoes point
+ * forward and knees bend forward, so ankles centred under the body read as leaning back.
+ */
+export const STANCE_BACK = 0.18;
+/** Own-hip offset of a settled foot, toward its side (see `restX`). */
 const SETTLE_OFF = STANCE - HIP.x;
+/** Where a standing foot rests: to its own side of the body, and back from the facing. */
+export const restX = (hipX: number, side: Side, look: Side): number =>
+  hipX + side * SETTLE_OFF - look * STANCE_BACK;
 /** A planted foot must step once its leg is this far extended (hip to ankle, as a fraction of leg length). */
 export const STEP_EXTENSION = 0.98;
+/**
+ * Before the first step of a walk, a leg has to be this far extended to step out of turn: the
+ * rear foot rests well back, so it is nearly straight from the start.
+ */
+const FRESH_EXTENSION = 1.03;
 /** The leading foot of a fresh walk steps once the torso is this far past the midpoint of the feet. */
 const LEAD_TRIGGER = 0.18;
 /** A step lands this far ahead of its own hip (plus a lead for the torso's speed). */
 const LAND_AHEAD = 0.28;
 /** A resting foot further than this from its settled spot takes a small step to it. */
 const SETTLE_DIST = 0.3;
+/** Less is allowed toward the facing: a foot left in front of its spot reads as leaning back. */
+const SETTLE_AHEAD = 0.1;
 /** Step duration (s): slower drags take longer; faster ones shorten it. */
 export const STEP_DUR_MAX = 0.25;
 export const STEP_DUR_MIN = 0.15;
@@ -248,7 +263,7 @@ export function createPuppet(
   };
   for (const l of LIMB_IDS) {
     if (limbs[l].kind === 'leg') {
-      limbs[l].foot.x = x + limbs[l].side * STANCE;
+      limbs[l].foot.x = x + limbs[l].side * STANCE - p.look * STANCE_BACK;
     }
   }
   setGrip(p, grip);
@@ -483,7 +498,7 @@ function stepFeet(p: PuppetState, j: Joints, dt: number): void {
   // Where a foot lands: a stride ahead of its own hip, no further than the leg can reach.
   const landFor = (l: Limb): number => {
     const h = j.hip[l.side];
-    if (dir === 0) return h.x + l.side * SETTLE_OFF;
+    if (dir === 0) return restX(h.x, l.side, p.look);
     const hy = h.y - ANKLE_H;
     const room = Math.sqrt(Math.max(0, (STEP_EXTENSION * LEG_LEN) ** 2 - hy * hy));
     const lead = h.x + vx * 0.1;
@@ -497,16 +512,21 @@ function stepFeet(p: PuppetState, j: Joints, dt: number): void {
       const [c0, c1] = cand;
       if (p.lastStep === null && c0 && c1) {
         // A fresh walk: the leading foot steps once the torso has pulled away from the support.
-        const mid = (c0.foot.x + c1.foot.x) / 2;
+        // Measured from where the feet rest, which is a little behind the body.
+        const mid = (c0.foot.x + c1.foot.x) / 2 + p.look * STANCE_BACK;
         if (dir * (hipX - mid) > LEAD_TRIGGER) pick = c0.foot.x * dir >= c1.foot.x * dir ? c0 : c1;
       }
-      if (!pick) pick = cand.find(extended) ?? null;
-      if (!pick) pick = planted.find(extended) ?? null;
+      const must =
+        p.lastStep === null ? (l: Limb) => legExtension(j, l) >= FRESH_EXTENSION : extended;
+      if (!pick) pick = cand.find(must) ?? null;
+      if (!pick) pick = planted.find(must) ?? null;
     } else {
       let worst = 0;
       for (const l of planted) {
-        const d = Math.abs(l.foot.x - landFor(l));
-        if ((d > SETTLE_DIST || (extended(l) && d > 0.05)) && d > worst) {
+        const ahead = (l.foot.x - landFor(l)) * p.look;
+        const d = Math.abs(ahead);
+        const far = d > SETTLE_DIST || ahead > SETTLE_AHEAD || (extended(l) && d > 0.05);
+        if (far && d > worst) {
           worst = d;
           pick = l;
         }

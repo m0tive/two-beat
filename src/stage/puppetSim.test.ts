@@ -8,6 +8,8 @@ import {
   releaseLimb,
   resetPuppet,
   setFacing,
+  STANCE,
+  STANCE_BACK,
   setTorsoTarget,
   settleTorso,
   stepPuppet,
@@ -440,6 +442,72 @@ describe('walking: one foot at a time', () => {
     const f = p.limbs;
     const stepper = f.legL.stepping ? f.legL : f.legR;
     expect(stepper.stepTo).toBeGreaterThan(stepper.stepFrom);
+  });
+});
+
+describe('stance: standing feet rest a little behind the body', () => {
+  /** Each foot's distance from its resting spot, toward the facing. */
+  const ahead = (p: PuppetState) =>
+    (['legL', 'legR'] as const).map((id) => {
+      const l = p.limbs[id];
+      return (l.foot.x - (p.x.x + l.side * STANCE - p.look * STANCE_BACK)) * p.look;
+    });
+  const settledThere = (p: PuppetState) => {
+    for (const d of ahead(p)) {
+      expect(d).toBeLessThan(0.11);
+      expect(d).toBeGreaterThan(-0.31);
+    }
+  };
+
+  it('starts there, whichever way it faces, with the body upright', () => {
+    for (const x of [-3, 3]) {
+      const p = createPuppet(0, 'a', x, 0);
+      for (const d of ahead(p)) expect(d).toBeCloseTo(0, 6);
+      run(p, 3);
+      for (const d of ahead(p)) expect(d).toBeCloseTo(0, 1);
+      expect(Math.abs(p.tilt.x)).toBeLessThan(0.02);
+      const pl = layoutPuppet(p);
+      const ankles = (pl.footL.x + pl.footR.x) / 2;
+      expect((p.x.x - ankles) * p.look).toBeCloseTo(STANCE_BACK, 1);
+    }
+  });
+
+  it('gets to the new side after a turn on the spot', () => {
+    const p = createPuppet(0, 'a', -3, 0);
+    run(p, 1);
+    run(p, 2, { headLook: 'left' });
+    expect(p.look).toBe(-1);
+    for (const d of ahead(p)) expect(Math.abs(d)).toBeLessThan(0.11);
+    run(p, 2, { headLook: 'right' });
+    for (const d of ahead(p)) expect(Math.abs(d)).toBeLessThan(0.11);
+  });
+
+  it('settles there after walks in both directions', () => {
+    for (const [from, to] of [
+      [-3, 1],
+      [3, -1],
+      [-3, -2.6],
+      [3, 2.6],
+    ] as const) {
+      const p = createPuppet(0, 'a', from, 0);
+      run(p, 1);
+      setTorsoTarget(p, to, STAND_Y);
+      run(p, 3);
+      expect(p.limbs.legL.stepping || p.limbs.legR.stepping).toBe(false);
+      settledThere(p);
+    }
+  });
+
+  it('does not step at the first hint of a walk: the body has to pull away first', () => {
+    const p = createPuppet(0, 'a', -3, 0);
+    run(p, 1);
+    setTorsoTarget(p, -2, STAND_Y);
+    let at = 0;
+    for (let i = 0; i < 60 && !at; i++) {
+      stepPuppet(p, 1 / 60, ctx);
+      if (p.limbs.legL.stepping || p.limbs.legR.stepping) at = p.x.x + 3;
+    }
+    expect(at).toBeGreaterThan(0.15);
   });
 });
 
