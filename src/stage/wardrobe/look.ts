@@ -208,7 +208,7 @@ export function costumeFor(look: Look): Costume {
   const wear = (slot: Slot, id: string, piece: Piece) => {
     const at = piece.at ?? { x: 0, y: 0 };
     art(slot, id, piece.draw, piece.ppu);
-    extras.push({ slot, x: at.x, y: at.y, box: piece.box, dangle: piece.dangle });
+    extras.push({ slot, x: at.x, y: at.y, box: piece.box });
   };
   const onHead = (piece: Piece) => fitted(piece, face.fit, CROWN);
   const cut = (piece: Piece) => (hat?.brim ? underBrim(piece, hat.brim) : piece);
@@ -220,14 +220,12 @@ export function costumeFor(look: Look): Costume {
   else if (face.ears && front) front = withEars(front, face.ears);
 
   if (hair.back) wear('hairBack', `hair ${look.hair} back`, onHead(hair.back));
-  if (hat?.back) wear('hatBack', `hat ${look.hat} back`, onHead(hat.back));
   if (outfit.skirt) {
     const { y, box } = outfit.skirt;
     extras.push({ slot: 'skirt', x: 0, y, box });
   }
   if (front) wear('hairFront', `hair ${look.hair}`, front);
   if (crown) wear('hat', `hat ${look.hat}`, crown);
-  if (hat?.tip) wear('hatTip', `hat ${look.hat} tip`, onHead(hat.tip));
   if (beard) wear('beard', `beard ${look.beard}`, fitted(beard, face.mouth, MOUTH));
   if (prop) wear('prop', `prop ${look.prop}`, prop.piece);
 

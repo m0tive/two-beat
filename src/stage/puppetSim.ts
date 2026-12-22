@@ -96,11 +96,6 @@ const PROP_ARM_DAMP = 4;
 export const FREE_ARM_GIVE = 0.3;
 export const FREE_ARM_JOLT_MAX = 16;
 const FREE_ARM_DAMP = 2;
-/** Dangling costume pieces (`dangle` in costume.ts): spring stiffness, damping, drive and limit. */
-const DANGLE_K = 70;
-const DANGLE_Z = 0.16;
-const DANGLE_DRIVE = 0.35;
-export const DANGLE_MAX = 0.6;
 
 export type LimbId = 'armL' | 'armR' | 'legL' | 'legR';
 export const LIMB_IDS: readonly LimbId[] = ['armL', 'armR', 'legL', 'legR'];
@@ -169,8 +164,6 @@ export interface PuppetState {
   targetY: number;
   tilt: Spring;
   headRot: Spring;
-  /** Swing (rad) of the costume's dangling pieces, if it has any. */
-  dangle: Spring;
   /** Which way the puppet faces (-1 left, 1 right): the way it was last moved. `face` animates the head's flip. */
   look: -1 | 1;
   face: Spring;
@@ -240,7 +233,6 @@ export function createPuppet(
     targetY: STAND_Y,
     tilt: { x: 0, v: 0 },
     headRot: { x: 0, v: 0 },
-    dangle: { x: 0, v: 0 },
     look: x < 0 ? 1 : -1,
     face: { x: x < 0 ? 1 : -1, v: 0 },
     lastTargetX: x,
@@ -795,15 +787,6 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   // Head: profile, a loose wobble on the neck, and a paper-turn flip.
   stepSpring(p.headRot, p.tilt.x * 0.5, dt, 95, dampingFor(95, 0.3), -ax * 0.018);
   p.headRot.x = clamp(p.headRot.x, -0.5, 0.5);
-  stepSpring(
-    p.dangle,
-    0,
-    dt,
-    DANGLE_K,
-    dampingFor(DANGLE_K, DANGLE_Z),
-    -clamp(ax, -40, 40) * DANGLE_DRIVE,
-  );
-  p.dangle.x = clamp(p.dangle.x, -DANGLE_MAX, DANGLE_MAX);
   const moved = followMove(p, dt);
   if (ctx.headLook === 'left') setFacing(p, -1);
   else if (ctx.headLook === 'right') setFacing(p, 1);

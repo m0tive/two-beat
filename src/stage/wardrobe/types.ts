@@ -13,7 +13,6 @@ export interface Piece {
   /** Its pivot from the neck (world units); at the neck unless said. */
   at?: { x: number; y: number };
   ppu?: number;
-  dangle?: boolean;
 }
 
 /** How a piece drawn for a human head sits on another: moved (art units) and scaled. */
@@ -50,12 +49,10 @@ export interface Hair {
   back?: Piece;
 }
 
+/** A hat is one cut-out, however many points or plumes it has. */
 export interface Hat {
   top: number;
   on: Piece;
-  /** Parts that hang behind the head, or in front of the hat. */
-  back?: Piece;
-  tip?: Piece;
   /** The hairline above this line (left to right, head art units) is under the hat: not painted. */
   brim?: readonly Pt[];
   /** No hairline shows at all (a hood). */

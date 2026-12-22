@@ -10,7 +10,7 @@ import {
   type Costume,
 } from './costume.ts';
 import { PRESET_COSTUMES as COSTUMES } from './wardrobe/look.ts';
-import { createPuppet, DANGLE_MAX, layoutPuppet, setFacing, stepPuppet } from './puppetSim.ts';
+import { createPuppet, layoutPuppet, setFacing, stepPuppet } from './puppetSim.ts';
 import { PART_BY_ID, PARTS, STAND_Y, type PartId } from './skeleton.ts';
 
 const by = (name: string): Costume => {
@@ -51,14 +51,14 @@ describe('costumes', () => {
   it('draws every character in one fixed order: hair, legs, torso, skirt, arms, head, beard, prop, hands', () => {
     const at = (id: PartId) => PART_BY_ID[id].layer;
     const order = [
-      [SLOTS.hairBack.layer, SLOTS.hatBack.layer],
+      [SLOTS.hairBack.layer],
       [at('footL'), at('footR'), at('shinL'), at('shinR'), at('thighL'), at('thighR')],
       [at('torso')],
       [SLOTS.skirt.layer],
       [at('upperArmL'), at('upperArmR'), at('foreArmL'), at('foreArmR')],
       [at('head')],
       [SLOTS.hairFront.layer],
-      [SLOTS.hat.layer, SLOTS.hatTip.layer],
+      [SLOTS.hat.layer],
       [SLOTS.beard.layer],
       [SLOTS.prop.layer],
       [at('handL'), at('handR')],
@@ -142,7 +142,7 @@ describe('a held prop', () => {
   });
 });
 
-describe('odd limbs and dangling pieces', () => {
+describe('odd limbs', () => {
   const jester = by('Jester');
   const cellsAt = (look: -1 | 1) => {
     const q = pose(jester, settled(jester, look));
@@ -157,21 +157,5 @@ describe('odd limbs and dangling pieces', () => {
     expect(left.foreArmR).toBe(right.foreArmL);
     expect(right.upperArmL).not.toBe(right.upperArmR);
     for (const leg of ['thighL', 'shinR', 'footL', 'footR']) expect(left[leg]).toBe(right[leg]);
-  });
-
-  it('swings dangling pieces when the actor moves, then lets them settle', () => {
-    const p = settled(jester);
-    const rest = quad(jester, p, 'hatTip').rot - p.headRot.x;
-    p.targetX += 3;
-    let most = 0;
-    for (let i = 0; i < 30; i++) {
-      stepPuppet(p, 1 / 60, { headLook: 'auto' });
-      most = Math.max(most, Math.abs(p.dangle.x));
-    }
-    expect(rest).toBeCloseTo(0, 2);
-    expect(most).toBeGreaterThan(0.1);
-    expect(most).toBeLessThanOrEqual(DANGLE_MAX);
-    for (let i = 0; i < 600; i++) stepPuppet(p, 1 / 60, { headLook: 'auto' });
-    expect(Math.abs(p.dangle.x)).toBeLessThan(0.02);
   });
 });

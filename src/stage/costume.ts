@@ -42,18 +42,16 @@ export interface CellArt {
 
 /**
  * The only places a costume can hang something extra. Each has one parent and one layer, the same
- * for every character (the parts' own layers are in PARTS): long hair and then a hat's hanging back
- * fall behind everything, a skirt covers the torso's hem and the legs, the hairline and hat go on
+ * for every character (the parts' own layers are in PARTS): long hair falls
+ * behind everything, a skirt covers the torso's hem and the legs, the hairline and hat go on
  * the head, a beard hangs over them, the chest and arms, and a prop stands in the hand, behind the
  * fingers. 'grip': upright by itself in the hand of the arm that carries it.
  */
 export const SLOTS = {
   hairBack: { attach: 'head', layer: -2 },
-  hatBack: { attach: 'head', layer: -1 },
   skirt: { attach: 'torso', layer: 6.5 },
   hairFront: { attach: 'head', layer: 12.2 },
   hat: { attach: 'head', layer: 12.4 },
-  hatTip: { attach: 'head', layer: 12.5 },
   beard: { attach: 'head', layer: 12.7 },
   prop: { attach: 'grip', layer: 13 },
 } as const;
@@ -66,11 +64,6 @@ export interface Extra {
   x: number;
   y: number;
   box: Box;
-  /**
-   * The piece swings about its pivot as the actor is moved (a bell on a hat point). All dangling
-   * pieces of one actor share one small spring (`PuppetState.dangle`).
-   */
-  dangle?: boolean;
 }
 
 export type PartCell = PartSpec['cell'];
@@ -261,7 +254,7 @@ export function poseQuads(
     span(q, e.box, f);
     q.x = from.x + e.x * f * c - e.y * s;
     q.y = from.y + e.x * f * s + e.y * c;
-    q.rot = e.dangle ? rot + p.dangle.x : rot;
+    q.rot = rot;
     if (q.grid) shapeSkirt(e.box, q, rot, p.look, place, q.grid);
   }
   return quads;

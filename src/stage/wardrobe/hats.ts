@@ -159,43 +159,36 @@ const morion: Paint = (ctx, rng, c) => {
   for (const x of [-44, -8, 28]) spot(ctx, x, -134, 5, 5, '#7d6a3c');
 };
 
-const jesterBack: Paint = (ctx, rng, c) => {
+/** One cut-out: three points with bells, and the two-colour cap over their roots. */
+const jester: Paint = (ctx, rng, c) => {
   hatPoint(
     ctx,
     rng,
     [
-      [14, 10],
-      [-20, -34],
-      [-62, -48],
-      [-100, -28],
-      [-122, 8],
-      [-124, 44],
+      [-18, -150],
+      [-52, -194],
+      [-94, -208],
+      [-132, -188],
+      [-154, -152],
+      [-156, -116],
     ],
     c.main,
     30,
   );
-};
-
-const jesterTip: Paint = (ctx, rng, c) => {
   hatPoint(
     ctx,
     rng,
     [
-      [-14, 12],
-      [14, -30],
-      [52, -40],
-      [86, -24],
-      [104, 6],
-      [106, 32],
+      [14, -156],
+      [42, -198],
+      [80, -208],
+      [114, -192],
+      [132, -162],
+      [134, -136],
     ],
     c.second,
     27,
   );
-};
-
-/** The middle point, standing up, then the two-colour cap over it. */
-const jesterCap: Paint = (ctx, rng, c) => {
-  // The upright middle point, then the cap over it.
   hatPoint(
     ctx,
     rng,
@@ -269,22 +262,9 @@ export const HATS = {
       [66, -116],
     ],
   },
-  // The back and front points swing as the actor is moved.
   jester: {
     top: 1.2,
-    on: { box: { l: -0.38, r: 0.34, b: 0.42, t: 1.26 }, draw: jesterCap },
-    back: {
-      at: { x: -0.16, y: 0.8 },
-      box: { l: -0.74, r: 0.14, b: -0.5, t: 0.34 },
-      draw: jesterBack,
-      dangle: true,
-    },
-    tip: {
-      at: { x: 0.14, y: 0.84 },
-      box: { l: -0.14, r: 0.66, b: -0.36, t: 0.3 },
-      draw: jesterTip,
-      dangle: true,
-    },
+    on: { box: { l: -0.9, r: 0.8, b: 0.42, t: 1.26 }, draw: jester },
     brim: [
       // Beside the cap's sides hair may puff out.
       [-70, -146],

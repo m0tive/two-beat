@@ -81,6 +81,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
+- A hat is one cut-out: the jester's three points no longer hang as separate swinging pieces (slots `hatBack`/`hatTip` and `dangle` removed).
 - Box cut down from 2.7 to 2.2 actor heights (walls and front flaps), so the garden shows above it in the wide shot; the torn "FRAGI(LE)" sticker now breaks off at its torn edge.
 
 - Push-to-talk voice now goes through our own send chain (`net/sendChain.ts`, `AudioLink.buildPath`): raw mic, high-pass, compressor, makeup gain, limiter, gate with a 15 ms fade-in and 20 ms fade-out, so the partner hears a normal level and no click at connect or release; scoring still reads the raw mic. Link report has `sendChain`; `?send-gain=<dB>` tunes the makeup. Measured in Chromium with a fake mic only, untested between real phones.
