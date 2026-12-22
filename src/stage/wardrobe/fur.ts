@@ -1,6 +1,6 @@
 /** The fur outfit (its colour is the hair's), and the ragged shapes the bear is cut from. */
 import { ell, type Ctx, type PaintOpts, type Pt, type Rng } from '../crayon.ts';
-import { cut, line, LINE } from './ink.ts';
+import { cut, line } from './ink.ts';
 import { CLAW, furTones } from './palette.ts';
 import type { Outfit, Paint } from './types.ts';
 
@@ -47,10 +47,7 @@ export function tufts(ctx: Ctx, rng: Rng, color: string, ...at: Pt[]): void {
   for (const [x, y] of at) line(ctx, rng, color, 4, [x - 9, y - 6], [x, y + 6], [x + 9, y - 4]);
 }
 
-/**
- * A chunky furry limb piece: ragged and inked down the sides, with no edge across the top, so it
- * grows out of the piece it hangs from.
- */
+/** A chunky furry limb piece, ragged all round. */
 const furLimb =
   (top: number, len: number, w0: number, w1: number): Paint =>
   (ctx, rng, c) => {
@@ -70,17 +67,7 @@ const furLimb =
       [-w0 * 0.7, -top + 18],
     ];
     const jag = shaggy(rng, pts, 8, 22);
-    // The fill runs up without a line; the ink goes down each side from below the joint.
-    cut(ctx, jag, tone.limb, rng, { lw: 0, step: 40, gap: 5.5, alpha: 0.45 });
-    const low = jag.filter((p) => p[1] > 4);
-    ctx.save();
-    ctx.strokeStyle = LINE;
-    ctx.lineWidth = 3;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    low.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-    ctx.stroke();
-    ctx.restore();
+    cut(ctx, jag, tone.limb, rng, { step: 40, gap: 5.5, alpha: 0.45 });
     tufts(ctx, rng, tone.dark, [-w0 * 0.35, len * 0.3], [w0 * 0.2, len * 0.62]);
   };
 
@@ -94,7 +81,7 @@ export function claw(ctx: Ctx, rng: Rng, x: number, y: number, dx: number, dy: n
     ],
     CLAW,
     rng,
-    { lw: 2.2, step: 30, amp: 0.3, gap: 6 },
+    { step: 30, amp: 0.3, gap: 6 },
   );
 }
 
@@ -125,7 +112,6 @@ const furTorso: Paint = (ctx, rng, c) => {
     10,
   );
   cut(ctx, shaggy(rng, ell(10, 36, 66, 94, 14), 6, 22), tone.belly, rng, {
-    lw: 2.4,
     step: 40,
     gap: 5,
     alpha: 0.4,

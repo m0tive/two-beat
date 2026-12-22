@@ -91,3 +91,44 @@ export const furTones = (hair: string) => ({
   snout: mix(hair, '#f6d79c', 0.68),
   ear: mix(hair, '#e89a80', 0.5),
 });
+
+/** A darker, warmer version of a face's own colour, for the line round it. */
+export const faceLineTone = (color: string): string => mix(shade(color, -0.42), '#7a2f18', 0.3);
+
+/** The lines down the sides of the neck: the skin, darker. */
+export const neckLineTone = (skin: string): string => shade(skin, -0.4);
+
+/** How bright a colour looks (WCAG relative luminance, 0..1). */
+export function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v: number) => (v <= 10 ? v / 3294.6 : Math.pow((v / 255 + 0.055) / 1.055, 2.4));
+  return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+}
+
+/** WCAG contrast ratio of two colours, 1 (alike) to 21. */
+export function contrast(a: string, b: string): number {
+  const x = luminance(a) + 0.05;
+  const y = luminance(b) + 0.05;
+  return x > y ? x / y : y / x;
+}
+
+/** The mouth's dark red, and the pale pink it is lightened toward on dark skin. */
+export const LIP = '#8a2a24';
+const LIP_PALE = '#ffc4b4';
+/** The dark red stays while it stands out this much from the skin. */
+export const LIP_DARK_ENOUGH = 2.5;
+/** A lightened lip is at least this much lighter than the skin. */
+export const LIP_LIFT = 1.7;
+
+/**
+ * The mouth's colour on a skin: dark red where that shows, otherwise the same red lightened just
+ * until it is clearly lighter than the skin.
+ */
+export function lipTone(skin: string): string {
+  if (contrast(LIP, skin) >= LIP_DARK_ENOUGH) return LIP;
+  for (let t = 0.1; t < 1; t += 0.05) {
+    const c = mix(LIP, LIP_PALE, t);
+    if (luminance(c) > luminance(skin) && contrast(c, skin) >= LIP_LIFT) return c;
+  }
+  return LIP_PALE;
+}

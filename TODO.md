@@ -4,9 +4,13 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## In progress
 
+- **Paper look** (branch `paper-look`, DESIGN §15), owner approved from mock-ups:
+  - step 1 done: no outer outlines (puppets and painted set), a skin-toned face line, lighter mouths on dark skin, soft joint shadows, blended cut edges. To check on a phone (Firefox Android first): fps, load, a costume change, and that the set still reads without lines;
+  - step 2 to do: spotlight on zoom;
+  - step 3 to do: whole-body turn (the Jester's legs swap with the body).
 - **M1 wrap-up** (`#/m1`, DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:
   - real drawn art for the scenery (crayon placeholders stand in);
-  - characters are now looks (six choices, four colours; six presets; DESIGN §15), Debug dressing and `?cast=` codes, to judge on a phone. Weak: a bear in a wig barely shows against fur of the same colour; the cheek and mouth are faint on the darkest skin; a mix is painted coarser if its pieces are big; joints are plain overlapping ends; a skirted actor's dragged foot shows as a thin leg from behind the gown; the bear's upper arms read as one dark mass with the body when hanging; a settled skirt's outline is faceted at its widest point (4 by 6 grid) and a sliver of ankle can show under the hem in a deep crouch;
+  - characters are now looks (six choices, four colours; six presets; DESIGN §15), Debug dressing and `?cast=` codes, to judge on a phone. Weak: a bear in a wig barely shows against fur of the same colour; the cheek is faint on the darkest skin; a mix is painted coarser if its pieces are big; a skirted actor's dragged foot shows as a thin leg from behind the gown; the bear's upper arms read as one dark mass with the body when hanging; a settled skirt's outline is faceted at its widest point (4 by 6 grid) and a sliver of ankle can show under the hem in a deep crouch;
   - pick defaults for the `gl-*` switches from real-phone Copy details reports (only measured in software GL so far);
   - edge cases: a planted foot's knee flips in one frame on a facing flip; a hand drag during a facing flip can grab the other arm;
   - pins: overlap when actors stand close; they don't shrink with depth, so back-lane pins look detached;

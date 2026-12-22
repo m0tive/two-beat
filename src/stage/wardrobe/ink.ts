@@ -1,15 +1,22 @@
 /** The crayon helpers every piece of the wardrobe is drawn with. */
 import { ell, paint, stroke, type Ctx, type PaintOpts, type Pt, type Rng } from '../crayon.ts';
-import { GOLD, MAIL } from './palette.ts';
+import { faceLineTone, GOLD, MAIL } from './palette.ts';
 
-/** Puppet ink: dark brown, thinner than the set's line. */
+/** Puppet ink for drawn lines (folds, features, the hat band): dark brown. */
 export const LINE = '#4a2a1e';
+
+/** Width of the line round a face (art units). */
+const FACE_LINE = 5;
+
+/**
+ * The one outline a cut-out may have: a face's (the skull, a bear's snout), so nose and chin read
+ * from far off. `color` is what the face is painted.
+ */
+export const faceLine = (color: string) => ({ color: faceLineTone(color), width: FACE_LINE });
 
 /** Cut out and colour a piece of costume. */
 export function cut(ctx: Ctx, pts: Pt[], fill: string, rng: Rng, o: PaintOpts = {}): void {
   paint(ctx, pts, fill, rng, {
-    ink: LINE,
-    lw: 2.8,
     gap: 5,
     alpha: 0.36,
     amp: 1.1,
@@ -88,7 +95,7 @@ export function mail(ctx: Ctx, rng: Rng, pts: Pt[]): void {
 
 /** A small brass bell with its slit. */
 export function bell(ctx: Ctx, rng: Rng, x: number, y: number, r = 13): void {
-  cut(ctx, ell(x, y, r, r, 9), GOLD, rng, { lw: 2.4, gap: 3, step: 8, amp: 0.5 });
+  cut(ctx, ell(x, y, r, r, 9), GOLD, rng, { gap: 3, step: 8, amp: 0.5 });
   line(ctx, rng, LINE, 2.4, [x - r * 0.55, y + r * 0.25], [x + r * 0.55, y + r * 0.25]);
   spot(ctx, x, y + r * 0.55, 2.6, 3, LINE);
 }

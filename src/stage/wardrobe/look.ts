@@ -10,7 +10,6 @@ import { BEARDS } from './beards.ts';
 import { FACES } from './faces.ts';
 import { HAIR } from './hair.ts';
 import { HATS } from './hats.ts';
-import { LINE } from './ink.ts';
 import { OUTFITS } from './outfits.ts';
 import { HAIRS, MAINS, SECONDS, SKINS, type Ink } from './palette.ts';
 import { PRESETS } from './presets.ts';
@@ -122,7 +121,7 @@ function fitted(piece: Piece, fit: Fit, about: { x: number; y: number }): Piece 
   };
 }
 
-/** Keep only what is below the hat's brim, with the cut edge inked like any other. */
+/** Keep only what is below the hat's brim. */
 function underBrim(piece: Piece, brim: readonly Pt[]): Piece {
   // The brim, carried level past both ends.
   const edge: Pt[] = [[-400, (brim[0] as Pt)[1]], ...brim, [400, (brim[brim.length - 1] as Pt)[1]]];
@@ -137,17 +136,8 @@ function underBrim(piece: Piece, brim: readonly Pt[]): Piece {
   return {
     ...piece,
     draw: (ctx, rng, c) => {
-      ctx.save();
       clip(ctx);
       piece.draw(ctx, rng, c);
-      ctx.restore();
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.strokeStyle = LINE;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      for (const [x, y] of edge) ctx.lineTo(x, y);
-      ctx.stroke();
-      ctx.globalCompositeOperation = 'source-over';
     },
   };
 }

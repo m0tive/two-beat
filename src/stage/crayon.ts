@@ -223,9 +223,8 @@ export function grain(ctx: Ctx, box: [number, number, number, number], rng: Rng,
 }
 
 export interface PaintOpts {
-  /** Outline colour and width (0 = none). */
-  ink?: string;
-  lw?: number;
+  /** A line round the cut edge. Cut-outs have none, but for a face (see `faceLine`). */
+  outline?: { color: string; width: number };
   hatch?: string[];
   alpha?: number;
   angle?: number;
@@ -237,7 +236,7 @@ export interface PaintOpts {
   detail?: (ctx: Ctx) => void;
 }
 
-/** Cut out a shape, colour it in with crayon and outline it. Returns the wobbled outline. */
+/** Cut out a shape and colour it in with crayon. Returns the wobbled outline. */
 export function paint(ctx: Ctx, pts: Pt[], fill: string, rng: Rng, o: PaintOpts = {}): Pt[] {
   const w = wobblePoly(pts, rng, o.amp ?? 1.4, o.step ?? 12);
   smoothPath(ctx, w);
@@ -268,18 +267,18 @@ export function paint(ctx: Ctx, pts: Pt[], fill: string, rng: Rng, o: PaintOpts 
   o.detail?.(ctx);
   grain(ctx, box, rng, o.grain ?? 0.03);
   ctx.restore();
-  const lw = o.lw ?? 3.2;
-  if (lw > 0) {
+  if (o.outline) {
+    const { color, width } = o.outline;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.strokeStyle = o.ink ?? INK;
+    ctx.strokeStyle = color;
     smoothPath(ctx, w);
     ctx.globalAlpha = 0.92;
-    ctx.lineWidth = lw;
+    ctx.lineWidth = width;
     ctx.stroke();
     smoothPath(ctx, wobblePoly(pts, rng, (o.amp ?? 1.4) * 1.5, o.step ?? 12));
     ctx.globalAlpha = 0.5;
-    ctx.lineWidth = lw * 0.55;
+    ctx.lineWidth = width * 0.55;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -325,7 +324,6 @@ export function dab(
   alpha = 0.8,
 ) {
   paint(ctx, ell(cx, cy, r, r * (0.85 + rng() * 0.2), 9), color, rng, {
-    lw: 0,
     alpha,
     gap: Math.max(2, r / 3),
     amp: r * 0.1,

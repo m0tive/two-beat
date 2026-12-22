@@ -22,6 +22,10 @@ import {
   WebGLRenderer,
   type Material,
   Texture,
+  EqualStencilFunc,
+  AlwaysStencilFunc,
+  KeepStencilOp,
+  ReplaceStencilOp,
 } from 'three';
 import { Baker } from './bake.ts';
 import { addEdgeParallax } from './edgeMaterial.ts';
@@ -42,17 +46,36 @@ import { CAMERA_NEAR, FOV_DEG, V_STRETCH } from './cameraRig.ts';
 import { makeCanvas, setCpuCanvas } from './crayon.ts';
 import { arrowsCanvas, cutHereCanvas, labelCanvas, stickerCanvas, tapeCanvas } from './decals.ts';
 import { layoutPuppet, LIMB_IDS, type PuppetState } from './puppetSim.ts';
-import { atlasRects, drawAtlas, type Atlas, type Rect } from './puppetArt.ts';
+import { ATLAS_SIZE, atlasRects, drawAtlas, type Atlas, type Rect } from './puppetArt.ts';
+import {
+  GRID_VERT,
+  MARKERS,
+  MAX_INDICES,
+  SHADOW_QUAD,
+  VERTS,
+  writeCorners,
+  writeIndex,
+  writeShadowGrid,
+  writeShadowQuad,
+  writeUvs,
+} from './puppetMesh.ts';
+import { shadowSheet, type ShadowCell } from './puppetShadow.ts';
 import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
 import { drawBoxFoot, footQuads } from './boxFoot.ts';
 import { blobStrength, flapEdge, FOOT_SHIFT, sunDistance } from './sun.ts';
 import { addSunShade } from './sunMaterial.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
-import { makeQuads, poseQuads, SLOTS, type Costume, type Quad } from './costume.ts';
-import { PARTS } from './skeleton.ts';
-import { SKIRT_COLS, SKIRT_ROWS, SKIRT_VERTS, skirtRowY } from './skirt.ts';
+import { makeQuads, poseQuads, type Costume, type Quad } from './costume.ts';
+import { SKIRT_COLS, SKIRT_ROWS, skirtRowY } from './skirt.ts';
 import { dressSlot, poseOf, type StageSim } from './stageSim.ts';
-import { bitmapTexture, dataTexture, readPixels, toTexture, type PixelSource } from './textures.ts';
+import {
+  bitmapTexture,
+  bleedPixelEdges,
+  dataTexture,
+  readPixels,
+  toTexture,
+  type PixelSource,
+} from './textures.ts';
 import {
   DEFAULT_GL_OPTIONS,
   DEFAULT_GRASS_N,
@@ -95,16 +118,17 @@ const GPU_STEP = /^(compile|bake|gpu upload|render reveal)/;
 /** A GPU step longer than this is reported in the errors. */
 const SLOW_STEP_MS = 5000;
 
-/** Reused scratch for quad corners (poseRig runs every frame; no allocations there). */
-const QX = new Float32Array(4);
-const QY = new Float32Array(4);
-
 /** How far (world units, up) each group slides while it is revealed. */
 /** Scenery and actors are lowered into the open box from above, as if placed by hand. */
 const DROP_Y: Record<GroupId, number> = { box: 0, scenery: 3.2, actors: 2.6 };
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
+/** A piece's shadow is drawn this far behind it: less than the closest two layers are apart. */
+const SHADOW_Z = LAYER_Z * 0.1;
+/** The joint shadow's colour (linear) and strength. */
+const SHADOW_COLOUR = [0.12, 0.07, 0.08] as const;
+const SHADOW_OPACITY = 0.8;
 
 /**
  * Bake sizes (px): modest, because first-use GPU cost is what slows phones. The card tile covers
@@ -153,21 +177,22 @@ interface PuppetRig {
   /** Posed cut-outs, reused every frame. */
   quads: Quad[];
   mat: MeshBasicMaterial;
+  /** The joint shadows' material, and where each cut-out's shadow is on its sheet. */
+  shade: MeshBasicMaterial;
+  soft: Record<string, ShadowCell>;
 }
-
-const MARKERS = LIMB_IDS.length;
-/** Room for every part, one extra per slot and the markers, so any costume fits the same mesh. */
-const MAX_QUADS = PARTS.length + Object.keys(SLOTS).length + MARKERS;
-/** A skirt's grid: its vertices follow the quads', its indices come first (skipped if unused). */
-const GRID_VERT = MAX_QUADS * 4;
-const GRID_INDICES = SKIRT_COLS * SKIRT_ROWS * 6;
 
 type BakeName = keyof typeof BAKE;
 
-/** Draw the quads this costume uses (and the markers), and the grid if one of them is a skirt. */
-function setDrawn(geo: BufferGeometry, quads: Quad[]): void {
-  const start = quads.some((q) => q.grid) ? 0 : GRID_INDICES;
-  geo.setDrawRange(start, GRID_INDICES - start + (quads.length + MARKERS) * 6);
+/** Index the costume's cut-outs in painter order, and after them their shadows. */
+function setDrawn(geo: BufferGeometry, costume: Costume): void {
+  const index = geo.getIndex() as BufferAttribute;
+  const { pieces, shadows } = writeIndex(index.array as Uint16Array, costume);
+  index.needsUpdate = true;
+  geo.clearGroups();
+  geo.addGroup(0, pieces, 0);
+  geo.addGroup(pieces, shadows, 1);
+  geo.setDrawRange(0, pieces + shadows);
 }
 
 /** A soft dark blob, used for every shadow on the floor. */
@@ -339,6 +364,8 @@ export class StageRenderer {
           canvas,
           antialias: this.msaa,
           alpha: false,
+          // Keeps each puppet's joint shadows on that puppet.
+          stencil: true,
           powerPreference: 'high-performance',
         }),
     );
@@ -826,7 +853,23 @@ export class StageRenderer {
       tasks.push({
         name: `paint atlas ${rig.name}`,
         group: 'actors',
-        run: () => this.stash(`atlas ${slot}`, drawAtlas(rig.costume).canvas),
+        run: () => void drawAtlas(rig.costume),
+      });
+      tasks.push({
+        name: `read atlas ${rig.name}`,
+        group: 'actors',
+        run: () =>
+          void this.canvases.set(`atlas ${slot}`, readPixels(drawAtlas(rig.costume).canvas)),
+      });
+      tasks.push({
+        name: `bleed atlas ${rig.name}`,
+        group: 'actors',
+        run: () => void bleedPixelEdges(this.atlasPixelsOf(slot)),
+      });
+      tasks.push({
+        name: `shadow sheet ${rig.name}`,
+        group: 'actors',
+        run: () => this.paintShadows(slot, rig),
       });
       tasks.push({
         name: `gpu upload atlas ${rig.name}`,
@@ -1100,12 +1143,56 @@ export class StageRenderer {
     });
   }
 
+  /** A slot's atlas, as pixels waiting to be uploaded. */
+  private atlasPixelsOf(slot: number): PixelSource {
+    const pixels = this.canvases.get(`atlas ${slot}`) as PixelSource | undefined;
+    if (!pixels) throw new Error('nothing painted');
+    return pixels;
+  }
+
+  /** The joint shadows of a slot's atlas, from the pixels waiting to be uploaded. */
+  private paintShadows(slot: number, rig: PuppetRig) {
+    const { sheet, cells } = shadowSheet(this.atlasPixelsOf(slot), rig.rects);
+    this.canvases.set(`shadow ${slot}`, sheet);
+    rig.soft = cells;
+  }
+
   private uploadAtlas(slot: number, rig: PuppetRig) {
-    return this.upload(`atlas ${slot}`, 4, (tex) => {
-      rig.mat.map = tex;
-      this.textured(rig.mat);
-      rig.mat.needsUpdate = true;
-    });
+    const sheet = this.canvases.get(`shadow ${slot}`) as PixelSource | undefined;
+    if (sheet) {
+      this.canvases.delete(`shadow ${slot}`);
+      this.wearShadows(rig, sheet);
+    }
+    return this.upload(
+      `atlas ${slot}`,
+      4,
+      (tex) => {
+        rig.mat.map = tex;
+        this.textured(rig.mat);
+        rig.mat.needsUpdate = true;
+      },
+      (tex) => {
+        tex.magFilter = LinearFilter;
+      },
+    );
+  }
+
+  /** Put a new shadow sheet on a puppet, freeing the one before. */
+  private wearShadows(rig: PuppetRig, sheet: PixelSource) {
+    const tex = this.track(dataTexture(sheet, { mip: false, aniso: 1 }));
+    tex.magFilter = LinearFilter;
+    this.renderer.initTexture(tex);
+    this.free(rig.shade.map);
+    rig.shade.map = tex;
+    rig.shade.visible = true;
+  }
+
+  /** Dispose of a texture a puppet no longer wears. */
+  private free(tex: Texture | null) {
+    const i = tex ? this.disposables.indexOf(tex) : -1;
+    if (!tex || tex === this.blank || i < 0) return;
+    this.disposables.splice(i, 1);
+    tex.dispose();
   }
 
   /**
@@ -1331,30 +1418,46 @@ export class StageRenderer {
   }
 
   private buildPuppet(p: PuppetState, costume: Costume): PuppetRig {
-    const quads = MAX_QUADS;
     const geo = this.track(new BufferGeometry());
-    const verts = GRID_VERT + SKIRT_VERTS;
-    const pos = new BufferAttribute(new Float32Array(verts * 3), 3);
-    const uv = new BufferAttribute(new Float32Array(verts * 2), 2);
+    const pos = new BufferAttribute(new Float32Array(VERTS * 3), 3);
+    const uv = new BufferAttribute(new Float32Array(VERTS * 2), 2);
     pos.setUsage(35048);
     uv.setUsage(35048);
-    const index = new Uint16Array(GRID_INDICES + quads * 6);
-    for (let row = 0; row < SKIRT_ROWS; row++)
-      for (let col = 0; col < SKIRT_COLS; col++) {
-        const a = GRID_VERT + row * (SKIRT_COLS + 1) + col;
-        const b = a + SKIRT_COLS + 1;
-        index.set([b, b + 1, a + 1, b, a + 1, a], (row * SKIRT_COLS + col) * 6);
-      }
-    for (let q = 0; q < quads; q++)
-      index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], GRID_INDICES + q * 6);
     geo.setAttribute('position', pos);
     geo.setAttribute('uv', uv);
-    geo.setIndex(new BufferAttribute(index, 1));
-    const mat = this.basic('actors', '#ffffff', 1, { alphaTest: 0.42, side: DoubleSide });
-    mat.alphaToCoverage = this.msaa;
+    geo.setIndex(new BufferAttribute(new Uint16Array(MAX_INDICES), 1));
+    // Blended edges (the atlas has its colour bled into the clear pixels), drawn in painter order
+    // with depth written, so nearer scenery and puppets still cover it. Each pixel is marked with
+    // the puppet's own number, and its joint shadows land only there.
+    const mark = this.rigs.length + 1;
+    const mat = this.basic('actors', '#ffffff', 1, { alphaTest: 0.25, side: DoubleSide });
+    mat.transparent = true;
+    mat.forceSinglePass = true;
+    mat.stencilWrite = true;
+    mat.stencilRef = mark;
+    mat.stencilFunc = AlwaysStencilFunc;
+    mat.stencilZPass = ReplaceStencilOp;
     this.sunlit(mat, p.planeZ);
-    const mesh = new Mesh(geo, mat);
+    const shade = this.track(
+      new MeshBasicMaterial({
+        color: new Color().setRGB(...SHADOW_COLOUR),
+        opacity: SHADOW_OPACITY,
+        map: this.blank,
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        forceSinglePass: true,
+        stencilWrite: true,
+        stencilRef: mark,
+        stencilFunc: EqualStencilFunc,
+        stencilZPass: KeepStencilOp,
+        visible: false,
+      }),
+    );
+    const mesh = new Mesh(geo, [mat, shade]);
     mesh.frustumCulled = false;
+    // Far lanes first, so a nearer puppet's soft edge blends over the one behind.
+    mesh.renderOrder = 20 + p.planeZ;
     this.groups.actors.add(mesh);
 
     const smat = this.track(
@@ -1372,9 +1475,9 @@ export class StageRenderer {
     shadow.position.set(p.x.x + FOOT_SHIFT.x, 0.01, p.planeZ + FOOT_SHIFT.z);
     this.groups.actors.add(shadow);
     const rects = atlasRects(costume);
-    const posed = makeQuads(costume);
-    setDrawn(geo, posed);
-    return { mesh, pos, uv, rects, shadow, name: p.name, costume, quads: posed, mat };
+    setDrawn(geo, costume);
+    const quads = makeQuads(costume);
+    return { mesh, pos, uv, rects, shadow, name: p.name, costume, quads, mat, shade, soft: {} };
   }
 
   /**
@@ -1386,19 +1489,20 @@ export class StageRenderer {
     if (this.disposed || !this.ready || !rig) return;
     const t0 = performance.now();
     const atlas = drawAtlas(costume);
-    const tex = this.track(toTexture(atlas.canvas, { aniso: 4, mip: this.opts.mips }));
+    const pixels = bleedPixelEdges(readPixels(atlas.canvas));
+    const { sheet, cells } = shadowSheet(pixels, atlas.rects);
+    const tex = this.track(dataTexture(pixels, { aniso: 4, mip: this.opts.mips }));
+    tex.magFilter = LinearFilter;
     this.renderer.initTexture(tex);
-    const old = rig.mat.map;
+    this.free(rig.mat.map);
     rig.mat.map = tex;
-    if (old) {
-      this.disposables.splice(this.disposables.indexOf(old), 1);
-      old.dispose();
-    }
+    this.wearShadows(rig, sheet);
+    rig.soft = cells;
     rig.costume = costume;
     rig.name = costume.name;
     rig.rects = atlas.rects;
     rig.quads = makeQuads(costume);
-    setDrawn(rig.mesh.geometry, rig.quads);
+    setDrawn(rig.mesh.geometry, costume);
     dressSlot(this.sim, slot, costume);
     this.note(`dress ${costume.name}`, t0);
     this.dirty = true;
@@ -1455,68 +1559,45 @@ export class StageRenderer {
     const place = layoutPuppet(p);
     const pos = rig.pos.array as Float32Array;
     const uv = rig.uv.array as Float32Array;
-    const A = ATLAS;
-    const writeQuad = (
-      q: number,
-      px: number,
-      py: number,
-      rot: number,
-      x0: number,
-      x1: number,
-      y0: number,
-      y1: number,
-      z: number,
-      cell: string,
-      flipU: boolean,
-    ) => {
-      const c = Math.cos(rot);
-      const s = Math.sin(rot);
-      QX[0] = QX[3] = x0;
-      QX[1] = QX[2] = x1;
-      QY[0] = QY[1] = y0;
-      QY[2] = QY[3] = y1;
-      for (let k = 0; k < 4; k++) {
-        const lx = QX[k] as number;
-        const ly = QY[k] as number;
-        const o = q * 12 + k * 3;
-        pos[o] = px + lx * c - ly * s;
-        pos[o + 1] = py + lx * s + ly * c;
-        pos[o + 2] = z;
-      }
-      const r = rig.rects[cell] as Rect;
-      let u0 = r.x / A;
-      let u1 = (r.x + r.w) / A;
-      if (flipU) [u0, u1] = [u1, u0];
-      const v0 = 1 - (r.y + r.h) / A;
-      const v1 = 1 - r.y / A;
-      const o = q * 8;
-      uv[o] = u0;
-      uv[o + 1] = v0;
-      uv[o + 2] = u1;
-      uv[o + 3] = v0;
-      uv[o + 4] = u1;
-      uv[o + 5] = v1;
-      uv[o + 6] = u0;
-      uv[o + 7] = v1;
-    };
     const posed = poseQuads(rig.costume, p, place, rig.quads);
     for (let i = 0; i < posed.length; i++) {
       const q = posed[i] as Quad;
       const z = p.planeZ + q.layer * LAYER_Z;
+      const soft = rig.soft[q.cell];
       if (q.grid) {
         this.writeSkirt(rig, q, z);
-        writeQuad(i, 0, 0, 0, 0, 0, 0, 0, z, q.cell, false);
+        writeCorners(pos, i, 0, 0, 0, 0, 0, 0, 0, z);
+        writeCorners(pos, SHADOW_QUAD + i, 0, 0, 0, 0, 0, 0, 0, z);
+        if (soft) writeShadowGrid(pos, uv, q.x1 - q.x0, q.y0, q.y1, z - SHADOW_Z, soft);
         continue;
       }
-      writeQuad(i, q.x, q.y, q.rot, q.x0, q.x1, q.y0, q.y1, z, q.cell, q.flip);
+      writeCorners(pos, i, q.x, q.y, q.rot, q.x0, q.x1, q.y0, q.y1, z);
+      cellUvs(uv, i, rig.rects[q.cell] as Rect, q.flip);
+      if (soft)
+        writeShadowQuad(
+          pos,
+          uv,
+          i,
+          q.x,
+          q.y,
+          q.rot,
+          q.x0,
+          q.x1,
+          q.y0,
+          q.y1,
+          z - SHADOW_Z,
+          soft,
+          q.flip,
+        );
     }
     // Hold markers: a pink ring where a limb is pinned to the world.
-    LIMB_IDS.forEach((id, m) => {
+    for (let m = 0; m < MARKERS; m++) {
+      const h = p.limbs[LIMB_IDS[m] as (typeof LIMB_IDS)[number]].hold;
       const q = posed.length + m;
-      const h = p.limbs[id].hold;
-      if (h) writeQuad(q, h.x, h.y, 0, -0.17, 0.17, -0.17, 0.17, p.planeZ + 0.3, 'marker', false);
-      else writeQuad(q, 0, 0, 0, 0, 0, 0, 0, p.planeZ, 'marker', false);
-    });
+      const r = h ? 0.17 : 0;
+      writeCorners(pos, q, h?.x ?? 0, h?.y ?? 0, 0, -r, r, -r, r, p.planeZ + (h ? 0.3 : 0));
+      cellUvs(uv, q, rig.rects.marker as Rect, false);
+    }
     rig.pos.needsUpdate = true;
     rig.uv.needsUpdate = true;
 
@@ -1546,8 +1627,8 @@ export class StageRenderer {
         pos[v * 3] = grid[i * 2] as number;
         pos[v * 3 + 1] = grid[i * 2 + 1] as number;
         pos[v * 3 + 2] = z;
-        uv[v * 2] = (r.x + (r.w * col) / SKIRT_COLS) / ATLAS;
-        uv[v * 2 + 1] = 1 - (r.y + r.h * down) / ATLAS;
+        uv[v * 2] = (r.x + (r.w * col) / SKIRT_COLS) / ATLAS_SIZE;
+        uv[v * 2 + 1] = 1 - (r.y + r.h * down) / ATLAS_SIZE;
       }
     }
   }
@@ -1578,7 +1659,8 @@ export class StageRenderer {
     this.disposables = [];
     this.scene.traverse((o) => {
       const m = o as Mesh;
-      if (m.material) (m.material as Material).dispose();
+      if (Array.isArray(m.material)) for (const x of m.material) x.dispose();
+      else if (m.material) m.material.dispose();
     });
     this.scene.clear();
     this.renderer.dispose();
@@ -1587,4 +1669,10 @@ export class StageRenderer {
   }
 }
 
-const ATLAS = 1024;
+/** A quad's texture coordinates: its whole atlas cell. */
+function cellUvs(uv: Float32Array, q: number, r: Rect, flip: boolean): void {
+  const u0 = r.x / ATLAS_SIZE;
+  const u1 = (r.x + r.w) / ATLAS_SIZE;
+  const v0 = 1 - (r.y + r.h) / ATLAS_SIZE;
+  writeUvs(uv, q, u0, u1, v0, 1 - r.y / ATLAS_SIZE, flip);
+}

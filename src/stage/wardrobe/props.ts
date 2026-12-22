@@ -27,7 +27,7 @@ const spear: Paint = (ctx, rng, c) => {
     ],
     c.second,
     rng,
-    { lw: 2.4, step: 12 },
+    { step: 12 },
   );
   cut(
     ctx,
@@ -53,7 +53,7 @@ const spear: Paint = (ctx, rng, c) => {
     ],
     BRASS,
     rng,
-    { lw: 2.4, step: 30 },
+    { step: 30 },
   );
   cut(
     ctx,
@@ -65,7 +65,7 @@ const spear: Paint = (ctx, rng, c) => {
     ],
     STEEL,
     rng,
-    { lw: 2.4, step: 30 },
+    { step: 30 },
   );
 };
 

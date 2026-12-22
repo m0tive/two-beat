@@ -110,24 +110,6 @@ function leaves(
   ctx.globalAlpha = 1;
 }
 
-/** A dark wavy-edged frame so big flats read as cut-outs. */
-const frame = (ctx: Ctx, w: number, h: number, rng: Rng, lw = 7) =>
-  stroke(
-    ctx,
-    [
-      [2, 2],
-      [w - 2, 2],
-      [w - 2, h - 2],
-      [2, h - 2],
-      [2, 2],
-    ],
-    INK,
-    lw,
-    rng,
-    0.85,
-    1.6,
-  );
-
 /** A small five-petal paper flower: flat cream petals and a golden middle. */
 function flower(ctx: Ctx, x: number, y: number, r: number, rng: Rng) {
   const turn = rng() * Math.PI;
@@ -166,7 +148,6 @@ function tree(): Canvas {
     trunk,
     rng,
     {
-      lw: 5,
       gap: 7,
       angle: 1.5,
       hatch: tones(trunk, 0.14),
@@ -209,10 +190,9 @@ function tree(): Canvas {
     ],
     shade(trunk, -0.1),
     rng,
-    { lw: 4, gap: 5, angle: 1.2, amp: 1, hatch: tones(trunk, 0.14) },
+    { gap: 5, angle: 1.2, amp: 1, hatch: tones(trunk, 0.14) },
   );
   paint(ctx, blob(200, 170, 186, 160, rng, 8), PALETTE.crown, rng, {
-    lw: 5,
     gap: 9,
     angle: -0.9,
     hatch: tones(PALETTE.crown),
@@ -282,7 +262,6 @@ function backwall(): Canvas {
       [72, 10, 30],
     ] as const) {
       paint(ctx, blob(cx + dx * s, cy + dy * s, r * s, r * s * 0.8, rng, 6), PALETTE.cloud, rng, {
-        lw: 0,
         alpha: 0.6,
         gap: 6,
         hatch: tones(PALETTE.cloud, 0.05),
@@ -305,7 +284,6 @@ function backwall(): Canvas {
       ]);
     pts.push([W + 6, H + 6]);
     paint(ctx, pts, fill, rng, {
-      lw: 4,
       gap: 11,
       angle: -0.35,
       amp: 2,
@@ -332,7 +310,6 @@ function backwall(): Canvas {
   wall.push([cx + 230, top], [cx + 230, base]);
   const { stone } = PALETTE;
   const stoneFlat = (hatch: string[]) => ({
-    lw: 5,
     gap: 9,
     angle: 0.05,
     hatch,
@@ -430,7 +407,6 @@ function backwall(): Canvas {
       PALETTE.roof,
       rng,
       {
-        lw: 5,
         gap: 7,
         angle: 1.2,
         hatch: tones(PALETTE.roof),
@@ -463,12 +439,11 @@ function backwall(): Canvas {
   }
   const dark = { hatch: tones(PALETTE.door), grain: 0.01 };
   paint(ctx, rr(cx - 34, base - 112, 68, 112, 30), PALETTE.door, rng, {
-    lw: 4,
     gap: 5,
     ...dark,
   });
   for (const wx of [cx - 150, cx + 150])
-    paint(ctx, rr(wx - 12, top + 30, 24, 52, 11), PALETTE.door, rng, { lw: 3, gap: 5, ...dark });
+    paint(ctx, rr(wx - 12, top + 30, 24, 52, 11), PALETTE.door, rng, { gap: 5, ...dark });
   stroke(
     ctx,
     [
@@ -488,10 +463,9 @@ function backwall(): Canvas {
     ],
     PALETTE.flag,
     rng,
-    { lw: 3, gap: 4, amp: 1, hatch: tones(PALETTE.flag) },
+    { gap: 4, amp: 1, hatch: tones(PALETTE.flag) },
   );
   ctx.restore();
-  frame(ctx, W, H, rng, 6);
   return c;
 }
 
@@ -501,7 +475,6 @@ function crate(p: SetPiece): Canvas {
   const [c, ctx] = makeCanvas(S, S);
   const wood = p.kind === 'crateSmall' ? PALETTE.crateSmall : PALETTE.crate;
   paint(ctx, rr(8, 8, S - 16, S - 16, 8), wood, rng, {
-    lw: 6,
     gap: 8,
     angle: 0.08,
     hatch: tones(wood, 0.11),
@@ -598,7 +571,6 @@ function bush(p: SetPiece): Canvas {
   const [c, ctx] = makeCanvas(W, H);
   const shape: [number, number, number, number] = [W / 2, H * 0.58, W * 0.47, H * 0.38];
   paint(ctx, blob(...shape, rng, 9), PALETTE.leaf, rng, {
-    lw: 5,
     gap: 9,
     angle: -0.8,
     hatch: tones(PALETTE.leaf),

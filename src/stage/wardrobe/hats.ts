@@ -39,7 +39,7 @@ const cap: Paint = (ctx, rng, c) => {
     ],
     '#efdfae',
     rng,
-    { lw: 2.4, step: 9 },
+    { step: 9 },
   );
   line(ctx, rng, '#b08a3c', 2.4, [-40, -161], [-68, -183], [-100, -187]);
   cut(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { atlasLayout, packCells, cellSizes } from '../puppetArt.ts';
+import { shadowLayout } from '../puppetShadow.ts';
 import { HAIRLINES } from './hair.ts';
 import {
   costumeFor,
@@ -66,7 +67,7 @@ describe('looks', () => {
     }
   });
 
-  it('fits every mix in one atlas, and the presets at full density', () => {
+  it('fits every mix in one atlas and one shadow sheet, and the presets at full density', () => {
     for (const p of PRESETS) expect(atlasLayout(costumeFor(p.look)).density).toBe(1);
     // Many mixes share their paper sizes: pack each set of sizes once.
     const seen = new Set<string>();
@@ -79,7 +80,10 @@ describe('looks', () => {
       const key = JSON.stringify(sizes);
       if (seen.has(key)) continue;
       seen.add(key);
-      coarsest = Math.min(coarsest, atlasLayout(costume).density);
+      const { rects, density } = atlasLayout(costume);
+      coarsest = Math.min(coarsest, density);
+      // The joint shadows' sheet holds them too.
+      expect(shadowLayout(rects), costume.code).not.toBeNull();
     }
     expect(count).toBe(6 * 6 * 5 * 3 * 5 * 2);
     expect(coarsest).toBeGreaterThanOrEqual(0.78);

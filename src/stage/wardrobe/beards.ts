@@ -52,7 +52,7 @@ const long: Paint = (ctx, rng, c) => {
     ],
     shade(beardTone(c.hair), 0.12),
     rng,
-    { lw: 2.4, step: 10 },
+    { step: 10 },
   );
 };
 
@@ -71,7 +71,7 @@ const moustache: Paint = (ctx, rng, c) => {
     ],
     beardTone(c.hair),
     rng,
-    { lw: 2, step: 10 },
+    { step: 10 },
   );
 };
 

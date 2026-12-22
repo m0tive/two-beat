@@ -3,8 +3,8 @@
  * (`mouth`) sit on it, so anything can be worn by anyone.
  */
 import { dab, ell, shade, type Ctx, type Pt, type Rng } from '../crayon.ts';
-import { cut, line, lumpy, spot, LINE } from './ink.ts';
-import { beardTone, furTones, mix, type Ink } from './palette.ts';
+import { cut, faceLine, line, lumpy, spot, LINE } from './ink.ts';
+import { beardTone, furTones, lipTone, mix, neckLineTone, type Ink } from './palette.ts';
 import { claw, fur, tufts } from './fur.ts';
 import type { Face, Paint } from './types.ts';
 
@@ -22,10 +22,9 @@ function skull(ctx: Ctx, rng: Rng, skin: string): void {
     ],
     neck,
     rng,
-    { lw: 0 },
   );
-  line(ctx, rng, LINE, 2.6, [-18, -30], [-18, 4]);
-  line(ctx, rng, LINE, 2.6, [17, -20], [17, 4]);
+  line(ctx, rng, neckLineTone(skin), 2.6, [-18, -30], [-18, 4]);
+  line(ctx, rng, neckLineTone(skin), 2.6, [17, -20], [17, 4]);
   cut(
     ctx,
     [
@@ -47,7 +46,7 @@ function skull(ctx: Ctx, rng: Rng, skin: string): void {
     ],
     skin,
     rng,
-    { step: 10, amp: 0.8, alpha: 0.22 },
+    { step: 10, amp: 0.8, alpha: 0.22, outline: faceLine(skin) },
   );
 }
 
@@ -57,13 +56,13 @@ function features(ctx: Ctx, rng: Rng, c: Ink, brow: string, browWidth = 3.5): vo
   spot(ctx, 33, -94, 6, 8, LINE);
   spot(ctx, 35, -97, 1.8, 2.2, '#fffaf0');
   line(ctx, rng, brow, browWidth, [17, -113], [31, -118], [44, -112]);
-  line(ctx, rng, '#8a2a24', 3.2, [32, -37], [42, -34], [52, -40]);
+  line(ctx, rng, lipTone(c.skin), 3.2, [32, -37], [42, -34], [52, -40]);
   dab(ctx, 24, -61, 13, mix(c.skin, '#e0504f', 0.62), rng, 0.75);
 }
 
 /** The ear is at the same spot on every human face, so no hairline covers it. */
 function ear(ctx: Ctx, rng: Rng, skin: string, x = -6, y = -80): void {
-  cut(ctx, ell(x, y, 8.5, 12, 9), skin, rng, { lw: 2.2, gap: 3.5 });
+  cut(ctx, ell(x, y, 8.5, 12, 9), skin, rng, { gap: 3.5 });
   line(ctx, rng, shade(skin, -0.3), 2.2, [x + 2, y - 5], [x - 2, y], [x + 1, y + 4]);
 }
 
@@ -102,7 +101,7 @@ const elder: Paint = (ctx, rng, c) => {
     ),
     beardTone(c.hair),
     rng,
-    { lw: 2, step: 40 },
+    { step: 40 },
   );
   line(ctx, rng, mix(c.skin, '#8a3a24', 0.4), 2.6, [14, -139], [30, -142], [44, -136]);
   line(ctx, rng, mix(c.skin, '#8a3a24', 0.4), 2.6, [20, -150], [32, -152]);
@@ -137,8 +136,19 @@ const jester: Paint = (ctx, rng, c) => {
     ],
     '#8a2a24',
     rng,
-    { lw: 2.6, step: 9, amp: 0.4, gap: 3 },
+    { step: 9, amp: 0.4, gap: 3 },
   );
+  // A lip round the grin: the grin's own red on light skin, lighter where that would be lost.
+  const lip: Pt[] = [
+    [12, -46],
+    [32, -41],
+    [52, -48],
+    [50, -32],
+    [38, -22],
+    [22, -28],
+    [12, -46],
+  ];
+  line(ctx, rng, lipTone(c.skin), 2.6, ...lip);
   cut(
     ctx,
     [
@@ -151,7 +161,7 @@ const jester: Paint = (ctx, rng, c) => {
     ],
     '#fffaf0',
     rng,
-    { lw: 0, gap: 8, alpha: 0.1 },
+    { gap: 8, alpha: 0.1 },
   );
   line(ctx, rng, LINE, 2.6, [10, -52], [13, -45], [17, -41]);
 };
@@ -161,7 +171,7 @@ const bearEar: Paint = (ctx, rng, c) => {
   const tone = furTones(c.hair);
   // Near ear.
   fur(ctx, rng, ell(-54, -170, 33, 34, 10), tone.fur, 5);
-  cut(ctx, ell(-51, -167, 16, 18, 9), tone.ear, rng, { lw: 2.2, gap: 3.5 });
+  cut(ctx, ell(-51, -167, 16, 18, 9), tone.ear, rng, { gap: 3.5 });
 };
 
 const bear: Paint = (ctx, rng, c) => {
@@ -205,7 +215,7 @@ const bear: Paint = (ctx, rng, c) => {
     ],
     tone.snout,
     rng,
-    { step: 12 },
+    { step: 12, outline: faceLine(tone.snout) },
   );
   cut(
     ctx,
@@ -218,7 +228,7 @@ const bear: Paint = (ctx, rng, c) => {
     ],
     '#7d2620',
     rng,
-    { lw: 2.6, step: 12, gap: 4 },
+    { step: 12, gap: 4 },
   );
   dab(ctx, 62, -26, 13, '#d9646a', rng, 1);
   // Two bottom teeth.
@@ -239,7 +249,7 @@ const bear: Paint = (ctx, rng, c) => {
     ],
     tone.snout,
     rng,
-    { step: 14 },
+    { step: 14, outline: faceLine(tone.snout) },
   );
   // Top fangs.
   claw(ctx, rng, 98, -63, 0, 27);
@@ -257,7 +267,7 @@ const bear: Paint = (ctx, rng, c) => {
     ],
     '#2f1a12',
     rng,
-    { lw: 2.6, step: 9, gap: 3 },
+    { step: 9, gap: 3 },
   );
   spot(ctx, 122, -97, 4, 3, '#a98f84');
   line(ctx, rng, LINE, 2.8, [115, -76], [110, -64], [94, -66]);

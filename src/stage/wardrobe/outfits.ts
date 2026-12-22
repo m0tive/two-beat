@@ -31,7 +31,7 @@ const hand =
       rng,
       { step: 9, amp: 0.7 },
     );
-    cut(ctx, ell(15, 16, 7, 14, 8, -0.5), color, rng, { lw: 2.2, gap: 3 });
+    cut(ctx, ell(15, 16, 7, 14, 8, -0.5), color, rng, { gap: 3 });
     line(ctx, rng, shade(color, -0.35), 2.2, [-4, 40], [-3, 54]);
     line(ctx, rng, shade(color, -0.35), 2.2, [8, 39], [8, 52]);
     if (cuff)
@@ -45,7 +45,6 @@ const hand =
         ],
         cuff(c),
         rng,
-        { lw: 2.2 },
       );
   };
 
@@ -116,7 +115,7 @@ const cuffSleeve =
       ],
       '#fbf5e6',
       rng,
-      { lw: 2.2, step: 30 },
+      { step: 30 },
     );
     cut(
       ctx,
@@ -128,7 +127,7 @@ const cuffSleeve =
       ],
       band,
       rng,
-      { lw: 2.2, gap: 3.5 },
+      { gap: 3.5 },
     );
   };
 
@@ -167,7 +166,7 @@ const breeches =
       ],
       shade(color, -0.24),
       rng,
-      { lw: 2.4, gap: 4 },
+      { gap: 4 },
     );
     dab(ctx, 6, 151, 5.5, BRASS, rng, 1);
   };
@@ -233,7 +232,7 @@ const shoe =
         ],
         buckle,
         rng,
-        { lw: 2.2, gap: 3 },
+        { gap: 3 },
       );
   };
 
@@ -285,7 +284,7 @@ const waistcoatTorso: Paint = (ctx, rng, c) => {
     ],
     LINEN,
     rng,
-    { lw: 2.2, step: 9 },
+    { step: 9 },
   );
   line(ctx, rng, BRASS, 4, [-30, -112], [2, -66], [30, -112]);
   line(ctx, rng, BRASS, 3.5, [2, -66], [3, 28]);
@@ -315,7 +314,7 @@ const waistcoatTorso: Paint = (ctx, rng, c) => {
     ],
     BRASS,
     rng,
-    { lw: 2.2, gap: 3.5 },
+    { gap: 3.5 },
   );
 };
 
@@ -368,7 +367,6 @@ const gownTorso: Paint = (ctx, rng, c) => {
     ],
     c.skin,
     rng,
-    { lw: 2.4 },
   );
   cut(
     ctx,
@@ -387,7 +385,7 @@ const gownTorso: Paint = (ctx, rng, c) => {
     ),
     '#fbf5e6',
     rng,
-    { lw: 2, step: 40 },
+    { step: 40 },
   );
   for (const y of [-50, -26, -2]) {
     line(ctx, rng, BRASS, 3.5, [-7, y], [17, y + 18]);
@@ -462,7 +460,7 @@ const gownSkirt: Paint = (ctx, rng, c) => {
     ],
     BRASS,
     rng,
-    { lw: 2.4, gap: 4 },
+    { gap: 4 },
   );
   line(ctx, rng, BRASS, 7, [8, 12], [13, 62], [10, 104]);
   dab(ctx, 10, 110, 8, BRASS, rng, 1);
@@ -575,7 +573,7 @@ const robeSkirt: Paint = (ctx, rng, c) => {
     ],
     c.second,
     rng,
-    { lw: 2.4, step: 24 },
+    { step: 24 },
   );
   const dark = shade(c.main, -0.3);
   line(ctx, rng, dark, 4.5, [-22, 46], [-38, 170], [-56, 306]);
@@ -605,7 +603,7 @@ const robeSkirt: Paint = (ctx, rng, c) => {
     ],
     RUSSET,
     rng,
-    { lw: 2.4, gap: 4 },
+    { gap: 4 },
   );
 };
 
@@ -665,7 +663,7 @@ const robeForeArm: Paint = (ctx, rng, c) => {
     ],
     c.second,
     rng,
-    { lw: 2.4, step: 16 },
+    { step: 16 },
   );
   line(ctx, rng, shade(c.main, -0.3), 3.2, [-4, 14], [-22, 80]);
 };
@@ -740,7 +738,7 @@ const armourTorso: Paint = (ctx, rng, c) => {
     ],
     c.second,
     rng,
-    { lw: 2.6, step: 30, amp: 0.7, gap: 4 },
+    { step: 30, amp: 0.7, gap: 4 },
   );
   spot(ctx, 1, -6, 6, 13, LINE);
   cut(
@@ -765,7 +763,7 @@ const armourTorso: Paint = (ctx, rng, c) => {
     ],
     STEEL,
     rng,
-    { lw: 2.4, gap: 3.5 },
+    { gap: 3.5 },
   );
 };
 
@@ -819,7 +817,6 @@ const armourSleeve: Paint = (ctx, rng) => {
     ],
     STEEL,
     rng,
-    { lw: 2.4 },
   );
 };
 
@@ -932,7 +929,7 @@ function diamond(ctx: Ctx, rng: Rng, x: number, y: number, r: number, color: str
     ],
     color,
     rng,
-    { lw: 2, gap: 3.5, step: 14, amp: 0.5 },
+    { gap: 3.5, step: 14, amp: 0.5 },
   );
 }
 
@@ -1000,7 +997,7 @@ const motleyForearm =
       ],
       other,
       rng,
-      { lw: 2.4, step: 30 },
+      { step: 30 },
     );
   };
 
@@ -1127,7 +1124,7 @@ const motleyTorso: Paint = (ctx, rng, c) => {
     ],
     GOLD,
     rng,
-    { lw: 2.6, step: 26 },
+    { step: 26 },
   );
   for (const [x, y] of tips) bell(ctx, rng, x, y + 4, 9);
 };

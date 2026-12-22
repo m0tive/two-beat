@@ -5,7 +5,8 @@
  *
  *   gl-mips=0|1                      mipmaps on textures (default 1)
  *   gl-tex=canvas|bitmap|data        how a painted canvas becomes a texture (default canvas):
- *                                    straight, via createImageBitmap, or via getImageData
+ *                                    straight, via createImageBitmap, or via getImageData. The
+ *                                    puppet atlases are always pixels: their edge colours are bled
  *   gl-compile=async|sync|lazy       shader compile: parallel, blocking per group, or on first draw
  *   gl-pr=<number>                   pixel ratio override (default: device, capped)
  *   gl-canvas=cpu|gpu                where 2D canvases are painted (default cpu): `cpu` asks for
