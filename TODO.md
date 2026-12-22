@@ -6,7 +6,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 - **M1 wrap-up** (`#/m1`, DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:
   - real drawn art for the scenery (crayon placeholders stand in);
-  - six costumes (Youth, Lady, Old man, Guard, Jester, Bear; DESIGN §15), Debug picker and `?cast=`, to judge on a phone. Weak: joints are plain overlapping ends; a skirted actor's dragged foot shows as a thin leg from behind the gown; the bear's upper arms read as one dark mass with the body when hanging;
+  - six costumes (Youth, Lady, Old man, Guard, Jester, Bear; DESIGN §15), Debug picker and `?cast=`, to judge on a phone. Weak: joints are plain overlapping ends; a skirted actor's dragged foot shows as a thin leg from behind the gown; the bear's upper arms read as one dark mass with the body when hanging; a settled skirt's outline is faceted at its widest point (4 by 6 grid) and a sliver of ankle can show under the hem in a deep crouch;
   - pick defaults for the `gl-*` switches from real-phone Copy details reports (only measured in software GL so far);
   - edge cases: a planted foot's knee flips in one frame on a facing flip; a hand drag during a facing flip can grab the other arm;
   - pins: overlap when actors stand close; they don't shrink with depth, so back-lane pins look detached;
