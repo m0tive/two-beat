@@ -55,7 +55,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - stumble attribution (a mid-word falter gets blamed on the next word);
   - calibration simplification.
 - **M2: speak on stage.** Combine M0 speaking with the M1 stage:
-  - the word prompt in the middle band;
+  - the word prompt in the middle band (the placeholder line is off by default, Debug shows it; its last spot covered the actor's feet and part of the spotlight's pool, so settle the placement again);
   - the Speak button wired to the M0 hold, mic and scoring;
   - the head wobbles with your voice;
   - pose holds, failure gags, the review, and the 3 starter scenes via the compiler.

@@ -158,7 +158,7 @@ export default function Stage() {
   const [picked, setPicked] = useState(false);
   const [debug, setDebug] = useState(false);
   /** Debug toggle for the placeholder spoken line. */
-  const [showLine, setShowLine] = useState(true);
+  const [showLine, setShowLine] = useState(false);
   const [look, setLook] = useState<HeadLook>('auto');
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState('');
@@ -524,7 +524,7 @@ export default function Stage() {
             ))}
           </div>
         )}
-        {/* placeholder until M2: the spoken-line prompt, to judge its placement in the zoomed shot */}
+        {/* placeholder until M2 (off; a Debug button shows it): the spoken-line prompt, to judge its placement */}
         {ready && showLine && (
           <p className={`stage-line${zoomed ? ' shown' : ''}`} aria-hidden={!zoomed}>
             To be, or not to be
