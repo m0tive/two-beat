@@ -24,9 +24,9 @@ const task = (name: string, group: LoadTask['group'], run = () => {}): LoadTask 
 });
 
 describe('groups', () => {
-  it('names the reveal groups box+lawn, scenery, actors in that order', () => {
-    expect(GROUPS).toEqual(['box', 'scenery', 'actors']);
-    expect(GROUP_LABEL.box).toBe('box+lawn');
+  it('sets the stage back to front: garden, box, scenery, actors', () => {
+    expect(GROUPS).toEqual(['lawn', 'box', 'scenery', 'actors']);
+    expect(GROUP_LABEL.lawn).toBe('lawn+garden');
   });
 
   it('puts every painted set piece in scenery (the box and lawn are baked, not painted)', () => {
@@ -46,8 +46,9 @@ describe('groups', () => {
       task('h1', 'box'),
       task('s2', 'scenery'),
       task('h2', 'box'),
+      task('g1', 'lawn'),
     ];
-    expect(orderTasks(t).map((x) => x.name)).toEqual(['h1', 'h2', 's1', 's2', 'a1']);
+    expect(orderTasks(t).map((x) => x.name)).toEqual(['g1', 'h1', 'h2', 's1', 's2', 'a1']);
   });
 });
 
@@ -91,14 +92,16 @@ describe('runSlice', () => {
 describe('tracker', () => {
   it('counts progress and says when a group completes', () => {
     const tasks = [
+      task('g1', 'lawn'),
       task('h1', 'box'),
       task('h2', 'box'),
       task('s1', 'scenery'),
       task('a1', 'actors'),
     ];
     const tr = createTracker(tasks);
-    expect(tr.total()).toBe(4);
-    expect(tr.current()).toBe('box');
+    expect(tr.total()).toBe(5);
+    expect(tr.current()).toBe('lawn');
+    expect(tr.finish('lawn')).toBe('lawn');
     expect(tr.finish('box')).toBeNull();
     expect(tr.groupFraction('box')).toBe(0.5);
     expect(tr.finish('box')).toBe('box');

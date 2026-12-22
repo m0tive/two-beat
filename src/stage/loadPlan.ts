@@ -6,20 +6,24 @@
 import type { PieceKind } from './set.ts';
 
 /**
- * Reveal groups, in the order the stage is "set": the box and lawn first (the GPU-baked card,
- * floorboards, grass and garden), then the painted scenery, then the actors.
+ * Reveal groups, in the order the stage is "set", back to front of the world: the garden (lawn,
+ * grass and everything behind the box), the box on it (with the grass at its foot), the painted
+ * backdrop and set pieces, then the actors. Each shows whole; the ground is simply there, the
+ * rest is placed from above.
  */
-export type GroupId = 'box' | 'scenery' | 'actors';
-export const GROUPS: readonly GroupId[] = ['box', 'scenery', 'actors'];
+export type GroupId = 'lawn' | 'box' | 'scenery' | 'actors';
+export const GROUPS: readonly GroupId[] = ['lawn', 'box', 'scenery', 'actors'];
 
 export const GROUP_LABEL: Record<GroupId, string> = {
-  box: 'box+lawn',
+  lawn: 'lawn+garden',
+  box: 'box',
   scenery: 'scenery',
   actors: 'actors',
 };
 
 /** What the loader says while each group is being painted. */
 export const GROUP_BLURB: Record<GroupId, string> = {
+  lawn: 'Mowing the lawn…',
   box: 'Unpacking the box…',
   scenery: 'Placing the scenery…',
   actors: 'Waking the puppets…',
@@ -122,10 +126,10 @@ export interface Tracker {
 }
 
 export function createTracker(tasks: readonly { group: GroupId }[]): Tracker {
-  const total: Record<GroupId, number> = { box: 0, scenery: 0, actors: 0 };
-  const done: Record<GroupId, number> = { box: 0, scenery: 0, actors: 0 };
+  const total: Record<GroupId, number> = { lawn: 0, box: 0, scenery: 0, actors: 0 };
+  const done: Record<GroupId, number> = { lawn: 0, box: 0, scenery: 0, actors: 0 };
   for (const t of tasks) total[t.group]++;
-  const sum = (r: Record<GroupId, number>) => r.box + r.scenery + r.actors;
+  const sum = (r: Record<GroupId, number>) => GROUPS.reduce((n, g) => n + r[g], 0);
   return {
     finish(group) {
       done[group]++;

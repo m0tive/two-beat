@@ -189,18 +189,25 @@ function flipRows(d: Uint8Array, w: number, h: number): Uint8Array {
   return out;
 }
 
-/** Read a painted canvas, soften it and bleed its colour: the texture pixels, bottom row first. */
-export function finishCanvas(
-  c: HTMLCanvasElement,
-  rx: number,
-  ry: number,
-  bleed = true,
-): PixelSource {
+/** A painted canvas's softened pixels, top row first. */
+export interface Softened {
+  px: Uint8Array;
+  width: number;
+  height: number;
+}
+
+/** Read a painted canvas and soften it. */
+export function softenCanvas(c: HTMLCanvasElement, rx: number, ry: number): Softened {
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('2D canvas unavailable');
   const { width: w, height: h } = c;
   const src = ctx.getImageData(0, 0, w, h).data;
   const px = rx > 0 || ry > 0 ? softenPixels(src, w, h, rx, ry) : new Uint8Array(src);
+  return { px, width: w, height: h };
+}
+
+/** Bleed the colour of softened pixels into the clear ones: the texture pixels, bottom row first. */
+export function finishPixels({ px, width: w, height: h }: Softened, bleed = true): PixelSource {
   if (bleed) bleedColour(px, w, h);
   return { data: flipRows(px, w, h), width: w, height: h };
 }

@@ -120,7 +120,7 @@ const SLOW_STEP_MS = 5000;
 
 /** How far (world units, up) each group slides while it is revealed. */
 /** Scenery and actors are lowered into the open box from above, as if placed by hand. */
-const DROP_Y: Record<GroupId, number> = { box: 0, scenery: 3.2, actors: 2.6 };
+const DROP_Y: Record<GroupId, number> = { lawn: 0, box: 0, scenery: 3.2, actors: 2.6 };
 
 /** Per-part depth step inside a puppet plane (parts overlap in painter order via real depth). */
 const LAYER_Z = 0.012;
@@ -286,6 +286,7 @@ export class StageRenderer {
   /** Pixel ratio actually used (capped; lower on Firefox). */
   readonly pixelRatio: number;
   private groups: Record<GroupId, Group> = {
+    lawn: new Group(),
     box: new Group(),
     scenery: new Group(),
     actors: new Group(),
@@ -299,7 +300,7 @@ export class StageRenderer {
   /** True once every group is painted, shown and faded in: the stage may be touched. */
   ready = false;
   /** Group being painted now (for the loader text), or null when done. */
-  currentGroup: GroupId | null = 'box';
+  currentGroup: GroupId | null = 'lawn';
   private tasks: LoadTask[] = [];
   private tracker: Tracker | null = null;
   private started = false;
@@ -322,7 +323,7 @@ export class StageRenderer {
   onSlow: ((msg: string) => void) | null = null;
   private revealTags: string[] = [];
   private slots = new Map<string, { mat: MeshBasicMaterial; piece: SetPiece }[]>();
-  private fades: Record<GroupId, Fade[]> = { box: [], scenery: [], actors: [] };
+  private fades: Record<GroupId, Fade[]> = { lawn: [], box: [], scenery: [], actors: [] };
   private fadeOf = new Map<MeshBasicMaterial, Fade>();
   private baker: Baker;
   /** The front flap's inner edge (see sun.ts), and whether actors and scenery are shaded. */
@@ -335,10 +336,9 @@ export class StageRenderer {
   private grassAtlasMat: MeshBasicMaterial | null = null;
   private grassStripMat: MeshBasicMaterial | null = null;
   private footMat: MeshBasicMaterial | null = null;
-  /** The far garden and its loading steps, run after everything else is ready. */
+  /** The far garden, loaded with the lawn, and the flat plane that stands in if it fails. */
   private garden: Garden | null = null;
   private gardenPlane: Mesh | null = null;
-  private late: LoadTask[] = [];
   private decalMats = new Map<string, MeshBasicMaterial>();
   private shadowTex: Texture;
   /** 1x1 stand-in map, so every material compiles its textured program up front. */
@@ -658,18 +658,18 @@ export class StageRenderer {
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, (fr.zFront + fr.zBack) / 2);
     // The lawn and the far garden.
-    const lawnMat = this.basic('box', '#6f8a4e', 1);
+    const lawnMat = this.basic('lawn', '#6f8a4e', 1);
     const lawn = this.addMesh(
-      'box',
+      'lawn',
       new PlaneGeometry(LAWN.halfW * 2, LAWN.frontZ - LAWN.backZ),
       lawnMat,
       'lawn',
     );
     lawn.rotation.x = -Math.PI / 2;
     lawn.position.set(0, LAWN.y, (LAWN.frontZ + LAWN.backZ) / 2);
-    const gardenMat = this.basic('box', '#9bb5c4', 1);
+    const gardenMat = this.basic('lawn', '#9bb5c4', 1);
     const garden = this.addMesh(
-      'box',
+      'lawn',
       new PlaneGeometry(LAWN.halfW * 2, LAWN.gardenH),
       gardenMat,
       'garden',
@@ -686,12 +686,10 @@ export class StageRenderer {
         sync: this.opts.compile === 'sync',
         onShown: () => {
           if (this.gardenPlane) this.gardenPlane.visible = false;
-          this.dirty = true;
         },
       });
       this.garden = g;
-      this.late = g.tasks;
-      this.scene.add(g.group);
+      this.groups.lawn.add(g.group);
     }
     this.buildGrass();
     // Pencil guide line, round the opening and not quite followed.
@@ -808,13 +806,21 @@ export class StageRenderer {
   /** Compile, paint, bake and GPU-upload tasks for every texture, in reveal order. */
   private queueTasks(): LoadTask[] {
     const tasks: LoadTask[] = [];
-    // Box and lawn. Compiles go first, one step per material group so a slow driver is pinpointed
-    // (in async mode they overlap with the painting below), then the decals and the bakes.
+    // Compiles go first, one step per material group so a slow driver is pinpointed (in async
+    // mode they overlap with the painting below). Then the lawn and everything behind the box.
     if (this.opts.compile !== 'lazy') {
-      tasks.push({ name: 'compile bake shader', group: 'box', run: () => this.compileBake() });
+      tasks.push({ name: 'compile bake shader', group: 'lawn', run: () => this.compileBake() });
       for (const g of GROUPS)
-        tasks.push({ name: `compile ${g}`, group: 'box', run: () => this.compileGroup(g) });
+        tasks.push({ name: `compile ${g}`, group: 'lawn', run: () => this.compileGroup(g) });
     }
+    for (const n of ['lawn', 'garden'] as const)
+      tasks.push({ name: `bake ${n}`, group: 'lawn', run: () => this.applyBake(n) });
+    if (this.grassAtlasMat) {
+      tasks.push({ name: 'paint grass atlas', group: 'lawn', run: () => this.paintGrass() });
+      tasks.push({ name: 'gpu upload grass atlas', group: 'lawn', run: () => this.uploadGrass() });
+    }
+    tasks.push(...(this.garden?.tasks ?? []));
+    // The box, and the grass at its foot.
     tasks.push({ name: 'paint decals', group: 'box', run: () => this.paintDecals() });
     tasks.push({ name: 'bake card', group: 'box', run: () => this.applyBake('card') });
     tasks.push({ name: 'bake edge', group: 'box', run: () => this.applyBake('edge') });
@@ -824,15 +830,10 @@ export class StageRenderer {
         group: 'box',
         run: () => this.uploadDecal(key),
       });
-    for (const n of ['floor', 'lawn', 'garden'] as const)
-      tasks.push({ name: `bake ${n}`, group: 'box', run: () => this.applyBake(n) });
+    tasks.push({ name: 'bake floor', group: 'box', run: () => this.applyBake('floor') });
     if (this.footMat) {
       tasks.push({ name: 'paint box foot', group: 'box', run: () => this.paintFoot() });
       tasks.push({ name: 'gpu upload box foot', group: 'box', run: () => this.uploadFoot() });
-    }
-    if (this.grassAtlasMat) {
-      tasks.push({ name: 'paint grass atlas', group: 'box', run: () => this.paintGrass() });
-      tasks.push({ name: 'gpu upload grass atlas', group: 'box', run: () => this.uploadGrass() });
     }
     if (this.grassStripMat) {
       tasks.push({ name: 'paint grass strip', group: 'box', run: () => this.paintStrip() });
@@ -1085,13 +1086,13 @@ export class StageRenderer {
       ...shadeSprites(keepOut),
     ];
     // Sprites are blended; they are sparse and spaced apart, so no sorting is needed.
-    const mat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
+    const mat = this.basic('lawn', '#ffffff', 1, { transparent: true, alpha: 1 });
     tuftMaterial(mat);
     this.grassAtlasMat = mat;
     const mesh = buildTufts(mat, tufts, LAWN.y);
     // After the fringe: tufts stand in front of it, and its lawn-coloured skirt would paint over them.
     mesh.renderOrder = 3;
-    this.groups.box.add(mesh);
+    this.groups.lawn.add(mesh);
     this.track(mesh);
     const stripMat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     this.grassStripMat = stripMat;
@@ -1261,7 +1262,6 @@ export class StageRenderer {
   private pump = () => {
     live().pumps--;
     if (this.disposed || !this.tracker) return;
-    if (!this.tasks.length && this.late.length) return this.pumpLate();
     const tracker = this.tracker;
     const ran = runSlice(
       this.tasks,
@@ -1303,31 +1303,8 @@ export class StageRenderer {
         live().pumps++;
         window.setTimeout(this.pump, 5);
       } else this.schedulePump();
-    } else if (this.late.length) this.schedulePump();
+    }
   };
-
-  /** The far garden's steps, once everything else is painted: they only add to the picture. */
-  private pumpLate() {
-    runSlice(
-      this.late,
-      SLICE_BUDGET_MS,
-      () => performance.now(),
-      {
-        onTask: (task, ms, error) => {
-          this.perf.entries.push({ name: task.name, ms });
-          if (error) {
-            this.failures.push(
-              `${task.name}: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
-            );
-            this.late.length = 0;
-          }
-        },
-      },
-      this.abortCtl.signal,
-    );
-    this.dirty = true;
-    if (this.late.length) this.schedulePump();
-  }
 
   /** A GPU step that takes over 5 s is a finding: say so in the errors. */
   private watch(name: string, ms: number) {
@@ -1374,7 +1351,8 @@ export class StageRenderer {
     for (const f of this.fades[g]) this.applyFade(f, 1);
     this.groups[g].visible = true;
     this.groups[g].position.y = DROP_Y[g];
-    this.anims.push({ group: g, start: now });
+    // A group that is not lowered in needs no animation (and no frames spent on one).
+    if (DROP_Y[g]) this.anims.push({ group: g, start: now });
     this.shown.add(g);
     this.lastRevealAt = now;
     this.revealTags.push(g);
@@ -1537,7 +1515,6 @@ export class StageRenderer {
       if (rig) this.poseRig(rig, p);
     });
     const moving = this.stepReveals();
-    this.garden?.tick(performance.now());
     // Reveals that land in one frame share its timing entry (so none is lost).
     const tag = this.revealTags.length ? `render reveal ${this.revealTags.join('+')}` : null;
     this.revealTags.length = 0;
@@ -1648,7 +1625,6 @@ export class StageRenderer {
     for (const v of this.canvases.values()) if ('close' in v) v.close();
     this.pendingBitmaps.clear();
     this.tasks.length = 0;
-    this.late.length = 0;
     this.garden?.dispose();
     this.completed.length = 0;
     this.anims.length = 0;

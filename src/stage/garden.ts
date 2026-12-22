@@ -1,9 +1,9 @@
 /**
  * The far garden as meshes: a weathered fence across the back, flowerbeds at its foot and a tree
  * trunk, replacing the flat placeholder plane. Three draw calls (fence, foliage and flowers,
- * trunk), three small textures (about 1.5 MB with mips), nothing per frame. It is loaded after the
- * stage is ready, one step at a time, and stays hidden until its last step, so the placeholder
- * shows until then (and for good if any step fails). Layout in gardenLayout.ts, paint in gardenArt.ts.
+ * trunk), three small textures (about 1.5 MB with mips), nothing per frame. It is loaded with the
+ * lawn, the first group, one step at a time; if any step fails the flat placeholder plane shows
+ * instead. Layout in gardenLayout.ts, paint in gardenArt.ts.
  */
 import {
   BufferAttribute,
@@ -16,22 +16,24 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { drawAtlas, drawFence, drawTrunk, finishCanvas } from './gardenArt.ts';
+import {
+  drawAtlas,
+  drawFence,
+  drawTrunk,
+  finishPixels,
+  softenCanvas,
+  type Softened,
+} from './gardenArt.ts';
 import { cellUv, GARDEN, layoutSprites, TEX } from './gardenLayout.ts';
 import type { LoadTask } from './loadPlan.ts';
 import { LAWN } from './set.ts';
 import { dataTexture, type PixelSource } from './textures.ts';
 
-/** Fade-in of the garden over the placeholder, ms. */
-const FADE_MS = 300;
-
 export interface Garden {
-  /** Add this to the scene; it is hidden until `tasks` have all run. */
+  /** Add this to the lawn's group; it shows nothing until `tasks` have all run. */
   group: Group;
-  /** The loading steps, in order. The last one shows the garden and calls `onShown`. */
+  /** The loading steps, in order. After a failed one the rest do nothing. */
   tasks: LoadTask[];
-  /** Advance the fade-in (called each frame; cheap when idle). */
-  tick(now: number): void;
   dispose(): void;
 }
 
@@ -42,6 +44,7 @@ export interface GardenDeps {
   blank: Texture;
   mips: boolean;
   sync: boolean;
+  /** The garden is complete (the flat placeholder behind it is not needed). */
   onShown: () => void;
 }
 
@@ -92,7 +95,6 @@ export function createGarden(d: GardenDeps): Garden {
       new MeshBasicMaterial({
         map: d.blank,
         transparent: true,
-        opacity: 0,
         depthWrite: false,
         vertexColors: !!opts.colors,
         polygonOffset: true,
@@ -179,30 +181,39 @@ export function createGarden(d: GardenDeps): Garden {
   trunk.renderOrder = GARDEN.orderTrunk;
   group.add(trunk);
 
-  let fadeStart = -1;
-  const fade = [fenceMat, foliageMat, trunkMat];
   let canvas: HTMLCanvasElement | null = null;
+  let soft: Softened | null = null;
   let pending: PixelSource | null = null;
-  // Drawing and softening are separate steps: each is short enough not to hold up a frame for long.
+  // Drawing, softening and bleeding are separate steps: each is short enough not to hold up a
+  // frame for long.
   const paint = (name: string, draw: () => HTMLCanvasElement): LoadTask => ({
     name: `paint garden ${name}`,
-    group: 'actors',
+    group: 'lawn',
     run: () => {
       canvas = draw();
     },
   });
-  const soften = (name: string, rx: number, ry: number, bleed: boolean): LoadTask => ({
+  const soften = (name: string, rx: number, ry: number): LoadTask => ({
     name: `soften garden ${name}`,
-    group: 'actors',
+    group: 'lawn',
     run: () => {
       if (!canvas) throw new Error('nothing painted');
-      pending = finishCanvas(canvas, rx, ry, bleed);
+      soft = softenCanvas(canvas, rx, ry);
       canvas = null;
+    },
+  });
+  const finish = (name: string, bleed: boolean): LoadTask => ({
+    name: `bleed garden ${name}`,
+    group: 'lawn',
+    run: () => {
+      if (!soft) throw new Error('nothing painted');
+      pending = finishPixels(soft, bleed);
+      soft = null;
     },
   });
   const upload = (name: string, m: MeshBasicMaterial, fenceLike: boolean): LoadTask => ({
     name: `gpu upload garden ${name}`,
-    group: 'actors',
+    group: 'lawn',
     run: () => {
       if (!pending) throw new Error('nothing painted');
       const tex = own(dataTexture(pending, { aniso: fenceLike ? 4 : 2, mip: d.mips }));
@@ -213,10 +224,10 @@ export function createGarden(d: GardenDeps): Garden {
     },
   });
 
-  const tasks: LoadTask[] = [
+  const steps: LoadTask[] = [
     {
       name: 'compile garden',
-      group: 'actors',
+      group: 'lawn',
       run: () => {
         group.visible = true;
         try {
@@ -228,37 +239,45 @@ export function createGarden(d: GardenDeps): Garden {
       },
     },
     paint('fence', drawFence),
-    soften('fence', 1, 0, false),
+    soften('fence', 1, 0),
+    finish('fence', false),
     upload('fence', fenceMat, true),
     paint('foliage', drawAtlas),
-    soften('foliage', 3, 3, true),
+    soften('foliage', 3, 3),
+    finish('foliage', true),
     upload('foliage', foliageMat, false),
     paint('trunk', drawTrunk),
-    soften('trunk', 2, 2, true),
+    soften('trunk', 2, 2),
+    finish('trunk', true),
     upload('trunk', trunkMat, false),
     {
       name: 'show garden',
-      group: 'actors',
+      group: 'lawn',
       run: () => {
-        // One step: the whole garden appears, transparent, and fades in over FADE_MS.
+        // The whole garden at once, before its group is revealed.
         group.visible = true;
-        fadeStart = performance.now();
+        d.onShown();
       },
     },
   ];
+  // A garden with a piece missing is not shown at all: after one failure the other steps pass.
+  let failed = false;
+  const tasks = steps.map((t): LoadTask => ({
+    ...t,
+    run: () => {
+      if (failed) return;
+      try {
+        return t.run();
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    },
+  }));
 
   return {
     group,
     tasks,
-    tick(now) {
-      if (fadeStart < 0) return;
-      const k = Math.min(1, Math.max(0, (now - fadeStart) / FADE_MS));
-      for (const m of fade) m.opacity = k;
-      if (k >= 1) {
-        fadeStart = -1;
-        d.onShown();
-      }
-    },
     dispose() {
       for (const o of owned) o.dispose();
       owned.length = 0;
