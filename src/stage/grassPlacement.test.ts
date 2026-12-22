@@ -42,7 +42,7 @@ describe('placeTufts', () => {
     expect(daisies.length).toBeLessThan(200);
     for (const t of list) {
       expect(t.variant).toBeGreaterThanOrEqual(0);
-      expect(t.variant).toBeLessThan(4);
+      expect(t.variant).toBeLessThan(6);
       expect(t.size).toBeGreaterThan(0);
     }
   });
@@ -63,12 +63,12 @@ describe('placeTufts', () => {
 });
 
 describe('miniature scale', () => {
-  it('makes leaf fans about half an actor wide (U = 3.6) and daisies smaller', () => {
+  it('makes tufts about half an actor wide (U = 3.6) and daisies smaller', () => {
     const list = placeTufts(opts(300));
     const fans = list.filter((t) => t.variant < BLADE_VARIANTS);
     const mean = fans.reduce((a, t) => a + t.size, 0) / fans.length;
     expect(mean).toBeGreaterThan(1.2);
-    expect(mean).toBeLessThan(2.8);
+    expect(mean).toBeLessThan(3.4);
     for (const t of list) expect(t.size).toBeLessThanOrEqual(1.5 * 3.6);
     expect(sizeScale(area.z0, area)).toBeLessThan(sizeScale(area.z1, area));
   });
@@ -82,9 +82,9 @@ describe('miniature scale', () => {
 });
 
 describe('cellOf', () => {
-  it('lays variants out two to a row', () => {
+  it('lays variants out three to a row', () => {
     expect(cellOf(0)).toEqual({ col: 0, row: 0 });
-    expect(cellOf(2)).toEqual({ col: 0, row: 1 });
-    expect(cellOf(3)).toEqual({ col: 1, row: 1 });
+    expect(cellOf(3)).toEqual({ col: 0, row: 1 });
+    expect(cellOf(5)).toEqual({ col: 2, row: 1 });
   });
 });

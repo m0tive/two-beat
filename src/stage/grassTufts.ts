@@ -1,8 +1,9 @@
 /**
- * The grass sprites as meshes. Accents (blade fans and daisies) are one InstancedMesh of soft-edged
- * quads leaning back onto the lawn, alpha-blended (a few dozen, spaced apart, so there is little
- * overdraw and no sorting problem). The edge strip is one small mesh of three quads that run along
- * the base of the box. Both are built once; nothing changes per frame.
+ * The grass sprites as meshes. Accents (tufts and daisies) are one InstancedMesh of soft-edged quads,
+ * alpha-blended (a few dozen, spaced apart, so there is little overdraw and no sorting problem):
+ * tufts lean back onto the lawn, daisies lie nearly flat so the camera sees them from above. The
+ * edge fringe is one small mesh of quads along the base of the box. Both are built once; nothing
+ * changes per frame.
  */
 import {
   BufferAttribute,
@@ -22,10 +23,15 @@ import {
   type Texture,
 } from 'three';
 import { makeRng } from './rng.ts';
-import { ATLAS_COLS, ATLAS_ROWS, cellOf, type Tuft } from './grassPlacement.ts';
+import { ATLAS_COLS, ATLAS_ROWS, BLADE_VARIANTS, cellOf, type Tuft } from './grassPlacement.ts';
 
-/** How far (radians) the accent sprites lean back from upright toward lying on the lawn. */
-export const SPRITE_TILT = 0.95;
+/** How far (radians) a tuft leans back from upright toward lying on the lawn. */
+export const SPRITE_TILT = 0.45;
+/**
+ * How far a daisy leans back: nearly flat, so it faces the sky. At the 24 degree camera pitch a
+ * fully flat card would be a 0.41 high sliver; 77 degrees keeps it about 0.6 as high as wide.
+ */
+export const DAISY_TILT = 1.34;
 
 /** Make a basic material read its map from a cell chosen per instance (attribute aCell). */
 export function tuftMaterial(mat: MeshBasicMaterial): void {
@@ -45,19 +51,19 @@ export function tuftMaterial(mat: MeshBasicMaterial): void {
 }
 
 const C = new Color();
-function tintColor(t: Tuft): Color {
-  const w = (t.warm - 0.5) * 0.12;
-  return C.setRGB(t.tint * (1 + w), t.tint, t.tint * (1 - w * 1.2));
-}
 
-/** Build the accent mesh: sprites stand on the lawn at `y`, facing the camera, leaning back. */
+/**
+ * Build the accent mesh. Cards are centred quads: a tuft stands with its lower edge on the lawn and
+ * leans back; a daisy is turned about its own axis (so it faces the sky from any side) and lifted
+ * just enough that its front edge clears the lawn (the depth buffer is coarse: a quad that dips
+ * into the lawn is cut off in a straight line).
+ */
 export function buildTufts(
   mat: MeshBasicMaterial,
   tufts: readonly Tuft[],
   y: number,
 ): InstancedMesh {
   const geo = new PlaneGeometry(1, 1);
-  geo.translate(0, 0.5, 0);
   const cell = new Float32Array(tufts.length * 3);
   const mesh = new InstancedMesh(geo, mat, tufts.length);
   const m = new Matrix4();
@@ -66,16 +72,19 @@ export function buildTufts(
   const pos = new Vector3();
   const sc = new Vector3();
   tufts.forEach((t, i) => {
-    e.set(-SPRITE_TILT, 0, t.rot);
+    const daisy = t.variant >= BLADE_VARIANTS;
+    const a = daisy ? DAISY_TILT : SPRITE_TILT;
+    e.set(-a, 0, t.rot);
     q.setFromEuler(e);
-    pos.set(t.x, y + 0.02, t.z);
+    if (daisy) pos.set(t.x, y + 0.05 + 0.71 * t.size * Math.cos(a), t.z);
+    else pos.set(t.x, y + 0.04 + 0.5 * t.size * Math.cos(a), t.z - 0.5 * t.size * Math.sin(a));
     sc.set(t.size, t.size, 1);
     mesh.setMatrixAt(i, m.compose(pos, q, sc));
     const { col, row } = cellOf(t.variant);
     cell[i * 3] = col;
     cell[i * 3 + 1] = ATLAS_ROWS - 1 - row;
     cell[i * 3 + 2] = t.flip ? 1 : 0;
-    mesh.setColorAt(i, tintColor(t));
+    mesh.setColorAt(i, C.setRGB(t.tint, t.tint, t.tint));
   });
   geo.setAttribute('aCell', new InstancedBufferAttribute(cell, 3));
   mesh.instanceMatrix.needsUpdate = true;
@@ -94,7 +103,7 @@ export interface StripSpec {
   /** Half width of the box front, and its depth (front z = 0 to back z = -depth). */
   halfW: number;
   depth: number;
-  /** y of the lawn, how high the strip stands, and how far it stands out from the cardboard. */
+  /** y of the lawn, how high the fringe stands, and how far it stands out from the cardboard. */
   y: number;
   height: number;
   out: number;
@@ -103,22 +112,21 @@ export interface StripSpec {
 }
 
 /**
- * The edge fringe: a quad along the front, a second looser one a little further forward (so the
- * fringe has no single line), and short camera-facing pieces stepped along each side wall's base
- * (a quad running along a side wall would be edge-on to the camera). Texture u runs along the
- * pieces, one repeat per `tileLen`. Pieces are listed back to front, so blending layers correctly.
+ * The edge fringe: one quad along the front, and camera-facing pieces along each side wall's base
+ * (a quad running along a side wall would be edge-on), listed back to front so blending layers
+ * correctly. Each piece is the same flat tile (blades above a skirt of exactly the lawn colour);
+ * the pieces overlap, so the sides read as one run of grass. Texture u runs along the pieces.
  */
 export function buildStrip(mat: MeshBasicMaterial, s: StripSpec): Mesh {
   // A little above the lawn: the depth buffer is coarse at this distance, and a quad that dips into
   // the lawn is cut off in a straight line.
   const y0 = s.y + 0.08;
-  const xo = s.halfW + s.out;
-  const zf = s.out;
   const rng = makeRng(31);
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  // `back` picks the tile's upper half (the dense back row), else the lower (the dissolving front row).
+  // The texture holds two rows: the front run (upper half, v 0.5..1) and two clumps for the sides
+  // (lower half, v 0..0.5, one clump per half of the width).
   const quad = (
     x0: number,
     x1: number,
@@ -126,39 +134,27 @@ export function buildStrip(mat: MeshBasicMaterial, s: StripSpec): Mesh {
     h: number,
     u0: number,
     du: number,
-    back = false,
+    v0: number,
   ) => {
-    const v0 = back ? 0.5 : 0;
-    const v1 = back ? 1 : 0.5;
     const b = pos.length / 3;
     pos.push(x0, y0, z, x1, y0, z, x1, y0 + h, z, x0, y0 + h, z);
-    uv.push(u0, v0, u0 + du, v0, u0 + du, v1, u0, v1);
+    uv.push(u0, v0, u0 + du, v0, u0 + du, v0 + 0.5, u0, v0 + 0.5);
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
-  const piece = 1.7;
-  // Side pieces, furthest back first: they stand just outside the wall and reach out from it.
+  const clumpW = s.tileLen / 2;
+  const stepZ = 0.85;
   const run = s.depth + s.out;
-  const n = Math.ceil(run / 1.9);
-  for (let k = n - 1; k >= 0; k--) {
-    const z = zf - (k / n) * run - 0.3;
+  const n = Math.ceil(run / stepZ);
+  for (let k = n - 1; k >= 1; k--) {
+    const z = s.out - (k / n) * run + (rng() - 0.5) * 0.25;
     for (const side of [-1, 1]) {
-      const jit = (rng() - 0.5) * 0.5;
-      const xa = side * (s.halfW - 0.5 + jit);
-      const xb = side * (s.halfW + piece - 0.7 + jit);
-      quad(
-        Math.min(xa, xb),
-        Math.max(xa, xb),
-        z,
-        s.height * (0.5 + rng() * 0.25),
-        rng(),
-        piece / s.tileLen,
-      );
+      const xc = side * (s.halfW + s.out + clumpW * 0.5 - 0.15 + (rng() - 0.5) * 0.2);
+      const c = rng() < 0.5 ? 0 : 0.5;
+      quad(xc - clumpW / 2, xc + clumpW / 2, z, s.height * (0.8 + rng() * 0.2), c, 0.5, 0);
     }
   }
-  // Front: the main row, then a looser second row a little further forward at another
-  // phase, tall enough that its tips cross the straight line where the cardboard meets the lawn.
-  quad(-xo, xo, zf, s.height, 0, (2 * xo) / s.tileLen, true);
-  quad(-xo - 0.5, xo + 0.5, zf + 0.55, s.height * 1.15, 0.37, (2 * xo + 1) / (s.tileLen * 0.8));
+  const xo = s.halfW + s.out * 0.6;
+  quad(-xo, xo, s.out, s.height, 0, (2 * xo) / s.tileLen, 0.5);
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));

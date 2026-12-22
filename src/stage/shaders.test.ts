@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GRASS, glslColor } from './grassPalette.ts';
 import { BAKE_FRAG, COMMON, VERT } from './shaders.ts';
 
 describe('bake shaders', () => {
@@ -28,6 +29,22 @@ describe('bake shaders', () => {
     );
     expect(loops.length).toBeGreaterThan(0);
     for (const n of loops) expect(n).toBeLessThanOrEqual(4);
+  });
+
+  it('paints the grass lawn and the box foot flat, from the shared palette', () => {
+    const lawn = BAKE_FRAG.slice(
+      BAKE_FRAG.indexOf('vec4 bakeLawnTile()'),
+      BAKE_FRAG.indexOf('float sdBox('),
+    );
+    const foot = BAKE_FRAG.slice(
+      BAKE_FRAG.indexOf('vec4 bakeShadow()'),
+      BAKE_FRAG.indexOf('vec4 bakeGarden()'),
+    );
+    for (const src of [lawn, foot]) {
+      expect(src).toContain('GL_LAWN');
+    }
+    expect(BAKE_FRAG).toContain(glslColor(GRASS.lawn));
+    expect(BAKE_FRAG).toContain(glslColor(GRASS.shadow));
   });
 
   it('has a plain pass-through vertex shader', () => {

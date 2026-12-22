@@ -126,18 +126,19 @@ const BAKE = {
   garden: { w: 256, h: 128 },
   /** grass=base|tufts: the lawn is one repeating tile (LAWN_TILE world units), plus a box shadow. */
   lawnTile: { w: 512, h: 512 },
-  shadow: { w: 256, h: 256 },
+  /** The ground at the foot of the box: about 39 px per world unit over the near field. */
+  shadow: { w: 1024, h: 496 },
 } as const;
 
 /** World units one repeat of the mown lawn tile covers (matches TILE in shaders.ts). */
 const LAWN_TILE = 20;
-/** How far the box shadow plane reaches beyond the box footprint (the shadow fades out within 8). */
-const SHADOW_REACH = 10;
+/** How far the ground-paint plane at the box foot reaches beyond the footprint (shadow and skirt). */
+const SHADOW_REACH = 3.5;
 /** Where tuft cards may stand (world x/z), round the box. */
 const TUFT_AREA = { x0: -30, x1: 30, z0: -14, z1: 18 };
-/** The edge strip along the box base: how tall it stands and how far it stands off the cardboard. */
-const STRIP_HEIGHT = 0.95;
-const STRIP_OUT = 0.4;
+/** The fringe along the box base: how tall it stands and how far it stands off the cardboard (the shadow band lies between). */
+const STRIP_HEIGHT = 1.0;
+const STRIP_OUT = 1.2;
 
 const WHITE = new Color(1, 1, 1);
 
@@ -926,9 +927,10 @@ export class StageRenderer {
   }
 
   /**
-   * grass=base|tufts: the box shadow (with a tight contact shadow) on its own plane over the
-   * repeating lawn; for tufts also the accent sprites (one instanced mesh) and the edge strip along
-   * the box base. Everything is in the box group, so it shows with the box.
+   * grass=base|tufts: the ground at the box foot (dark green shadow band, a narrow darker one tight
+   * against the card, and a skirt of plain lawn colour for the fringe to stand on), all flat paint on
+   * its own plane over the repeating lawn; for tufts also the accent sprites (one instanced mesh)
+   * and the fringe along the box base. Everything is in the box group, so it shows with the box.
    */
   private buildGrass() {
     if (this.grass === 'flat') return;
@@ -936,10 +938,12 @@ export class StageRenderer {
     const half = OUTER.w / 2 + SHADOW_REACH;
     const z0 = -D - BOX.thick - SHADOW_REACH;
     const z1 = SHADOW_REACH;
-    const shMat = this.basic('box', '#000000', 1, { transparent: true, alpha: 1 });
+    const shMat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     shMat.polygonOffset = true;
     shMat.polygonOffsetFactor = -1;
-    const sh = this.addMesh('box', new PlaneGeometry(2 * half, z1 - z0), shMat, 'box shadow');
+    // Paint only: it must not write depth, or its pulled-forward depth cuts the tops off the tufts.
+    shMat.depthWrite = false;
+    const sh = this.addMesh('box', new PlaneGeometry(2 * half, z1 - z0), shMat, 'box foot');
     sh.rotation.x = -Math.PI / 2;
     sh.position.set(0, LAWN.y + 0.01, (z0 + z1) / 2);
     sh.renderOrder = 1;
@@ -961,12 +965,13 @@ export class StageRenderer {
       area: TUFT_AREA,
       keepOut: { x0: -OUTER.w / 2, x1: OUTER.w / 2, z0: -D - BOX.thick, z1: 0.1 },
     });
-    // Soft-edged sprites are blended; they are sparse and spaced apart, so no sorting is needed.
+    // Sprites are blended; they are sparse and spaced apart, so no sorting is needed.
     const mat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
     tuftMaterial(mat);
     this.grassAtlasMat = mat;
     const mesh = buildTufts(mat, tufts, LAWN.y);
-    mesh.renderOrder = 2;
+    // After the fringe: tufts stand in front of it, and its lawn-coloured skirt would paint over them.
+    mesh.renderOrder = 3;
     this.groups.box.add(mesh);
     this.track(mesh);
     const stripMat = this.basic('box', '#ffffff', 1, { transparent: true, alpha: 1 });
@@ -979,7 +984,7 @@ export class StageRenderer {
       out: STRIP_OUT,
       tileLen: (STRIP_HEIGHT * STRIP_W) / STRIP_H,
     });
-    strip.renderOrder = 3;
+    strip.renderOrder = 2;
     this.track(strip.geometry);
     this.groups.box.add(strip);
   }

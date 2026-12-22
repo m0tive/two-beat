@@ -9,6 +9,8 @@
  * GLSL ES 3.00 device, which is why the fragment shaders ask for highp.
  */
 
+import { GRASS, glslColor } from './grassPalette.ts';
+
 export const VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -173,29 +175,49 @@ vec4 bakeFloor() {
 
 /** World size of the repeating lawn tile (the grass=base and grass=tufts lawn). */
 const float TILE = 20.0;
+const vec3 GL_LAWN = ${glslColor(GRASS.lawn)};
+const vec3 GL_LAWN_DARK = ${glslColor(GRASS.lawnDark)};
+const vec3 GL_LAWN_LIGHT = ${glslColor(GRASS.lawnLight)};
+const vec3 GL_SHADOW = ${glslColor(GRASS.shadow)};
+const vec3 GL_SHADOW_TIGHT = ${glslColor(GRASS.shadowTight)};
 /**
- * The lawn as a painted tile that repeats (uv 0..1 is TILE world units, every noise periodic):
- * soft patches of bright, warm and deeper greens with faint short brush dabs. No stripes and no
- * hard specks. The grass sprites go on top of it.
+ * Quiet painterly texture, shared by the lawn tile and the skirt at the box foot: one short thin
+ * curved stroke per grid cell at most, a few per cent lighter or darker than the lawn, flat. g is
+ * the position in cells, per the period of the grid in cells. Returns the stroke colour and its
+ * coverage.
+ */
+vec4 lawnStroke(vec2 g, vec2 per) {
+  vec2 cm = mod(floor(g), per);
+  float on = step(0.3, h21(cm + 61.0));
+  vec2 q = 0.3 + 0.4 * vec2(h21(cm + 5.0), h21(cm + 17.0));
+  float ang = (h21(cm + 29.0) - 0.5) * 2.2 + 1.5708;
+  vec2 r = fract(g) - q;
+  float u = cos(ang) * r.x + sin(ang) * r.y;
+  float v = -sin(ang) * r.x + cos(ang) * r.y;
+  float len = 0.26 + 0.18 * h21(cm + 41.0);
+  v -= (h21(cm + 53.0) - 0.5) * 2.6 * u * u;
+  float body = (1.0 - smoothstep(0.0, 0.07, abs(v) - 0.05 * (1.0 - abs(u) / len))) * step(abs(u), len);
+  vec3 sc = h21(cm + 71.0) < 0.5 ? GL_LAWN_LIGHT : GL_LAWN_DARK;
+  return vec4(sc, body * on * 0.75);
+}
+/**
+ * The lawn as a flat painted tile that repeats (uv 0..1 is TILE world units, every noise periodic):
+ * one bright yellow-green, a few flat patches a little darker and lighter with ragged brushy edges
+ * (a threshold on noise, softened over a couple of pixels, never a ramp), and many short thin curved
+ * strokes. No stripes, no grain. The grass sprites go on top of it.
  */
 vec4 bakeLawnTile() {
   vec2 uv = vUv;
-  // Warm, lighter than the flat lawn, but muted to sit with the crayon set.
-  vec3 BRIGHT = vec3(0.47, 0.67, 0.27);
-  vec3 LIGHT = vec3(0.58, 0.75, 0.32);
-  vec3 WARM = vec3(0.65, 0.74, 0.31);
-  vec3 DEEP = vec3(0.37, 0.57, 0.26);
-  vec3 c = BRIGHT;
-  c = mix(c, LIGHT, smoothstep(0.38, 0.68, fbm(uv * 4.0, vec2(4.0))) * 0.7);
-  c = mix(c, DEEP, smoothstep(0.52, 0.78, fbm(uv * 6.0 + 0.31, vec2(6.0))) * 0.55);
-  c = mix(c, WARM, smoothstep(0.5, 0.85, fbm(uv * 3.0 + 0.57, vec2(3.0))) * 0.4);
-  // Faint soft dabs: low-frequency noise bent by a second noise, so they are round and irregular.
-  vec2 wp = vec2(vnoise(uv * 10.0, vec2(10.0)), vnoise(uv * 10.0 + 0.37, vec2(10.0))) - 0.5;
-  float d1 = vnoise((uv + wp * 0.08) * 40.0, vec2(40.0));
-  float d2 = vnoise((uv - wp * 0.08) * 28.0 + 0.4, vec2(28.0));
-  c = mix(c, LIGHT * 1.05, smoothstep(0.55, 0.9, d1) * 0.22);
-  c = mix(c, DEEP, smoothstep(0.6, 0.92, d2) * 0.16);
-  c *= 1.0 + (h21(floor(gl_FragCoord.xy)) - 0.5) * 0.02;
+  vec3 c = GL_LAWN;
+  // The edge wobbles with a finer noise, so patches look brushed on.
+  float rag = vnoise(uv * 40.0, vec2(40.0)) - 0.5;
+  float rag2 = vnoise(uv * 23.0 + 0.3, vec2(23.0)) - 0.5;
+  float dark = fbm(uv * 3.0 + 0.31, vec2(3.0)) + rag * 0.16;
+  float light = fbm(uv * 4.0 + 0.57, vec2(4.0)) + rag2 * 0.16;
+  c = mix(c, GL_LAWN_LIGHT, smoothstep(0.572, 0.588, light));
+  c = mix(c, GL_LAWN_DARK, smoothstep(0.552, 0.568, dark));
+  vec4 st = lawnStroke(uv * 40.0, vec2(40.0));
+  c = mix(c, st.rgb, st.a);
   return vec4(toLinear(c), 1.0);
 }
 
@@ -208,19 +230,6 @@ float boxShadow(vec2 w) {
   float sd = sdBox(w - 0.5 * (uBox.xy + uBox.zw), 0.5 * abs(uBox.zw - uBox.xy));
   float sd2 = sdBox(w - 0.5 * (uBox.xy + uBox.zw) - vec2(-3.5, -1.5), 0.5 * abs(uBox.zw - uBox.xy) + 1.0);
   return 0.38 * (1.0 - smoothstep(-1.0, 6.0, sd2)) + 0.2 * (1.0 - smoothstep(-0.2, 1.8, sd));
-}
-/**
- * The shadow for the painted lawn: the darkest part is right under the cardboard (the grass fringe
- * hides most of it, so it shows through the gaps), a faint short falloff in front of that, and the
- * wide soft shadow thrown to the left.
- */
-float boxShadowSoft(vec2 w) {
-  vec2 c = 0.5 * (uBox.xy + uBox.zw);
-  vec2 h = 0.5 * abs(uBox.zw - uBox.xy);
-  float sd = sdBox(w - c, h);
-  float sd2 = sdBox(w - c - vec2(-3.5, -1.5), h + 1.0);
-  return 0.6 * (1.0 - smoothstep(0.0, 0.35, sd)) + 0.1 * (1.0 - smoothstep(0.0, 2.4, sd))
-    + 0.3 * (1.0 - smoothstep(-1.0, 6.0, sd2));
 }
 vec4 bakeLawn() {
   if (uLawn.w > 0.5) return bakeLawnTile();
@@ -245,10 +254,31 @@ vec4 bakeLawn() {
 }
 
 
-/** The box's shadow alone, as black with an alpha, on its own small plane over the repeating lawn. */
+/**
+ * The ground at the foot of the box as flat painted shapes, on its own alpha plane over the repeating
+ * lawn (uLawn: half width, front z, back z of the plane; uBox: footprint). Ring round the footprint
+ * (distance sd to it, edges wobbled by noise): a narrow darker green tight against the card, the dark
+ * green shadow, then a skirt of exactly the lawn colour that the fringe blades stand on, so their
+ * feet cannot be told from the lawn. Colour is the lawn's wherever alpha is 0.
+ */
 vec4 bakeShadow() {
   vec2 w = vec2(mix(-uLawn.x, uLawn.x, vUv.x), mix(uLawn.y, uLawn.z, vUv.y));
-  return vec4(toLinear(vec3(0.09, 0.2, 0.07)), min(0.72, boxShadowSoft(w)));
+  vec2 ctr = 0.5 * (uBox.xy + uBox.zw);
+  vec2 hs = 0.5 * abs(uBox.zw - uBox.xy);
+  float sd = sdBox(w - ctr, hs);
+  float n1 = vnoise(w * 1.3, vec2(4096.0)) - 0.5;
+  float n2 = vnoise(w * 3.1 + 7.0, vec2(4096.0)) - 0.5;
+  // The shadow reaches a little further on the left (the light is from the right).
+  float edge = 0.8 + 0.1 * clamp(-(w.x - ctr.x) / hs.x, 0.0, 1.0);
+  float sh = 1.0 - smoothstep(0.0, 0.07, sd - edge - n1 * 0.2 - n2 * 0.1);
+  float tight = 1.0 - smoothstep(0.0, 0.05, sd - 0.1 - n2 * 0.16 - n1 * 0.08);
+  float skirt = 1.0 - smoothstep(0.0, 0.07, sd - edge - 2.3 - n1 * 0.8);
+  vec3 c = GL_LAWN;
+  vec4 st = lawnStroke(w * 2.0, vec2(4096.0));
+  c = mix(c, st.rgb, st.a);
+  c = mix(c, GL_SHADOW, sh);
+  c = mix(c, GL_SHADOW_TIGHT, tight);
+  return vec4(toLinear(c), skirt);
 }
 
 vec4 bakeGarden() {
