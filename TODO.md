@@ -58,6 +58,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - the Speak button wired to the M0 hold, mic and scoring;
   - the head wobbles with your voice;
   - pose holds, failure gags, the review, and the 3 starter scenes via the compiler.
+  - structure, only as M2 needs it: one small module that owns the performance (script position, clock, each player's actions), which the stage and scoring read, rather than growing the stage page; move the mic and engine pieces that M0 borrows from `src/diagnostics` somewhere neutral.
 
 ## Later / ideas
 
@@ -74,6 +75,8 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 - In-game art editor: MS Paint-style brushes, a cut-out per body part, alpha masks (DESIGN §15).
 - Replace the PeerJS broker with our own signalling on the same Worker (see the [TURN proposal](docs/proposals/cloudflare-turn.md), "Later").
 - The real game should only accept our own ICE Worker, not `?ice-url=` from an invite link.
+- **Same show on every phone (M3 to M5, not before):** puppet movement depends a little on frame rate, but the bot (M3), two phones (M4) and replays (M5) need the same inputs to give the same show (DESIGN §9 to §11). Fix the step size when the first of them needs it.
+- **Very last job, when nothing else is queued (owner's call):** split `StageRenderer.ts` (loading, set, puppets, frame loop), test the loading order, and drop the switches already decided. Until then, put new work in its own files.
 - Remaining items on the DESIGN §17 roadmap: M3 robot understudy, M4 two phones, M5 curtain call, M6 3–4 players.
 
 ## Known issues

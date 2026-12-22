@@ -126,9 +126,16 @@ const DROP_Y: Record<GroupId, number> = { lawn: 0, box: 0, scenery: 3.2, actors:
 const LAYER_Z = 0.012;
 /** A piece's shadow is drawn this far behind it: less than the closest two layers are apart. */
 const SHADOW_Z = LAYER_Z * 0.1;
-/** The joint shadow's colour (linear) and strength. */
-const SHADOW_COLOUR = [0.12, 0.07, 0.08] as const;
-const SHADOW_OPACITY = 0.8;
+/**
+ * Cut-outs have blended edges; pixels fainter than this are dropped and write no depth. High enough
+ * that a hairline's faint rim does not keep the joint shadow off the face just outside it.
+ */
+const EDGE_ALPHA = 0.45;
+/** Cut-outs and puppets share one far-to-near order, after everything lying on the floor. */
+const laneOrder = (z: number): number => 20 + z;
+/** The joint shadow's colour (linear; darker than any cloth or fur, so it never lightens) and strength. */
+const SHADOW_COLOUR = [0.02, 0.008, 0.004] as const;
+const SHADOW_OPACITY = 0.62;
 
 /**
  * Bake sizes (px): modest, because first-use GPU cost is what slows phones. The card tile covers
@@ -762,9 +769,16 @@ export class StageRenderer {
   private buildScenery() {
     for (const piece of SCENERY) {
       const key = textureKey(piece);
-      const mat = this.basic('scenery', FLAT_COLOUR[piece.kind], piece.tint, { alphaTest: 0.45 });
+      const mat = this.basic('scenery', FLAT_COLOUR[piece.kind], piece.tint, {
+        alphaTest: EDGE_ALPHA,
+      });
       this.sunlit(mat);
       const mesh = this.addMesh('scenery', new PlaneGeometry(piece.w, piece.h), mat, piece.id);
+      if (piece.kind !== 'backwall') {
+        // Soft cut edges, like the puppets': far to near among them, with depth still written.
+        mat.transparent = true;
+        mesh.renderOrder = laneOrder(piece.z);
+      }
       mesh.position.set(piece.x, piece.y + piece.h / 2, piece.z);
       mesh.rotation.set(0, piece.yaw, piece.tilt, 'YXZ');
       if (piece.flip) mesh.scale.x = -1;
@@ -1129,7 +1143,9 @@ export class StageRenderer {
   private paintKey(key: string) {
     const first = this.slots.get(key)?.[0];
     if (!first) return;
-    this.stash(key, drawPiece(first.piece));
+    const art = drawPiece(first.piece);
+    if (first.piece.kind === 'backwall') this.stash(key, art);
+    else this.canvases.set(key, bleedPixelEdges(readPixels(art)));
   }
 
   private uploadKey(key: string) {
@@ -1408,7 +1424,7 @@ export class StageRenderer {
     // with depth written, so nearer scenery and puppets still cover it. Each pixel is marked with
     // the puppet's own number, and its joint shadows land only there.
     const mark = this.rigs.length + 1;
-    const mat = this.basic('actors', '#ffffff', 1, { alphaTest: 0.25, side: DoubleSide });
+    const mat = this.basic('actors', '#ffffff', 1, { alphaTest: EDGE_ALPHA, side: DoubleSide });
     mat.transparent = true;
     mat.forceSinglePass = true;
     mat.stencilWrite = true;
@@ -1435,7 +1451,7 @@ export class StageRenderer {
     const mesh = new Mesh(geo, [mat, shade]);
     mesh.frustumCulled = false;
     // Far lanes first, so a nearer puppet's soft edge blends over the one behind.
-    mesh.renderOrder = 20 + p.planeZ;
+    mesh.renderOrder = laneOrder(p.planeZ);
     this.groups.actors.add(mesh);
 
     const smat = this.track(
