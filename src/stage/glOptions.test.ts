@@ -71,7 +71,7 @@ describe('glOptions', () => {
 
   it('describes the options for the debug panel', () => {
     expect(describeGlOptions(DEFAULT_GL_OPTIONS)).toBe(
-      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu box=flaps grass=flat grass-n=auto edge=parallax',
+      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu box=flaps grass=tufts grass-n=auto edge=parallax',
     );
   });
 });

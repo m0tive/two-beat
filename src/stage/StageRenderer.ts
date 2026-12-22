@@ -136,8 +136,8 @@ const SHADOW_REACH = 3.5;
 /** Where tuft cards may stand (world x/z), round the box. */
 const TUFT_AREA = { x0: -30, x1: 30, z0: -14, z1: 18 };
 /** The fringe along the box base: how tall it stands and how far it stands off the cardboard (the shadow band lies between). */
-const STRIP_HEIGHT = 1.0;
-const STRIP_OUT = 1.2;
+const STRIP_HEIGHT = 1.15;
+const STRIP_OUT = 0.8;
 
 const WHITE = new Color(1, 1, 1);
 
@@ -459,7 +459,7 @@ export class StageRenderer {
     // The cut edge of the card around the opening.
     const edge = front.edge ? cutEdge(front.edge, front.closed) : null;
     // Its corrugated cross-section is baked on the GPU (the `edge` bake) like the card.
-    const edgeMat = this.basic('box', '#d9b887', 1, { side: DoubleSide });
+    const edgeMat = this.basic('box', '#efd0a0', 1, { side: DoubleSide });
     if (this.opts.edge === 'parallax') addEdgeParallax(edgeMat);
     if (edge) {
       const eg = new BufferGeometry();

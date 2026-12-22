@@ -11,7 +11,7 @@
  *   gl-canvas=cpu|gpu                where 2D canvases are painted (default cpu): `cpu` asks for
  *                                    willReadFrequently, so the browser keeps them in main memory
  *                                    and uploading them needs no slow read back from the GPU
- *   grass=flat|base|tufts            the lawn (default flat, as before): `base` is a painted lawn of
+ *   grass=flat|base|tufts            the lawn (default tufts; flat is the old lawn): `base` is a painted lawn of
  *                                    soft green patches with the box's contact shadow; `tufts` adds
  *                                    sparse blade-fan and daisy sprites and a grass strip along the
  *                                    box base
@@ -59,7 +59,7 @@ export const DEFAULT_GL_OPTIONS: GlOptions = {
   pr: null,
   canvas: 'cpu',
   box: 'flaps',
-  grass: 'flat',
+  grass: 'tufts',
   grassN: null,
   edge: 'parallax',
 };
@@ -79,7 +79,7 @@ export function parseGlOptions(query: string): GlOptions {
     compile: pick(q.get('gl-compile'), ['async', 'sync', 'lazy'], 'async'),
     canvas: pick(q.get('gl-canvas'), ['cpu', 'gpu'], 'cpu'),
     box: pick(q.get('box'), BOX_VARIANTS, 'flaps'),
-    grass: pick(q.get('grass'), ['flat', 'base', 'tufts'], 'flat'),
+    grass: pick(q.get('grass'), ['flat', 'base', 'tufts'], 'tufts'),
     edge: pick(q.get('edge'), ['flat', 'parallax'], 'parallax'),
     grassN: /^\d+$/.test(gnRaw) && gn <= MAX_GRASS_N ? gn : null,
     pr: q.has('gl-pr') && Number.isFinite(pr) && pr >= 0.5 && pr <= 4 ? pr : null,

@@ -238,7 +238,7 @@ export function drawGrassStrip(): HTMLCanvasElement {
     let x = 6 + rng() * 14;
     while (x < STRIP_W) {
       const n = 2 + Math.floor(rng() * 3);
-      const tall = 24 + rng() * 22;
+      const tall = 30 + rng() * 18;
       const dir = rng() < 0.5 ? -1 : 1;
       for (let i = 0; i < n; i++) {
         const h = tall * (0.55 + 0.45 * (i === 1 ? 1 : rng()));
@@ -255,27 +255,28 @@ export function drawGrassStrip(): HTMLCanvasElement {
       x += 18 + rng() * 38;
     }
     // Medium and short scattered blades, in all three lawn tones.
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 34; i++) {
       stripBlade(
         ctx,
         rng() * STRIP_W,
         SKIRT_Y + 6,
-        8 + rng() * 10,
-        6 + rng() * 2.5,
+        16 + rng() * 16,
+        6.5 + rng() * 2.5,
         lean(),
         tones[Math.floor(rng() * 3)] as string,
       );
     }
     // The skirt: lawn colour, with its top made of dense short blades of varying height.
     ctx.fillStyle = GRASS.lawn;
-    ctx.fillRect(0, SKIRT_Y + 5, STRIP_W, STRIP_H);
-    for (let i = 0; i < 90; i++) {
+    // (only to the end of this row: the side clumps are in the row below)
+    ctx.fillRect(0, SKIRT_Y + 5, STRIP_W, STRIP_H - SKIRT_Y - 5);
+    for (let i = 0; i < 64; i++) {
       stripBlade(
         ctx,
-        ((i + rng() * 0.8) / 90) * STRIP_W,
+        ((i + rng() * 0.8) / 64) * STRIP_W,
         SKIRT_Y + 8,
-        4 + rng() * 8 + (rng() < 0.1 ? 6 : 0),
-        5.5 + rng() * 2.2,
+        9 + rng() * 11 + (rng() < 0.2 ? 6 : 0),
+        6.5 + rng() * 2.2,
         lean(),
         GRASS.lawn,
       );
@@ -283,7 +284,7 @@ export function drawGrassStrip(): HTMLCanvasElement {
     // Quiet strokes on the skirt, as on the lawn, so it does not read as a plain strip.
     ctx.lineCap = 'round';
     ctx.lineWidth = 1.5;
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 18; i++) {
       const sx = rng() * STRIP_W;
       const sy = SKIRT_Y + 7 + rng() * (STRIP_H - SKIRT_Y - 9);
       const l = 3 + rng() * 5;

@@ -70,7 +70,7 @@ vec3 toLinear(vec3 c) {
   return pow(max(c, vec3(0.0)), vec3(2.2));
 }
 
-const vec3 KRAFT = vec3(0.73, 0.529, 0.305);
+const vec3 KRAFT = vec3(0.79, 0.572, 0.334);
 const vec3 FLUTE = vec3(0.855, 0.685, 0.455);
 const vec3 SHADE = vec3(0.545, 0.37, 0.2);
 const vec3 CREAM = vec3(0.941, 0.902, 0.812);
@@ -181,7 +181,7 @@ vec4 bakeFloor() {
   // Each board: its own tint, a little lighter or darker, a little warmer or greyer.
   float t1 = h21(vec2(id, 5.0));
   float t2 = h21(vec2(id, 9.0));
-  c *= 0.9 + t1 * 0.2;
+  c *= 0.98 + t1 * 0.16;
   c = mix(c, mix(FLUTE, SHADE, t2), 0.14);
   // Pencil lines at the board edges.
   float dEdge = min(xs - left, right - xs) * BOARD_W;
@@ -201,7 +201,7 @@ vec4 bakeFloor() {
   // Corners and the back wall are in shadow.
   float aoSide = 1.0 - smoothstep(0.0, 1.4, min(p.x, uSize.x - p.x));
   float aoBack = 1.0 - smoothstep(0.0, 1.0, uSize.y - p.y);
-  c *= 1.0 - aoSide * 0.3 - aoBack * 0.28;
+  c *= 1.0 - aoSide * 0.2 - aoBack * 0.2;
   // A thin crisp dark line where the floor meets the back of the lip.
   c *= 1.0 - (1.0 - smoothstep(0.035, 0.06, p.y)) * 0.2;
   return vec4(toLinear(c), 1.0);
@@ -389,8 +389,10 @@ vec4 bakeShadow() {
   float n1 = vnoise(w * 1.3, vec2(4096.0)) - 0.5;
   float n2 = vnoise(w * 3.1 + 7.0, vec2(4096.0)) - 0.5;
   // The shadow reaches a little further on the left (the light is from the right).
-  float edge = 0.8 + 0.1 * clamp(-(w.x - ctr.x) / hs.x, 0.0, 1.0);
-  float sh = 1.0 - smoothstep(0.0, 0.07, sd - edge - n1 * 0.2 - n2 * 0.1);
+  // It stays behind the foot of the fringe in front (STRIP_OUT), and is wider beside the walls.
+  float beside = smoothstep(0.0, 0.5, abs(w.x - ctr.x) - hs.x);
+  float edge = 0.4 + 0.2 * beside + 0.1 * beside * step(w.x, ctr.x);
+  float sh = 1.0 - smoothstep(0.0, 0.07, sd - edge - (n1 * 0.2 + n2 * 0.1) * (1.0 + beside));
   float tight = 1.0 - smoothstep(0.0, 0.05, sd - 0.1 - n2 * 0.16 - n1 * 0.08);
   float skirt = 1.0 - smoothstep(0.0, 0.07, sd - edge - 2.3 - n1 * 0.8);
   vec3 c = GL_LAWN;
