@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  constructionCues,
   cutEdge,
+  EDGE_TILE,
+  FLOOR_LIFT,
+  floorRect,
+  FLUTE_PITCH,
+  rimUv,
   decalSpots,
   frontFace,
   guideLine,
@@ -141,5 +147,105 @@ describe('box variants', () => {
       expect(decalSpots(v).map((s) => s.key)).not.toContain('cut');
     expect(decalSpots('frame').map((s) => s.key)).toContain('cut');
     for (const s of decalSpots('open')) expect(s.y).toBeLessThanOrEqual(lipTop('open'));
+  });
+});
+
+describe('floor and cut edge', () => {
+  it('the floor starts behind the front lip, so the lip top is never coplanar with it', () => {
+    const f = floorRect();
+    expect(f.zFront).toBeLessThanOrEqual(-BOX.thick + 1e-9);
+    expect(f.zBack).toBeCloseTo(-BOX.depth, 9);
+    expect(f.depth).toBeCloseTo(BOX.depth - BOX.thick, 9);
+    // Every point of the lip top (z from 0 to -thick) is outside the floor's span.
+    const e = cutEdge(openingOutline());
+    const n = e.positions.length / 6;
+    for (let i = 0; i < n; i++) {
+      expect(e.positions[n * 3 + i * 3 + 2]).toBeGreaterThanOrEqual(f.zFront - 1e-6);
+    }
+  });
+
+  it('the cut never dips to the floor line: every point is at least FLOOR_LIFT above it', () => {
+    const { pts } = openingOutline();
+    for (let i = 1; i < pts.length; i += 2)
+      expect(pts[i]).toBeGreaterThanOrEqual(FLOOR_LIFT - 1e-9);
+  });
+});
+
+describe('flute pitch', () => {
+  it('is about one to one and a half card thicknesses', () => {
+    expect(FLUTE_PITCH / BOX.thick).toBeGreaterThanOrEqual(1);
+    expect(FLUTE_PITCH / BOX.thick).toBeLessThanOrEqual(1.5);
+  });
+
+  it('is the same on the cut edge as along every rim (u per world unit, v across the thickness)', () => {
+    const T = BOX.thick;
+    // A side rim: the wall thickness runs along x, the length along z. Then a flap top, the other way.
+    const quads: [number, number, number][][] = [
+      [
+        [-9, 9, 0],
+        [-9 - T, 9, 0],
+        [-9 - T, 9, -6],
+        [-9, 9, -6],
+      ],
+      [
+        [-9, 9, 0],
+        [-7.5, 9, 0],
+        [-7.5, 9, -T],
+        [-9, 9, -T],
+      ],
+    ];
+    for (const q of quads) {
+      const uv = rimUv(q);
+      const [a, b, , d] = q as unknown as [number[], number[], number[], number[]];
+      const l1 = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!);
+      const l2 = Math.hypot(d[0]! - a[0]!, d[1]! - a[1]!, d[2]! - a[2]!);
+      const along = Math.max(l1, l2);
+      // The corner at the end of the long side has u = length / tile, v unchanged, and the corner
+      // across has v = 1 with u unchanged.
+      const longIdx = l1 >= l2 ? 1 : 3;
+      const shortIdx = l1 >= l2 ? 3 : 1;
+      expect(uv[longIdx * 2]).toBeCloseTo(along / EDGE_TILE, 5);
+      expect(uv[longIdx * 2 + 1]).toBeCloseTo(0, 5);
+      expect(uv[shortIdx * 2]).toBeCloseTo(0, 5);
+      expect(uv[shortIdx * 2 + 1]).toBeCloseTo(1, 5);
+    }
+  });
+
+  it('runs along the wall length on the side rims, not across the thickness', () => {
+    const T = BOX.thick;
+    const D = BOX.depth;
+    const uv = rimUv([
+      [-9, 9, 0],
+      [-9 - T, 9, 0],
+      [-9 - T, 9, -D - T],
+      [-9, 9, -D - T],
+    ]);
+    expect(uv[6]).toBeCloseTo((D + T) / EDGE_TILE, 5);
+    expect(uv[2]).toBeCloseTo(0, 5);
+    expect(uv[3]).toBeCloseTo(1, 5);
+  });
+
+  it('matches the cut edge: u grows by 1 / EDGE_TILE per world unit along it', () => {
+    const o = openingOutline();
+    const e = cutEdge(o);
+    const n = o.pts.length / 2;
+    const run = Math.hypot(o.pts[2]! - o.pts[0]!, o.pts[3]! - o.pts[1]!);
+    expect((e.uv[2] as number) - (e.uv[0] as number)).toBeCloseTo(run / EDGE_TILE, 6);
+    expect(e.uv[(n + 0) * 2 + 1]).toBe(1);
+  });
+});
+
+describe('construction cues', () => {
+  it('are valid quads with colours in range, for every variant', () => {
+    for (const v of BOX_VARIANTS) {
+      const c = constructionCues(v);
+      const verts = c.positions.length / 3;
+      expect(c.colors.length).toBe(verts * 4);
+      expect(Math.max(...c.index)).toBeLessThan(verts);
+      for (const x of c.colors) {
+        expect(x).toBeGreaterThanOrEqual(0);
+        expect(x).toBeLessThanOrEqual(1);
+      }
+    }
   });
 });
