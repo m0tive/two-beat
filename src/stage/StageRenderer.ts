@@ -64,6 +64,7 @@ import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
 import { drawBoxFoot, footQuads } from './boxFoot.ts';
 import { blobStrength, flapEdge, FOOT_SHIFT, sunDistance } from './sun.ts';
 import { addSunShade } from './sunMaterial.ts';
+import { Spotlight } from './spotlight.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { makeQuads, poseQuads, type Costume, type Quad } from './costume.ts';
 import { SKIRT_COLS, SKIRT_ROWS, skirtRowY } from './skirt.ts';
@@ -333,6 +334,7 @@ export class StageRenderer {
   private fades: Record<GroupId, Fade[]> = { lawn: [], box: [], scenery: [], actors: [] };
   private fadeOf = new Map<MeshBasicMaterial, Fade>();
   private baker: Baker;
+  private spot: Spotlight;
   /** The front flap's inner edge (see sun.ts), and whether actors and scenery are shaded. */
   private flapX: number;
   private sunOn: boolean;
@@ -362,6 +364,7 @@ export class StageRenderer {
     this.grass = opts.grass;
     this.flapX = flapEdge(opts.box);
     this.sunOn = opts.sun;
+    this.spot = new Spotlight(sim.puppets.length, this.flapX);
     this.msaa = wantsMsaa(ua, dpr);
     this.renderer = timed(
       this.perf,
@@ -397,6 +400,7 @@ export class StageRenderer {
       this.buildScenery();
     });
     sim.puppets.forEach((p, i) => this.rigs.push(this.buildPuppet(p, sim.cast[i] as Costume)));
+    this.spot.dimRest(this.scene);
   }
 
   private track<T extends { dispose(): void }>(d: T): T {
@@ -435,7 +439,7 @@ export class StageRenderer {
 
   /** Shade a surface by the sun (unless `?sun=off`). */
   private sunlit(mat: MeshBasicMaterial, planeZ?: number) {
-    if (this.sunOn) addSunShade(mat, this.flapX, planeZ);
+    if (this.sunOn) addSunShade(mat, this.flapX, planeZ, this.spot.sunLift);
   }
 
   /** How strong a soft floor shadow is at (x, z): fainter where the floor is already in shade. */
@@ -664,6 +668,7 @@ export class StageRenderer {
     const floor = this.addMesh('box', new PlaneGeometry(2 * fr.halfW, fr.depth), floorMat, 'floor');
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, (fr.zFront + fr.zBack) / 2);
+    this.spot.floor(floorMat, true);
     // The lawn and the far garden.
     const lawnMat = this.basic('lawn', '#6f8a4e', 1);
     const lawn = this.addMesh(
@@ -814,6 +819,7 @@ export class StageRenderer {
         'scenery',
       );
       this.sunlit(tab.material as MeshBasicMaterial);
+      this.spot.floor(tab.material as MeshBasicMaterial, false);
     }
   }
 
@@ -1432,6 +1438,7 @@ export class StageRenderer {
     mat.stencilFunc = AlwaysStencilFunc;
     mat.stencilZPass = ReplaceStencilOp;
     this.sunlit(mat, p.planeZ);
+    this.spot.actor(this.rigs.length, mat);
     const shade = this.track(
       new MeshBasicMaterial({
         color: new Color().setRGB(...SHADOW_COLOUR),
@@ -1526,6 +1533,7 @@ export class StageRenderer {
     const pose = poseOf(sim);
     this.camera.position.set(pose.px, pose.py, pose.pz);
     this.camera.lookAt(pose.lx, pose.ly, pose.lz);
+    this.spot.update(sim);
     sim.puppets.forEach((p, i) => {
       const rig = this.rigs[i];
       if (rig) this.poseRig(rig, p);
@@ -1600,8 +1608,8 @@ export class StageRenderer {
     rig.shadow.position.set(p.x.x + FOOT_SHIFT.x * away, 0.01, p.planeZ + FOOT_SHIFT.z * away);
     const k = 1 / (1 + lift * 0.5);
     rig.shadow.scale.set(2.8 * k, 1.3 * k, 1);
-    (rig.shadow.material as MeshBasicMaterial).opacity =
-      k * this.blobAt(rig.shadow.position.x, p.planeZ);
+    const blob = this.blobAt(rig.shadow.position.x, p.planeZ);
+    (rig.shadow.material as MeshBasicMaterial).opacity = k * (blob + (1 - blob) * this.spot.level);
   }
 
   /** A skirt's grid: the shaped vertices, with its atlas cell spread over them as cut. */

@@ -6,7 +6,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 - **Paper look** (branch `paper-look`, DESIGN §15), owner approved from mock-ups:
   - step 1 done: no outer outlines (puppets and painted set), a skin-toned face line, lighter mouths on dark skin, soft joint shadows, blended cut edges. To check on a phone (Firefox Android first): fps, load, a costume change, and that the set still reads without lines;
-  - step 2 to do: spotlight on zoom;
+  - step 2 done: spotlight on zoom (DESIGN §15, `spotlight.ts`; on branch `spotlight`). Software GL, CPU throttle 4: draw calls unchanged, wide fps and full load within noise, zoomed fps about 7% lower (8.5 to 7.8, 6 runs each). To check on a phone (Firefox Android first): zoomed fps, the dusk's strength, the pool's size, pins and word prompt against the dark. A light blur behind (mip bias 2 on backdrop, set and other actors) was tried and left out: software GL, CPU throttle 4, zoomed fps 8.0 to 6.6 and wide 5.8 to 5.3; worth a try on a real phone if the dusk alone is not enough;
   - step 3 to do: whole-body turn (the Jester's legs swap with the body).
 - **Loading order** (branch `paper-look`): the stage is set back to front (ground and garden, box, scenery, actors; DESIGN §15), so the garden no longer pops in last. To judge on a phone: the box now waits for the garden to be painted (about 0.8 s later at 4x CPU throttle in software GL).
 - **M1 wrap-up** (`#/m1`, DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:

@@ -25,23 +25,31 @@ const VERT_MAIN = /* glsl */ `
 const FRAG_PARS = /* glsl */ `
 varying highp vec3 vSunPos;
 uniform highp float uSunFlap;
+uniform highp float uSunLift;
 ${SUN_GLSL}`;
 /** The edge is about two pixels soft, at any zoom. */
 const FRAG_MAIN = /* glsl */ `
   highp float sunD = sunDistance(vSunPos, uSunFlap);
   highp float sunW = max(fwidth(sunD) * 0.75, 0.0001);
-  diffuseColor.rgb *= mix(vec3(${SHADE_LINEAR}), vec3(1.0), smoothstep(-sunW, sunW, sunD));
+  diffuseColor.rgb *= mix(vec3(${SHADE_LINEAR}), vec3(1.0), max(smoothstep(-sunW, sunW, sunD), uSunLift));
 `;
 
 /**
  * Put the shade on a material. `flapX` is `flapEdge(box)`. A puppet passes `planeZ`: all its parts
  * are then tested on one plane, so the little depth steps between limbs do not break the edge.
+ * `lift` is a uniform that takes the shade off (1) under the spotlight.
  */
-export function addSunShade(mat: MeshBasicMaterial, flapX: number, planeZ?: number): void {
+export function addSunShade(
+  mat: MeshBasicMaterial,
+  flapX: number,
+  planeZ?: number,
+  lift: { value: number } = { value: 0 },
+): void {
   const z = planeZ === undefined ? new Vector2(1, 0) : new Vector2(0, planeZ);
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunFlap = { value: flapX };
     shader.uniforms.uSunZ = { value: z };
+    shader.uniforms.uSunLift = lift;
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', `${VERT_PARS}\nvoid main() {`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT_MAIN}`);
