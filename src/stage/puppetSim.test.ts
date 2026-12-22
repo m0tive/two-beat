@@ -222,12 +222,12 @@ describe('facing', () => {
     const p = createPuppet(0, 'a', 0, 0);
     drag(p, 3);
     expect(p.look).toBe(1);
-    expect(p.face.x).toBeCloseTo(1, 1);
+    expect(p.turn.x).toBeCloseTo(1, 1);
     run(p, 3);
     expect(p.look).toBe(1);
     drag(p, -2);
     expect(p.look).toBe(-1);
-    expect(p.face.x).toBeCloseTo(-1, 1);
+    expect(p.turn.x).toBeCloseTo(-1, 1);
     run(p, 3);
     expect(p.look).toBe(-1);
   });
@@ -520,8 +520,7 @@ describe('arms: relaxed bend and elbow stability', () => {
 
   it('a dangling arm settles with a slight forward bend that mirrors with facing', () => {
     const p = createPuppet(0, 'a', 0, 0);
-    p.look = 1;
-    p.face.x = 1;
+    setFacing(p, 1);
     run(p, 4, { headLook: 'right' });
     for (const id of ['armL', 'armR'] as const) {
       const bend = p.limbs[id].a2 - p.limbs[id].a1;

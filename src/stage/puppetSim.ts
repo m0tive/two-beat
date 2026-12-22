@@ -1,4 +1,5 @@
 import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
+import { isAnchored, stepTurn } from './turn.ts';
 import {
   ANKLE_H,
   FORE_ARM,
@@ -145,6 +146,8 @@ export interface Limb {
   hold: Hold | null;
   /** Arms only: the hold in the torso's frame (offset from its centre, rotated with its lean). */
   bodyHold: Hold | null;
+  /** Arms: the hold is under a finger now, so the hand does not turn with the body. */
+  finger: boolean;
   /** Legs: the planted ankle, sprung. */
   foot: Spring;
   /** Legs: step state. While `stepping`, the foot arcs from `stepFrom` to `stepTo` over `stepDur`. */
@@ -179,9 +182,12 @@ export interface PuppetState {
   targetY: number;
   tilt: Spring;
   headRot: Spring;
-  /** Which way the puppet faces (-1 left, 1 right): the way it was last moved. `face` animates the head's flip. */
+  /** Which way the pose faces (-1 left, 1 right). It follows `want` as the turn passes edge-on. */
   look: -1 | 1;
-  face: Spring;
+  /** Which way it should face: the way it was last moved. */
+  want: -1 | 1;
+  /** The paper turn (see turn.ts): its size is how wide the puppet is drawn. */
+  turn: Spring;
   /** Facing bookkeeping: last seen torso target x, and signed travel since the last clear move. */
   lastTargetX: number;
   moveAcc: number;
@@ -214,6 +220,7 @@ function newLimb(id: LimbId): Limb {
     w3: 0,
     hold: null,
     bodyHold: null,
+    finger: false,
     foot: { x: 0, v: 0 },
     stepping: false,
     stepFrom: 0,
@@ -249,7 +256,8 @@ export function createPuppet(
     tilt: { x: 0, v: 0 },
     headRot: { x: 0, v: 0 },
     look: x < 0 ? 1 : -1,
-    face: { x: x < 0 ? 1 : -1, v: 0 },
+    want: x < 0 ? 1 : -1,
+    turn: { x: x < 0 ? 1 : -1, v: 0 },
     lastTargetX: x,
     moveAcc: 0,
     moveIdle: 0,
@@ -351,6 +359,7 @@ function syncBodyHolds(p: PuppetState): void {
 function clearHold(l: Limb): void {
   l.hold = null;
   l.bodyHold = null;
+  l.finger = false;
   l.elbowUp = null;
 }
 
@@ -726,40 +735,63 @@ export const FACE_FLIP_DIST = 0.1;
 /** Seconds without movement after which a half-finished drag is forgotten (a pause is not a drag). */
 export const FACE_IDLE = 0.4;
 
+const PAIRS = [
+  ['armL', 'armR'],
+  ['legL', 'legR'],
+] as const;
+
 /**
- * Turn the puppet to face `dir`. The whole upper body flips: the arms swap sides with their angles
- * and body-space holds mirrored (a hand on a hip stays a hand on a hip), and the head and torso art
- * are mirrored by the renderer. Legs and feet do not flip, and foot holds are world-space, so
- * planted feet stay exactly where they are.
+ * Mirror the pose to face `dir`, as a sheet of paper turned over about the torso's middle: the two
+ * limbs of each pair change sides (each keeps its own art), with their angles, feet and
+ * body-space holds mirrored. A pair with an anchored limb (see `isAnchored`) stays on its sides.
  */
-export function setFacing(p: PuppetState, dir: -1 | 1): void {
-  if (p.look === dir) return;
+function mirrorPose(p: PuppetState, dir: -1 | 1): void {
   p.look = dir;
-  const l = p.limbs.armL;
-  const r = p.limbs.armR;
-  p.limbs.armL = r;
-  p.limbs.armR = l;
-  r.id = 'armL';
-  r.side = -1;
-  l.id = 'armR';
-  l.side = 1;
-  for (const a of [l, r]) {
-    a.a1 = -a.a1;
-    a.a2 = -a.a2;
-    a.a3 = -a.a3;
-    a.w1 = -a.w1;
-    a.w2 = -a.w2;
-    a.w3 = -a.w3;
-    if (a.bodyHold) a.bodyHold = { x: -a.bodyHold.x, y: a.bodyHold.y };
-    for (const k of a.kin) k.init = false;
-  }
-  // A dangling leg keeps its knee forward: bend it the other way about the thigh.
-  for (const leg of [p.limbs.legL, p.limbs.legR]) {
-    if (leg.ik) continue;
-    leg.a2 = wrap(2 * leg.a1 - leg.a2);
-    leg.w2 = 2 * leg.w1 - leg.w2;
+  const axis = p.x.x;
+  for (const [idL, idR] of PAIRS) {
+    const l = p.limbs[idL];
+    const r = p.limbs[idR];
+    if (isAnchored(l) || isAnchored(r)) {
+      // A dangling leg still keeps its knee forward: bend it the other way about the thigh.
+      for (const leg of [l, r]) {
+        if (leg.kind !== 'leg' || leg.ik) continue;
+        leg.a2 = wrap(2 * leg.a1 - leg.a2);
+        leg.w2 = 2 * leg.w1 - leg.w2;
+      }
+      continue;
+    }
+    p.limbs[idL] = r;
+    p.limbs[idR] = l;
+    r.id = idL;
+    r.side = -1;
+    l.id = idR;
+    l.side = 1;
+    for (const a of [l, r]) {
+      a.a1 = -a.a1;
+      a.a2 = -a.a2;
+      a.a3 = -a.a3;
+      a.w1 = -a.w1;
+      a.w2 = -a.w2;
+      a.w3 = -a.w3;
+      if (a.bodyHold) a.bodyHold = { x: -a.bodyHold.x, y: a.bodyHold.y };
+      a.foot.x = 2 * axis - a.foot.x;
+      a.foot.v = -a.foot.v;
+      a.stepFrom = 2 * axis - a.stepFrom;
+      a.stepTo = 2 * axis - a.stepTo;
+      for (const k of a.kin) k.init = false;
+    }
+    if (p.lastStep === idL) p.lastStep = idR;
+    else if (p.lastStep === idR) p.lastStep = idL;
   }
   syncBodyHolds(p);
+}
+
+/** Face `dir` at once, with no turn to watch. */
+export function setFacing(p: PuppetState, dir: -1 | 1): void {
+  p.want = dir;
+  p.turn.x = dir;
+  p.turn.v = 0;
+  if (p.look !== dir) mirrorPose(p, dir);
 }
 
 /** Face the way the torso target has been moved: a clear horizontal move flips, jitter does not. */
@@ -799,19 +831,22 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   if (p.grounded && h > LEG_LEN + LIFT_MARGIN) p.grounded = false;
   else if (!p.grounded && h < LEG_LEN + LAND_MARGIN) p.grounded = true;
 
+  // Which way to face, and the turn there; the pose mirrors before the limbs are solved.
+  const moved = followMove(p, dt);
+  if (ctx.headLook === 'left') p.want = -1;
+  else if (ctx.headLook === 'right') p.want = 1;
+  else if (moved !== 0) p.want = moved;
+  const side = stepTurn(p.turn, p.want, p.look, dt);
+  if (side !== p.look) mirrorPose(p, side);
+
   const j = jointsOf(p);
   syncBodyHolds(p);
   stepFeet(p, j, dt);
   for (const id of LIMB_IDS) stepLimb(p, p.limbs[id], j, dt);
 
-  // Head: profile, a loose wobble on the neck, and a paper-turn flip.
+  // Head: profile, with a loose wobble on the neck.
   stepSpring(p.headRot, p.tilt.x * 0.5, dt, 95, dampingFor(95, 0.3), -ax * 0.018);
   p.headRot.x = clamp(p.headRot.x, -0.5, 0.5);
-  const moved = followMove(p, dt);
-  if (ctx.headLook === 'left') setFacing(p, -1);
-  else if (ctx.headLook === 'right') setFacing(p, 1);
-  else if (moved !== 0) setFacing(p, moved);
-  stepSpring(p.face, p.look, dt, 260, dampingFor(260, 0.9));
 }
 
 export function stepPuppet(p: PuppetState, dt: number, ctx: StepContext): void {

@@ -4,17 +4,11 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## In progress
 
-- **Paper look** (branch `paper-look`, DESIGN §15), owner approved from mock-ups:
-  - step 1 done: no outer outlines (puppets and painted set), a skin-toned face line, lighter mouths on dark skin, soft joint shadows, blended cut edges. To check on a phone (Firefox Android first): fps, load, a costume change, and that the set still reads without lines;
-  - step 2 done: spotlight on zoom (DESIGN §15, `spotlight.ts`). Software GL, CPU throttle 4: draw calls unchanged, wide fps and full load within noise, zoomed fps about 7% lower (8.5 to 7.8, 6 runs each). To check on a phone (Firefox Android first): zoomed fps, the dusk's strength, the pool's size, pins and word prompt against the dark. A light blur behind (mip bias 2 on backdrop, set and other actors) was tried and left out: software GL, CPU throttle 4, zoomed fps 8.0 to 6.6 and wide 5.8 to 5.3; worth a try on a real phone if the dusk alone is not enough;
-  - step 3 stance done (owner chose option C): standing feet rest 0.18 back, away from the way the actor faces (DESIGN §15);
-  - step 3 to do: whole-body turn (the Jester's legs swap with the body).
-- **Loading order** (branch `paper-look`): the stage is set back to front (ground and garden, box, scenery, actors; DESIGN §15), so the garden no longer pops in last. To judge on a phone: the box now waits for the garden to be painted (about 0.8 s later at 4x CPU throttle in software GL).
+- **Loading order**: the stage is set back to front (ground and garden, box, scenery, actors; DESIGN §15), so the garden no longer pops in last. To judge on a phone: the box now waits for the garden to be painted (about 0.8 s later at 4x CPU throttle in software GL).
 - **M1 wrap-up** (`#/m1`, DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:
   - real drawn art for the scenery (crayon placeholders stand in);
   - characters are now looks (six choices, four colours; six presets; DESIGN §15), Debug dressing and `?cast=` codes, to judge on a phone. Weak: a bear in a wig barely shows against fur of the same colour; the cheek is faint on the darkest skin; a mix is painted coarser if its pieces are big; a skirted actor's dragged foot shows as a thin leg from behind the gown; the bear's upper arms read as one dark mass with the body when hanging; a settled skirt's outline is faceted at its widest point (4 by 6 grid) and a sliver of ankle can show under the hem in a deep crouch;
   - pick defaults for the `gl-*` switches from real-phone Copy details reports (only measured in software GL so far);
-  - edge cases: a planted foot's knee flips in one frame on a facing flip; a hand drag during a facing flip can grab the other arm;
   - pins: overlap when actors stand close; they don't shrink with depth, so back-lane pins look detached;
   - re-check the deepest crouch (softened to −0.9, once looked cross-legged) and the pan speed (`LOOK_PAN_GAIN` 1.6) on a phone;
   - box front: owner chose `flaps` (now the default; `?box=frame|open` kept for comparison). Check the flaps' height and tape placement on a phone; the flaps look a little tall and plain (cardboard detail, maybe a slight taper).
@@ -90,6 +84,11 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 ## Done (recent)
 
+- **Paper look** (DESIGN §15), all three steps, owner approved from mock-ups:
+  - no outer outlines, a skin-toned face line, soft joint shadows, blended cut edges. To check on a phone (Firefox Android first): fps, load, a costume change, and that the set still reads without lines;
+  - spotlight on zoom (`spotlight.ts`). Software GL, CPU throttle 4: zoomed fps about 7% lower (8.5 to 7.8). To check on a phone: zoomed fps, the dusk's strength, the pool's size, pins and word prompt against the dark. A light blur behind was tried and left out (zoomed fps 8.0 to 6.6); worth a try on a real phone if the dusk alone is not enough;
+  - stance (option C): standing feet rest 0.18 back, away from the way the actor faces;
+  - whole-body turn (`turn.ts`): the puppet turns over like paper, card edge and all. Software GL, CPU throttle 4, medians of 4: idle fps 6.1 both, all actors turning 6.4 to 6.2, draws 50 both. To check on a phone: the turn's speed, whether the card edge registers, turning while walking. Weak: a turn while a second finger holds a hand can leave the guard's spear in the rear hand.
 - A hat is one cut-out: the jester's three points no longer hang as separate swinging pieces (slots `hatBack`/`hatTip` and `dangle` removed).
 - Box cut down from 2.7 to 2.2 actor heights (walls and front flaps), so the garden shows above it in the wide shot; the torn "FRAGI(LE)" sticker now breaks off at its torn edge.
 

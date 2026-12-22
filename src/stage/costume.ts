@@ -97,13 +97,12 @@ export const cellOf = (costume: Costume, spec: PartSpec): string =>
   costume.partCell?.[spec.id] ?? spec.cell;
 
 /**
- * The cell a part's quad wears for this facing. A turn swaps the two arms across the body (see
- * `setFacing`), so facing left each shoulder wears the other arm's art: it stays with the actual
- * arm. Legs never swap.
+ * The cell a part's quad wears for this facing. A turn swaps the arms, and the legs, across the
+ * body (see `mirrorPose` in puppetSim.ts), so facing left each side wears the other side's art: it
+ * stays with the actual limb, and two-colour legs stay in line with the tunic.
  */
 export function wornCell(costume: Costume, s: PartSpec, look: Side): string {
-  const arm = s.cell === 'upperArm' || s.cell === 'foreArm' || s.cell === 'hand';
-  if (!arm || look > 0) return cellOf(costume, s);
+  if (!s.side || look > 0) return cellOf(costume, s);
   return cellOf(costume, PART_BY_ID[`${s.cell}${s.side < 0 ? 'R' : 'L'}` as PartId]);
 }
 
@@ -186,22 +185,19 @@ export const makeQuads = (costume: Costume): Quad[] =>
       costume.extras[i - PARTS.length]?.slot === 'skirt' ? new Float32Array(SKIRT_VERTS * 2) : null,
   }));
 
-/** Set the quad's local extent from a box, mirrored or squashed sideways by `f` (-1..1). */
-function span(q: Quad, box: Box, f: number): void {
-  q.x0 = (f < 0 ? box.r : box.l) * f;
-  q.x1 = (f < 0 ? box.l : box.r) * f;
+/** Set the quad's local extent from a box, mirrored if `f` is -1. */
+function span(q: Quad, box: Box, f: Side): void {
+  q.x0 = f < 0 ? -box.r : box.l;
+  q.x1 = f < 0 ? -box.l : box.r;
   q.y0 = box.b;
   q.y1 = box.t;
   q.flip = f < 0;
 }
 
-/** The head's paper turn never quite reaches edge on. */
-const turn = (face: number): number => (Math.abs(face) < 0.06 ? 0.06 : face);
-
 /**
  * Pose every cut-out of a puppet into `quads` (made once by `makeQuads`): the parts in PARTS order,
- * then the extras. Facing left mirrors the whole upper body; legs never flip and shoes point the
- * way the actor faces.
+ * then the extras. Facing left mirrors everything, so shoes point the way the actor faces. (The
+ * narrowing of a turn is applied afterwards, see turnDraw.ts.)
  */
 export function poseQuads(
   costume: Costume,
@@ -209,17 +205,12 @@ export function poseQuads(
   place: Placement,
   quads: Quad[],
 ): Quad[] {
-  const face = turn(p.face.x);
   for (let i = 0; i < PARTS.length; i++) {
     const s = PARTS[i] as PartSpec;
     const q = quads[i] as Quad;
     const pl = place[s.id];
-    let f = 1;
-    if (s.cell === 'foot') f = p.look;
-    else if (s.cell === 'hand') f = (s.side < 0 ? p.look > 0 : p.look < 0) ? -1 : 1;
-    else if (s.cell === 'head') f = face;
-    else if (s.cell !== 'thigh' && s.cell !== 'shin') f = p.look;
-    span(q, partBox(costume, s), f);
+    // Hands keep their thumbs outward on whichever side they are.
+    span(q, partBox(costume, s), s.cell === 'hand' ? (s.side as Side) : p.look);
     q.x = pl.x;
     q.y = pl.y;
     q.rot = pl.rot;
@@ -246,7 +237,7 @@ export function poseQuads(
       continue;
     }
     const head = attach === 'head';
-    const f = head ? face : p.look;
+    const f = p.look;
     const rot = head ? place.head.rot : place.torso.rot;
     const from = head ? place.head : place.torso;
     const c = Math.cos(rot);

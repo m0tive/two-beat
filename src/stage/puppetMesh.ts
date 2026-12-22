@@ -10,8 +10,11 @@ import { PARTS, type PartSpec } from './skeleton.ts';
 import { SKIRT_COLS, SKIRT_ROWS, SKIRT_VERTS, skirtRowY } from './skirt.ts';
 
 export const MARKERS = LIMB_IDS.length;
-/** Room for every part, one extra per slot and the markers, so any costume fits the same mesh. */
-export const MAX_QUADS = PARTS.length + Object.keys(SLOTS).length + MARKERS;
+/**
+ * Room for every part, one extra per slot, the markers and the card's edge (seen only in a turn),
+ * so any costume fits the same mesh.
+ */
+export const MAX_QUADS = PARTS.length + Object.keys(SLOTS).length + MARKERS + 1;
 /** Quad `i`'s shadow is quad `SHADOW_QUAD + i`. */
 export const SHADOW_QUAD = MAX_QUADS;
 /** A skirt's grid, and its shadow's: their vertices follow the quads'. */
@@ -66,6 +69,8 @@ export function writeIndex(
     if (slot(i) === 'skirt') grid(GRID_VERT);
     else quad(i);
   }
+  // The edge lies over the pieces, the rings over that.
+  quad(order.length + MARKERS);
   for (let m = 0; m < MARKERS; m++) quad(order.length + m);
   const pieces = n;
   for (const i of order) {

@@ -16,8 +16,11 @@ export const SHADOW_MARGIN = 5;
 export const BLUR_RADII = [2, 1, 1] as const;
 /** The blurred alpha is strengthened by this, so the shadow is full at the cut edge. */
 const GAIN = 1.7;
-/** Cut-outs that cast none: long hair has nothing under it, and the hold ring is not paper. */
-export const NO_SHADOW: ReadonlySet<string> = new Set(['hairBack', 'marker']);
+/**
+ * Cut-outs that cast none: long hair has nothing under it, the hold ring is not paper, and the
+ * card's edge is the puppet itself seen end on.
+ */
+export const NO_SHADOW: ReadonlySet<string> = new Set(['hairBack', 'marker', 'edge']);
 
 /** Where one cut-out's shadow is on the sheet. */
 export interface ShadowCell {

@@ -67,6 +67,8 @@ import { addSunShade } from './sunMaterial.ts';
 import { Spotlight } from './spotlight.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { makeQuads, poseQuads, type Costume, type Quad } from './costume.ts';
+import { turnMesh, turnQuads } from './turnDraw.ts';
+import { turnWidth } from './turn.ts';
 import { SKIRT_COLS, SKIRT_ROWS, skirtRowY } from './skirt.ts';
 import { dressSlot, poseOf, type StageSim } from './stageSim.ts';
 import {
@@ -1561,6 +1563,8 @@ export class StageRenderer {
     const pos = rig.pos.array as Float32Array;
     const uv = rig.uv.array as Float32Array;
     const posed = poseQuads(rig.costume, p, place, rig.quads);
+    const width = turnWidth(p.turn.x);
+    const keep = turnQuads(rig.costume, p, posed, width);
     for (let i = 0; i < posed.length; i++) {
       const q = posed[i] as Quad;
       const z = p.planeZ + q.layer * LAYER_Z;
@@ -1599,6 +1603,8 @@ export class StageRenderer {
       writeCorners(pos, q, h?.x ?? 0, h?.y ?? 0, 0, -r, r, -r, r, p.planeZ + (h ? 0.3 : 0));
       cellUvs(uv, q, rig.rects.marker as Rect, false);
     }
+    turnMesh(pos, rig.costume, p, posed, width, keep, p.planeZ + 16 * LAYER_Z);
+    cellUvs(uv, posed.length + MARKERS, rig.rects.edge as Rect, false);
     rig.pos.needsUpdate = true;
     rig.uv.needsUpdate = true;
 

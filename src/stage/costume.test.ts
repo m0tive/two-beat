@@ -85,7 +85,7 @@ describe('costumes', () => {
     }
   });
 
-  it('mirrors extras with the facing, and leaves the legs unflipped', () => {
+  it('mirrors extras and legs with the facing', () => {
     const c = by('Lady');
     const right = settled(c, 1);
     const left = settled(c, -1);
@@ -94,7 +94,7 @@ describe('costumes', () => {
     expect(a.flip).toBe(false);
     expect(b.flip).toBe(true);
     expect(b.x0).toBeCloseTo(-a.x1, 1);
-    expect(pose(c, left).filter((q) => q.cell === 'thigh' && q.flip)).toHaveLength(0);
+    expect(pose(c, left).filter((q) => q.cell === 'thigh' && q.flip)).toHaveLength(2);
   });
 });
 
@@ -149,13 +149,16 @@ describe('odd limbs', () => {
     return PARTS.map((s, i) => [s.id, q[i]?.cell] as const);
   };
 
-  it('keeps an arm’s colour on the actual arm through a turn, and the legs where they are', () => {
+  it('keeps each limb’s colour on the actual limb through a turn, legs included', () => {
     const right = Object.fromEntries(cellsAt(1));
     const left = Object.fromEntries(cellsAt(-1));
-    // A turn moves each arm to the other shoulder, so its art goes with it.
+    // A turn moves each limb to the other side, so its art goes with it.
     expect(left.upperArmL).toBe(right.upperArmR);
     expect(left.foreArmR).toBe(right.foreArmL);
     expect(right.upperArmL).not.toBe(right.upperArmR);
-    for (const leg of ['thighL', 'shinR', 'footL', 'footR']) expect(left[leg]).toBe(right[leg]);
+    expect(left.thighL).toBe(right.thighR);
+    expect(left.shinR).toBe(right.shinL);
+    expect(left.footL).toBe(right.footR);
+    expect(right.thighL).not.toBe(right.thighR);
   });
 });

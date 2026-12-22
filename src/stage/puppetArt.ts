@@ -3,6 +3,7 @@
  * margin between cells for the mips, and painted in crayon. (The actors appear once it is ready.)
  */
 import { ell, makeCanvas, stroke, dab, type Pt } from './crayon.ts';
+import { cut } from './wardrobe/ink.ts';
 import { costumeCells, type Box, type CellArt, type Costume } from './costume.ts';
 import { makeRng } from './rng.ts';
 
@@ -29,10 +30,31 @@ const MARKER: CellArt = {
 };
 const MARKER_BOX: Box = { l: -0.16, r: 0.16, b: -0.16, t: 0.16 };
 
+/** The card's cut edge, seen as a puppet turns: a pale sliver with pointed ends, in every atlas. */
+const EDGE: CellArt = {
+  seed: 11,
+  ppu: 100,
+  draw(ctx, rng) {
+    const sliver: Pt[] = [
+      [0, -100],
+      [7, -84],
+      [8, 0],
+      [7, 84],
+      [0, 100],
+      [-7, 84],
+      [-8, 0],
+      [-7, -84],
+    ];
+    cut(ctx, sliver, '#f1e4c4', rng, { gap: 30, step: 40, amp: 0.4 });
+    stroke(ctx, [sliver[1] as Pt, [6, 0], sliver[3] as Pt], '#bfa57a', 3, rng, 0.9, 1);
+  },
+};
+const EDGE_BOX: Box = { l: -0.04, r: 0.04, b: -0.5, t: 0.5 };
+
 function cellsOf(costume: Costume): { name: string; box: Box; art: CellArt }[] {
-  const boxes = { ...costumeCells(costume), marker: MARKER_BOX };
+  const boxes = { ...costumeCells(costume), marker: MARKER_BOX, edge: EDGE_BOX };
   return Object.entries(boxes).map(([name, box]) => {
-    const art = name === 'marker' ? MARKER : costume.cells[name];
+    const art = name === 'marker' ? MARKER : name === 'edge' ? EDGE : costume.cells[name];
     if (!art) throw new Error(`${costume.name} has no art for ${name}`);
     return { name, box, art };
   });

@@ -284,7 +284,10 @@ function applyDrags(sim: StageSim): void {
     const tx = w.x + d.grabDX;
     const ty = w.y + d.grabDY;
     if (d.part === 'torso') setTorsoTarget(p, tx, ty);
-    else holdLimb(p, d.part, tx, ty);
+    else {
+      holdLimb(p, d.part, tx, ty);
+      p.limbs[d.part].finger = true;
+    }
   }
 }
 
@@ -294,6 +297,7 @@ function finishDrag(sim: StageSim, d: Drag): void {
   if (d.part === 'torso') settleTorso(p);
   else {
     const l = p.limbs[d.part];
+    l.finger = false;
     // A foot let go near the boards lands on them.
     if (l.hold && l.kind === 'leg' && l.hold.y < ANKLE_H + 0.3) l.hold.y = ANKLE_H;
   }

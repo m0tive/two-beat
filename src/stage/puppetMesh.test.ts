@@ -33,7 +33,8 @@ describe('puppet mesh', () => {
       const skirt = costume.extras.some((e) => e.slot === 'skirt') ? 1 : 0;
       const long = costume.extras.some((e) => e.slot === 'hairBack') ? 1 : 0;
       const grid = SKIRT_COLS * SKIRT_ROWS * 6;
-      expect(pieces).toBe((count - skirt + MARKERS) * 6 + skirt * grid);
+      // One quad more than the cut-outs and rings: the card's edge for a turn.
+      expect(pieces).toBe((count - skirt + MARKERS + 1) * 6 + skirt * grid);
       expect(shadows).toBe((count - skirt - long) * 6 + skirt * grid);
       for (let i = 0; i < pieces + shadows; i++) expect(index[i]).toBeLessThan(VERTS);
       // The hold rings are the last pieces, so they stay on top.
