@@ -11,10 +11,24 @@
  *   gl-canvas=cpu|gpu                where 2D canvases are painted (default cpu): `cpu` asks for
  *                                    willReadFrequently, so the browser keeps them in main memory
  *                                    and uploading them needs no slow read back from the GPU
+ *   grass=flat|mown|tufts            the lawn (default flat, as before): `mown` is a better baked
+ *                                    lawn (stripes, mottling, fine blades, sharper); `tufts` adds
+ *                                    instanced cards of grass tufts and daisies on top of it
+ *   grass-n=<count>                  how many tuft cards (default 1200, 0 to 20000)
+ *   box=frame|open|flaps             the box front (not a GL switch, but read the same way): the
+ *                                    full frame, open at the top and the front, or
+ *                                    only the top bar dropped (default; DESIGN section 15)
  */
 export type TexMode = 'canvas' | 'bitmap' | 'data';
 export type CompileMode = 'async' | 'sync' | 'lazy';
 export type CanvasMode = 'cpu' | 'gpu';
+export type GrassMode = 'flat' | 'mown' | 'tufts';
+
+/** Tuft cards when `grass=tufts` and no `grass-n` is given. */
+export const DEFAULT_GRASS_N = 1200;
+export const MAX_GRASS_N = 20000;
+export const BOX_VARIANTS = ['frame', 'open', 'flaps'] as const;
+export type BoxVariant = (typeof BOX_VARIANTS)[number];
 
 export interface GlOptions {
   mips: boolean;
@@ -24,6 +38,12 @@ export interface GlOptions {
   pr: number | null;
   /** Where 2D canvases are painted (see gl-canvas above). */
   canvas: CanvasMode;
+  /** Which box front to build. */
+  box: BoxVariant;
+  /** Lawn style (see grass above). */
+  grass: GrassMode;
+  /** Tuft card count override, or null for the default. */
+  grassN: number | null;
 }
 
 export const DEFAULT_GL_OPTIONS: GlOptions = {
@@ -32,6 +52,9 @@ export const DEFAULT_GL_OPTIONS: GlOptions = {
   compile: 'async',
   pr: null,
   canvas: 'cpu',
+  box: 'flaps',
+  grass: 'flat',
+  grassN: null,
 };
 
 const pick = <T extends string>(v: string | null, allowed: readonly T[], dflt: T): T =>
@@ -41,11 +64,16 @@ const pick = <T extends string>(v: string | null, allowed: readonly T[], dflt: T
 export function parseGlOptions(query: string): GlOptions {
   const q = new URLSearchParams(query.replace(/^[?]/, ''));
   const pr = Number(q.get('gl-pr'));
+  const gnRaw = q.get('grass-n') ?? '';
+  const gn = Number(gnRaw);
   return {
     mips: q.get('gl-mips') !== '0',
     tex: pick(q.get('gl-tex'), ['canvas', 'bitmap', 'data'], 'canvas'),
     compile: pick(q.get('gl-compile'), ['async', 'sync', 'lazy'], 'async'),
     canvas: pick(q.get('gl-canvas'), ['cpu', 'gpu'], 'cpu'),
+    box: pick(q.get('box'), BOX_VARIANTS, 'flaps'),
+    grass: pick(q.get('grass'), ['flat', 'mown', 'tufts'], 'flat'),
+    grassN: /^\d+$/.test(gnRaw) && gn <= MAX_GRASS_N ? gn : null,
     pr: q.has('gl-pr') && Number.isFinite(pr) && pr >= 0.5 && pr <= 4 ? pr : null,
   };
 }
@@ -57,5 +85,5 @@ export function readGlOptions(loc: { search: string; hash: string } = window.loc
 }
 
 export function describeGlOptions(o: GlOptions): string {
-  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas}`;
+  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas} box=${o.box} grass=${o.grass} grass-n=${o.grassN ?? 'auto'}`;
 }

@@ -29,6 +29,8 @@ export const BOX = {
   sideMargin: 0.6 * U,
   topMargin: 0.3 * U,
   lip: 0.4 * U,
+  /** `?box=open` only: how far the front lip rises above the floor (so the lip is 0.5 actors tall in all). */
+  lipRise: 0.1 * U,
   /** Card thickness: the cut edge of the opening, and the wall thickness seen on the rim. */
   thick: 0.1 * U,
 } as const;

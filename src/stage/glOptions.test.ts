@@ -13,22 +13,44 @@ describe('glOptions', () => {
 
   it('reads every switch', () => {
     expect(
-      parseGlOptions('?gl-mips=0&gl-tex=bitmap&gl-compile=sync&gl-pr=1&gl-canvas=gpu'),
+      parseGlOptions(
+        '?gl-mips=0&gl-tex=bitmap&gl-compile=sync&gl-pr=1&gl-canvas=gpu&grass=tufts&grass-n=300',
+      ),
     ).toEqual({
       mips: false,
       canvas: 'gpu',
       tex: 'bitmap',
       compile: 'sync',
       pr: 1,
+      box: 'flaps',
+      grass: 'tufts',
+      grassN: 300,
     });
     expect(parseGlOptions('gl-tex=data&gl-compile=lazy').tex).toBe('data');
   });
 
+  it('reads the box variant, and falls back to the flaps', () => {
+    expect(parseGlOptions('box=open').box).toBe('open');
+    expect(parseGlOptions('?box=flaps').box).toBe('flaps');
+    expect(parseGlOptions('box=lid').box).toBe('flaps');
+    expect(readGlOptions({ search: '', hash: '#/m1?box=open' }).box).toBe('open');
+  });
+
   it('ignores bad values', () => {
-    const o = parseGlOptions('gl-tex=nope&gl-compile=later&gl-pr=abc&gl-mips=2&gl-canvas=x');
+    const o = parseGlOptions(
+      'gl-tex=nope&gl-compile=later&gl-pr=abc&gl-mips=2&gl-canvas=x&grass=lush&grass-n=lots',
+    );
     expect(o).toEqual(DEFAULT_GL_OPTIONS);
     expect(parseGlOptions('gl-pr=0').pr).toBeNull();
     expect(parseGlOptions('gl-pr=99').pr).toBeNull();
+    expect(parseGlOptions('grass=lush&grass-n=lots')).toEqual(DEFAULT_GL_OPTIONS);
+    for (const bad of ['-3', '99999', '1.5', ''])
+      expect(parseGlOptions(`grass-n=${bad}`).grassN).toBeNull();
+    expect(parseGlOptions('grass-n=0').grassN).toBe(0);
+    expect(parseGlOptions('grass-n=-3').grassN).toBeNull();
+    expect(parseGlOptions('grass-n=99999').grassN).toBeNull();
+    expect(parseGlOptions('grass-n=1.5').grassN).toBeNull();
+    expect(parseGlOptions('grass-n=0').grassN).toBe(0);
   });
 
   it('finds the query before the hash or inside the hash route', () => {
@@ -36,9 +58,14 @@ describe('glOptions', () => {
     expect(readGlOptions({ search: '', hash: '#/m1?gl-compile=sync' }).compile).toBe('sync');
   });
 
+  it('reads the grass switches from the hash route', () => {
+    const o = readGlOptions({ search: '', hash: '#/m1?grass=mown' });
+    expect(o.grass).toBe('mown');
+  });
+
   it('describes the options for the debug panel', () => {
     expect(describeGlOptions(DEFAULT_GL_OPTIONS)).toBe(
-      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu',
+      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu box=flaps grass=flat grass-n=auto',
     );
   });
 });
