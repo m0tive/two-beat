@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GRASS, glslColor } from './grassPalette.ts';
 import { BAKE_FRAG, COMMON, VERT } from './shaders.ts';
-import { FLOOR_SHADE } from './sun.ts';
+import { SUN_GLSL } from './sun.ts';
 
 describe('bake shaders', () => {
   it('are one program with a mode per bake, so only one program is compiled', () => {
@@ -42,7 +42,8 @@ describe('bake shaders', () => {
   });
 
   it('shades the floor beside the right wall from the one sun', () => {
-    expect(BAKE_FRAG).toContain(`SUN_REACH = ${FLOOR_SHADE.reach.toFixed(3)}`);
+    expect(BAKE_FRAG).toContain(SUN_GLSL);
+    expect(BAKE_FRAG).toContain('sunDistance(vec3(');
   });
 
   it('has a plain pass-through vertex shader', () => {

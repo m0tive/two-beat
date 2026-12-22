@@ -10,7 +10,8 @@
  */
 
 import { GRASS, glslColor } from './grassPalette.ts';
-import { FLOOR_SHADE } from './sun.ts';
+import { floorRect } from './boxGeometry.ts';
+import { SHADE_RGB, SUN_GLSL } from './sun.ts';
 
 export const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -142,7 +143,7 @@ vec3 cardTone(vec2 uv, float wear) {
  * 3 garden, 5 the corrugated cut edge. The bakes: a tileable sheet of cardboard (512 px = 8 world units); the floor of the box with
  * boards drawn in pencil (front to back, varied widths, wobbly lines, a tint each, staggered seams;
  * v = 0 is the front edge); the out-of-focus lawn with the box's shadow; the soft far garden with
- * sky and house. uSize: the floor in world units. uLawn: half width, front z, back z, and (w > 0.5) a
+ * sky and house. uSize: the floor in world units. uFlap.x: the front flap's inner edge. uLawn: half width, front z, back z, and (w > 0.5) a
  * repeating lawn tile instead of the whole lawn. uBox: footprint.
  * (The ground at the foot of the box in the grass modes is painted on a canvas, see boxFoot.ts.)
  */
@@ -152,6 +153,7 @@ uniform int uMode;
 uniform vec2 uSize;
 uniform vec4 uLawn;
 uniform vec4 uBox;
+uniform vec2 uFlap;
 
 vec4 bakeCard() {
   return vec4(toLinear(cardTone(vUv, 1.0)), 1.0);
@@ -159,10 +161,7 @@ vec4 bakeCard() {
 
 
 const float BOARD_W = 1.5;
-const float SUN_REACH = ${FLOOR_SHADE.reach.toFixed(3)};
-const float SUN_SLOPE = ${(FLOOR_SHADE.slant / FLOOR_SHADE.reach).toFixed(3)};
-const float FLAP_W = ${FLOOR_SHADE.flap.toFixed(3)};
-float jit(float i) {
+${SUN_GLSL}float jit(float i) {
   return (h21(vec2(i, 17.0)) - 0.5) * 0.62;
 }
 vec4 bakeFloor() {
@@ -203,20 +202,14 @@ vec4 bakeFloor() {
   float seamOn = step(0.25, h21(vec2(id, row)));
   float seam = (1.0 - smoothstep(0.01, 0.028, dSeam)) * seamOn;
   c = mix(c, CHARCOAL, seam * (0.2 + 0.3 * pencil));
-  // The sun is on the right and a little in front: the right wall throws a flat shade on the floor,
-  // its leading edge slanting back from the front corner. A thin flat contact tone lies along the
-  // left and back walls. Flat paint with ragged edges, no ramps.
+  // The right wall and the flap beside it throw a flat shade on the floor: the same test as the
+  // actors and scenery use (sun.ts), so one edge runs from the floor up over them. A thin flat
+  // contact tone lies along the left and back walls. Flat paint with ragged edges, no ramps.
+  float sunD = sunDistance(vec3(p.x - uSize.x * 0.5, 0.0, ${floorRect().zFront.toFixed(3)} - p.y), uFlap.x);
+  float wallShade = 1.0 - smoothstep(-0.025, 0.025, sunD);
+  c *= mix(vec3(1.0), vec3(${SHADE_RGB.join(', ')}), wallShade);
   float rag = (vnoise(vec2(p.y * 2.3, p.x * 2.3), vec2(4096.0)) - 0.5) * 0.22 +
     (vnoise(p * 7.0 + 3.0, vec2(4096.0)) - 0.5) * 0.09;
-  float fromRight = uSize.x - p.x + rag;
-  float wallShade = (1.0 - smoothstep(-0.02, 0.02, fromRight - SUN_REACH)) *
-    smoothstep(-0.02, 0.02, p.y + rag - fromRight * SUN_SLOPE);
-  // The front flap right of the opening: its inner edge cast back and to the left, as a slanted
-  // wedge reaching further in than the wall's shade.
-  float flapShade = (1.0 - smoothstep(-0.02, 0.02, fromRight - p.y / SUN_SLOPE - FLAP_W)) *
-    (1.0 - smoothstep(-0.02, 0.02, p.y + rag - SUN_REACH * SUN_SLOPE));
-  wallShade = max(wallShade, flapShade);
-  c *= mix(vec3(1.0), vec3(0.868, 0.876, 0.896), wallShade);
   float contact = max(
     1.0 - smoothstep(-0.02, 0.02, p.x + rag * 1.5 - 0.3),
     1.0 - smoothstep(-0.02, 0.02, uSize.y - p.y + rag * 1.5 - 0.35));

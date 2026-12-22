@@ -55,7 +55,8 @@ import {
 } from './puppetArt.ts';
 import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
 import { drawBoxFoot, footQuads } from './boxFoot.ts';
-import { FOOT_SHIFT } from './sun.ts';
+import { blobStrength, flapEdge, FOOT_SHIFT, sunDistance } from './sun.ts';
+import { addSunShade } from './sunMaterial.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { PARTS, type PartSpec } from './skeleton.ts';
 import { poseOf, type StageSim } from './stageSim.ts';
@@ -298,6 +299,9 @@ export class StageRenderer {
   private fades: Record<GroupId, Fade[]> = { box: [], scenery: [], actors: [] };
   private fadeOf = new Map<MeshBasicMaterial, Fade>();
   private baker: Baker;
+  /** The front flap's inner edge (see sun.ts), and whether actors and scenery are shaded. */
+  private flapX: number;
+  private sunOn: boolean;
   private grass: GlOptions['grass'];
   /** Card-textured materials, waiting for the card bake. */
   private cardMats: Fade[] = [];
@@ -323,6 +327,8 @@ export class StageRenderer {
     const dpr = pixelRatioFor(ua, window.devicePixelRatio || 1, opts.pr);
     this.pixelRatio = dpr;
     this.grass = opts.grass;
+    this.flapX = flapEdge(opts.box);
+    this.sunOn = opts.sun;
     this.msaa = wantsMsaa(ua, dpr);
     this.renderer = timed(
       this.perf,
@@ -392,6 +398,16 @@ export class StageRenderer {
     this.fades[group].push(fade);
     this.fadeOf.set(mat, fade);
     return mat;
+  }
+
+  /** Shade a surface by the sun (unless `?sun=off`). */
+  private sunlit(mat: MeshBasicMaterial, planeZ?: number) {
+    if (this.sunOn) addSunShade(mat, this.flapX, planeZ);
+  }
+
+  /** How strong a soft floor shadow is at (x, z): fainter where the floor is already in shade. */
+  private blobAt(x: number, z: number): number {
+    return this.sunOn ? blobStrength(sunDistance(x, 0, z, this.flapX)) : 1;
   }
 
   private addMesh(group: GroupId, geo: BufferGeometry, mat: Material, name: string): Mesh {
@@ -514,7 +530,7 @@ export class StageRenderer {
         () => {},
       );
       // Inner walls: the left one faces the sun, the right one is turned away from it.
-      this.cardSurface(
+      const wall = this.cardSurface(
         quadGeo(
           [
             [sx * IW, 0, 0],
@@ -530,6 +546,7 @@ export class StageRenderer {
         `inner wall ${sx}`,
         () => {},
       );
+      if (sx > 0) this.sunlit(wall.material as MeshBasicMaterial);
       // Rim of the side wall.
       topFace(
         [
@@ -692,7 +709,7 @@ export class StageRenderer {
       mips: this.opts.mips,
       width: BAKE.floor.w,
       height: BAKE.floor.h,
-      uniforms: { uSize: [2 * fr.halfW, fr.depth] },
+      uniforms: { uSize: [2 * fr.halfW, fr.depth], uFlap: [this.flapX, 0] },
       aniso: 8,
     });
     this.baker.add({
@@ -722,6 +739,7 @@ export class StageRenderer {
     for (const piece of SCENERY) {
       const key = textureKey(piece);
       const mat = this.basic('scenery', FLAT_COLOUR[piece.kind], piece.tint, { alphaTest: 0.45 });
+      this.sunlit(mat);
       const mesh = this.addMesh('scenery', new PlaneGeometry(piece.w, piece.h), mat, piece.id);
       mesh.position.set(piece.x, piece.y + piece.h / 2, piece.z);
       mesh.rotation.set(0, piece.yaw, piece.tilt, 'YXZ');
@@ -731,7 +749,8 @@ export class StageRenderer {
       this.slots.set(key, list);
       if (piece.kind === 'backwall') continue;
       // A soft shadow on the floor and (for flats on the floor) a kraft tab they stand in.
-      const shMat = this.basic('scenery', '#ffffff', 1, { transparent: true, alpha: 0.5 });
+      const alpha = 0.5 * this.blobAt(piece.x + FOOT_SHIFT.x, piece.z);
+      const shMat = this.basic('scenery', '#ffffff', 1, { transparent: true, alpha });
       shMat.map = this.shadowTex;
       this.textured(shMat);
       shMat.polygonOffset = true;
@@ -745,7 +764,7 @@ export class StageRenderer {
       sh.rotation.set(-Math.PI / 2, piece.yaw, 0, 'YXZ');
       sh.position.set(piece.x + FOOT_SHIFT.x, 0.011, piece.z + FOOT_SHIFT.z + 0.1);
       if (piece.layer === 'backdrop') continue;
-      this.cardSurface(
+      const tab = this.cardSurface(
         new PlaneGeometry(Math.min(piece.w * 0.6, 2.2), 0.28 * U),
         1.08,
         `${piece.id} tab`,
@@ -756,6 +775,7 @@ export class StageRenderer {
         },
         'scenery',
       );
+      this.sunlit(tab.material as MeshBasicMaterial);
     }
   }
 
@@ -1326,6 +1346,7 @@ export class StageRenderer {
     geo.setIndex(new BufferAttribute(index, 1));
     const mat = this.basic('actors', '#ffffff', 1, { alphaTest: 0.42, side: DoubleSide });
     mat.alphaToCoverage = this.msaa;
+    this.sunlit(mat, p.planeZ);
     const mesh = new Mesh(geo, mat);
     mesh.frustumCulled = false;
     this.groups.actors.add(mesh);
@@ -1499,7 +1520,8 @@ export class StageRenderer {
     rig.shadow.position.set(p.x.x + FOOT_SHIFT.x * away, 0.01, p.planeZ + FOOT_SHIFT.z * away);
     const k = 1 / (1 + lift * 0.5);
     rig.shadow.scale.set(2.8 * k, 1.3 * k, 1);
-    (rig.shadow.material as MeshBasicMaterial).opacity = k;
+    (rig.shadow.material as MeshBasicMaterial).opacity =
+      k * this.blobAt(rig.shadow.position.x, p.planeZ);
   }
 
   /**

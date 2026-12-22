@@ -27,6 +27,7 @@ describe('glOptions', () => {
       grassN: 300,
       garden: true,
       edge: 'parallax',
+      sun: true,
     });
     expect(parseGlOptions('gl-tex=data&gl-compile=lazy').tex).toBe('data');
   });
@@ -50,6 +51,14 @@ describe('glOptions', () => {
   it('reads the edge mode, and falls back to the parallax', () => {
     expect(parseGlOptions('edge=flat').edge).toBe('flat');
     expect(parseGlOptions('edge=deep').edge).toBe('parallax');
+  });
+
+  it('reads the sun switch, on by default', () => {
+    expect(parseGlOptions('').sun).toBe(true);
+    expect(parseGlOptions('sun=off').sun).toBe(false);
+    expect(parseGlOptions('sun=maybe').sun).toBe(true);
+    expect(readGlOptions({ search: '', hash: '#/m1?sun=off' }).sun).toBe(false);
+    expect(describeGlOptions(parseGlOptions('sun=off'))).toContain('sun=off');
   });
 
   it('ignores bad values', () => {
@@ -81,7 +90,7 @@ describe('glOptions', () => {
 
   it('describes the options for the debug panel', () => {
     expect(describeGlOptions(DEFAULT_GL_OPTIONS)).toBe(
-      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu box=flaps grass=tufts grass-n=auto garden=on edge=parallax',
+      'gl-mips=1 gl-tex=canvas gl-compile=async gl-pr=auto gl-canvas=cpu box=flaps grass=tufts grass-n=auto garden=on edge=parallax sun=on',
     );
   });
 });

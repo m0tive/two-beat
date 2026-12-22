@@ -28,7 +28,7 @@ export interface BakeSpec {
   mode: number;
   width: number;
   height: number;
-  /** Uniform values for this bake (uSize, uLawn, uBox). */
+  /** Uniform values for this bake (uSize, uLawn, uBox, uFlap). */
   uniforms?: Record<string, number[]>;
   /** The texture repeats (the shader must be periodic). */
   repeat?: boolean;
@@ -58,6 +58,7 @@ export class Baker {
         uSize: { value: [1, 1] },
         uLawn: { value: [1, 1, 1, 1] },
         uBox: { value: [0, 0, 0, 0] },
+        uFlap: { value: [0, 0] },
       },
       depthTest: false,
       depthWrite: false,
