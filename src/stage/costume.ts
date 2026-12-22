@@ -16,6 +16,7 @@ import {
   type Side,
 } from './skeleton.ts';
 import type { PuppetState } from './puppetSim.ts';
+import { shapeSkirt, SKIRT_VERTS } from './skirt.ts';
 
 /** A cut-out's quad relative to its pivot, world units, y up, drawn facing right. */
 export interface Box {
@@ -158,12 +159,14 @@ export interface Quad {
   layer: number;
   cell: string;
   flip: boolean;
+  /** A skirt is drawn as this grid (x, y pairs, see skirt.ts) instead of the quad. */
+  grid: Float32Array | null;
 }
 
 export const quadCount = (costume: Costume): number => PARTS.length + costume.extras.length;
 
 export const makeQuads = (costume: Costume): Quad[] =>
-  Array.from({ length: quadCount(costume) }, () => ({
+  Array.from({ length: quadCount(costume) }, (_, i) => ({
     x: 0,
     y: 0,
     rot: 0,
@@ -174,6 +177,8 @@ export const makeQuads = (costume: Costume): Quad[] =>
     layer: 0,
     cell: '',
     flip: false,
+    grid:
+      costume.extras[i - PARTS.length]?.slot === 'skirt' ? new Float32Array(SKIRT_VERTS * 2) : null,
   }));
 
 /** Set the quad's local extent from a box, mirrored or squashed sideways by `f` (-1..1). */
@@ -245,6 +250,7 @@ export function poseQuads(
     q.x = from.x + e.x * f * c - e.y * s;
     q.y = from.y + e.x * f * s + e.y * c;
     q.rot = e.dangle ? rot + p.dangle.x : rot;
+    if (q.grid) shapeSkirt(e.box, q, rot, p.look, place, q.grid);
   }
   return quads;
 }

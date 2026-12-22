@@ -48,8 +48,9 @@ import { drawBoxFoot, footQuads } from './boxFoot.ts';
 import { blobStrength, flapEdge, FOOT_SHIFT, sunDistance } from './sun.ts';
 import { addSunShade } from './sunMaterial.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
-import { makeQuads, poseQuads, quadCount, SLOTS, type Costume, type Quad } from './costume.ts';
+import { makeQuads, poseQuads, SLOTS, type Costume, type Quad } from './costume.ts';
 import { PARTS } from './skeleton.ts';
+import { SKIRT_COLS, SKIRT_ROWS, SKIRT_VERTS, skirtRowY } from './skirt.ts';
 import { dressSlot, poseOf, type StageSim } from './stageSim.ts';
 import { bitmapTexture, dataTexture, readPixels, toTexture, type PixelSource } from './textures.ts';
 import {
@@ -157,8 +158,17 @@ interface PuppetRig {
 const MARKERS = LIMB_IDS.length;
 /** Room for every part, one extra per slot and the markers, so any costume fits the same mesh. */
 const MAX_QUADS = PARTS.length + Object.keys(SLOTS).length + MARKERS;
+/** A skirt's grid: its vertices follow the quads', its indices come first (skipped if unused). */
+const GRID_VERT = MAX_QUADS * 4;
+const GRID_INDICES = SKIRT_COLS * SKIRT_ROWS * 6;
 
 type BakeName = keyof typeof BAKE;
+
+/** Draw the quads this costume uses (and the markers), and the grid if one of them is a skirt. */
+function setDrawn(geo: BufferGeometry, quads: Quad[]): void {
+  const start = quads.some((q) => q.grid) ? 0 : GRID_INDICES;
+  geo.setDrawRange(start, GRID_INDICES - start + (quads.length + MARKERS) * 6);
+}
 
 /** A soft dark blob, used for every shadow on the floor. */
 function shadowCanvas(): HTMLCanvasElement {
@@ -1323,13 +1333,20 @@ export class StageRenderer {
   private buildPuppet(p: PuppetState, costume: Costume): PuppetRig {
     const quads = MAX_QUADS;
     const geo = this.track(new BufferGeometry());
-    const pos = new BufferAttribute(new Float32Array(quads * 12), 3);
-    const uv = new BufferAttribute(new Float32Array(quads * 8), 2);
+    const verts = GRID_VERT + SKIRT_VERTS;
+    const pos = new BufferAttribute(new Float32Array(verts * 3), 3);
+    const uv = new BufferAttribute(new Float32Array(verts * 2), 2);
     pos.setUsage(35048);
     uv.setUsage(35048);
-    const index = new Uint16Array(quads * 6);
+    const index = new Uint16Array(GRID_INDICES + quads * 6);
+    for (let row = 0; row < SKIRT_ROWS; row++)
+      for (let col = 0; col < SKIRT_COLS; col++) {
+        const a = GRID_VERT + row * (SKIRT_COLS + 1) + col;
+        const b = a + SKIRT_COLS + 1;
+        index.set([b, b + 1, a + 1, b, a + 1, a], (row * SKIRT_COLS + col) * 6);
+      }
     for (let q = 0; q < quads; q++)
-      index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+      index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], GRID_INDICES + q * 6);
     geo.setAttribute('position', pos);
     geo.setAttribute('uv', uv);
     geo.setIndex(new BufferAttribute(index, 1));
@@ -1356,7 +1373,7 @@ export class StageRenderer {
     this.groups.actors.add(shadow);
     const rects = atlasRects(costume);
     const posed = makeQuads(costume);
-    geo.setDrawRange(0, (quadCount(costume) + MARKERS) * 6);
+    setDrawn(geo, posed);
     return { mesh, pos, uv, rects, shadow, name: p.name, costume, quads: posed, mat };
   }
 
@@ -1381,7 +1398,7 @@ export class StageRenderer {
     rig.name = costume.name;
     rig.rects = atlas.rects;
     rig.quads = makeQuads(costume);
-    rig.mesh.geometry.setDrawRange(0, (quadCount(costume) + MARKERS) * 6);
+    setDrawn(rig.mesh.geometry, rig.quads);
     dressSlot(this.sim, slot, costume);
     this.note(`dress ${costume.name}`, t0);
     this.dirty = true;
@@ -1486,6 +1503,11 @@ export class StageRenderer {
     for (let i = 0; i < posed.length; i++) {
       const q = posed[i] as Quad;
       const z = p.planeZ + q.layer * LAYER_Z;
+      if (q.grid) {
+        this.writeSkirt(rig, q, z);
+        writeQuad(i, 0, 0, 0, 0, 0, 0, 0, z, q.cell, false);
+        continue;
+      }
       writeQuad(i, q.x, q.y, q.rot, q.x0, q.x1, q.y0, q.y1, z, q.cell, q.flip);
     }
     // Hold markers: a pink ring where a limb is pinned to the world.
@@ -1506,6 +1528,28 @@ export class StageRenderer {
     rig.shadow.scale.set(2.8 * k, 1.3 * k, 1);
     (rig.shadow.material as MeshBasicMaterial).opacity =
       k * this.blobAt(rig.shadow.position.x, p.planeZ);
+  }
+
+  /** A skirt's grid: the shaped vertices, with its atlas cell spread over them as cut. */
+  private writeSkirt(rig: PuppetRig, q: Quad, z: number) {
+    const grid = q.grid as Float32Array;
+    const pos = rig.pos.array as Float32Array;
+    const uv = rig.uv.array as Float32Array;
+    const r = rig.rects[q.cell] as Rect;
+    const height = q.y1 - q.y0;
+    for (let row = 0; row <= SKIRT_ROWS; row++) {
+      // The cell's top is the box's top; rows are spaced in the box's own units.
+      const down = (q.y1 - skirtRowY(q.y0, q.y1, row)) / height;
+      for (let col = 0; col <= SKIRT_COLS; col++) {
+        const i = row * (SKIRT_COLS + 1) + col;
+        const v = GRID_VERT + i;
+        pos[v * 3] = grid[i * 2] as number;
+        pos[v * 3 + 1] = grid[i * 2 + 1] as number;
+        pos[v * 3 + 2] = z;
+        uv[v * 2] = (r.x + (r.w * col) / SKIRT_COLS) / ATLAS;
+        uv[v * 2 + 1] = 1 - (r.y + r.h * down) / ATLAS;
+      }
+    }
   }
 
   /**
