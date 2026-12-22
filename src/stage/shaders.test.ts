@@ -4,7 +4,7 @@ import { BAKE_FRAG, COMMON, VERT } from './shaders.ts';
 
 describe('bake shaders', () => {
   it('are one program with a mode per bake, so only one program is compiled', () => {
-    for (const f of ['bakeCard', 'bakeFloor', 'bakeLawn', 'bakeGarden'])
+    for (const f of ['bakeCard', 'bakeEdge', 'bakeFloor', 'bakeLawn', 'bakeGarden'])
       expect(BAKE_FRAG).toContain(`vec4 ${f}()`);
     expect(BAKE_FRAG).toContain('uniform int uMode');
     expect(BAKE_FRAG.match(/void main\(/g)).toHaveLength(1);
@@ -14,7 +14,7 @@ describe('bake shaders', () => {
     expect(COMMON).toContain('float paperGrain(');
     expect(COMMON).toContain('uint ihash(');
     expect(COMMON).toContain('toLinear');
-    for (const f of ['bakeCard', 'bakeFloor', 'bakeLawn', 'bakeGarden'])
+    for (const f of ['bakeCard', 'bakeEdge', 'bakeFloor', 'bakeLawn', 'bakeGarden'])
       expect(BAKE_FRAG.slice(BAKE_FRAG.indexOf(`vec4 ${f}()`))).toContain('toLinear(');
   });
 

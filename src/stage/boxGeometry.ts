@@ -3,12 +3,39 @@
  * with the hand-cut opening, the cut edge, and a few helpers. World units, front of the box at
  * z = 0, floor at y = 0 (see set.ts).
  */
-import { BOX, RIM_Y } from './set.ts';
+import { BOX, INNER_HALF_W, RIM_Y } from './set.ts';
 import { makeRng } from './rng.ts';
 import type { BoxVariant } from './glOptions.ts';
 
 /** World units covered by one repeat of the card tile. */
 export const CARD_TILE = 8;
+
+/**
+ * The corrugated cut edge is one texture (see the `edge` bake): `EDGE_FLUTES` flutes along its
+ * length and the card's thickness across it. One flute is `FLUTE_PITCH` world units wide, so every
+ * cut edge and rim has the same flute size (about 1.25 card thicknesses per wave).
+ */
+export const EDGE_FLUTES = 16;
+export const FLUTE_PITCH = 1.25 * BOX.thick;
+/** World units along an edge covered by one repeat of the edge texture. */
+export const EDGE_TILE = EDGE_FLUTES * FLUTE_PITCH;
+
+/**
+ * The knife-cut top of the front lip stands this far above the floor line. It is never lower: the
+ * floor (see `floorRect`) starts behind the lip, and a cut that was level with the floor would be
+ * coplanar with it and flicker in the depth buffer.
+ */
+export const FLOOR_LIFT = 0.03;
+
+/**
+ * The floor of the box in world units: it starts behind the card thickness of the front lip (the lip
+ * top is the cut edge, not floor) and runs to the back wall.
+ */
+export function floorRect(): { halfW: number; zFront: number; zBack: number; depth: number } {
+  const zFront = -BOX.thick;
+  const zBack = -BOX.depth;
+  return { halfW: INNER_HALF_W, zFront, zBack, depth: zFront - zBack };
+}
 
 export interface Outline {
   /** x, y pairs around the opening, counter-clockwise seen from the audience. */
@@ -41,10 +68,11 @@ export function openingOutline(seed = 7, perEdge = 16, wobble = 0.09): Outline {
     }
   };
   // Bottom (left to right), right (up), top (right to left), left (down); normals point inward.
-  edge(-hw, 0, hw, 0, 0, 1);
-  edge(hw, 0, hw, h, -1, 0);
+  const f = FLOOR_LIFT;
+  edge(-hw, f, hw, f, 0, 1);
+  edge(hw, f, hw, h, -1, 0);
   edge(hw, h, -hw, h, 0, -1);
-  edge(-hw, h, -hw, 0, 1, 0);
+  edge(-hw, h, -hw, f, 1, 0);
   return { pts };
 }
 
@@ -71,8 +99,8 @@ export function cutEdge(
       );
     positions.set([x, y, 0], i * 3);
     positions.set([x, y, -BOX.thick], (n + i) * 3);
-    uv.set([run / 3, 0], i * 2);
-    uv.set([run / 3, 1], (n + i) * 2);
+    uv.set([run / EDGE_TILE, 0], i * 2);
+    uv.set([run / EDGE_TILE, 1], (n + i) * 2);
   }
   const index: number[] = [];
   for (let i = 0; i < (closed ? n : n - 1); i++) {
@@ -80,6 +108,31 @@ export function cutEdge(
     index.push(i, j, n + j, i, n + j, n + i);
   }
   return { positions, uv, index };
+}
+
+type V3 = readonly [number, number, number];
+
+/**
+ * UVs for a quad that shows the corrugated cut of a card sheet: u runs along the quad's long side
+ * (the length of the wall) at `1 / EDGE_TILE` per world unit, and v across its short side (the card
+ * thickness) from 0 to 1. `corners` go round the quad, as for `quadGeo`.
+ */
+export function rimUv(corners: readonly V3[]): Float32Array {
+  const [a, b, , d] = corners as [V3, V3, V3, V3];
+  const e1: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const e2: V3 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+  const l1 = Math.hypot(...e1);
+  const l2 = Math.hypot(...e2);
+  const [along, across, lAlong, lAcross] = l1 >= l2 ? [e1, e2, l1, l2] : [e2, e1, l2, l1];
+  const out = new Float32Array(corners.length * 2);
+  corners.forEach((c, i) => {
+    const r: V3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const u = (r[0] * along[0] + r[1] * along[1] + r[2] * along[2]) / lAlong;
+    const v = (r[0] * across[0] + r[1] * across[1] + r[2] * across[2]) / lAcross;
+    out[i * 2] = u / EDGE_TILE;
+    out[i * 2 + 1] = v / lAcross;
+  });
+  return out;
 }
 
 /**
@@ -227,4 +280,179 @@ export function decalSpots(variant: BoxVariant): DecalSpot[] {
     });
   }
   return spots;
+}
+
+/** Flat overlays that sell the box's weight: one vertex-coloured mesh, no extra passes. */
+export interface Cues {
+  /** Four corners per quad, x, y, z. */
+  positions: Float32Array;
+  /** r, g, b, a per vertex. */
+  colors: Float32Array;
+  index: number[];
+}
+
+/** Cream for the worn edge line and nicks, warm dark brown for seams and corner shade (never black). */
+const WORN: readonly [number, number, number] = [0.89, 0.69, 0.45];
+const SEAM: readonly [number, number, number] = [0.3, 0.17, 0.08];
+const SHADE: readonly [number, number, number] = [0.33, 0.19, 0.09];
+/** How far an overlay floats off the card it sits on (the depth buffer is coarse). */
+export const CUE_LIFT = 0.012;
+
+/**
+ * Construction cues as flat quads (every vertex of a quad has the same colour and alpha, so there
+ * are no blur ramps): a thin crisp dark seam where the front panel meets each side panel and under
+ * the rims, a thin crisp lighter line with small flat worn nicks along the outer edges and the
+ * bottom, and a flat darker tone with a ragged, brushy edge in the inside corners (where the side
+ * walls meet the floor and the back wall). Widths and offsets wander a little (seeded).
+ */
+export function constructionCues(variant: BoxVariant, seed = 5): Cues {
+  const rng = makeRng(seed);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const index: number[] = [];
+  const quad = (
+    pts: readonly [V3, V3, V3, V3],
+    rgb: readonly [number, number, number],
+    alpha: number,
+  ) => {
+    const base = pos.length / 3;
+    for (const p of pts) {
+      pos.push(p[0], p[1], p[2]);
+      col.push(rgb[0], rgb[1], rgb[2], alpha);
+    }
+    index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+  const lerp = (a: V3, b: V3, t: number): V3 => add(mul(a, 1 - t), mul(b, t));
+  const len = (a: V3, b: V3) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  /**
+   * A strip along a-b, `inward` (unit) from the line by `from` to `from + width`, in segments about
+   * `step` long whose width and offset wander by `wander` (fraction of the width).
+   */
+  const stroke = (
+    a: V3,
+    b: V3,
+    inward: V3,
+    from: number,
+    width: number,
+    wander: number,
+    step: number,
+    lift: V3,
+    rgb: readonly [number, number, number],
+    alpha: number,
+  ) => {
+    const n = Math.max(1, Math.round(len(a, b) / step));
+    let prev: [V3, V3] | null = null;
+    for (let i = 0; i <= n; i++) {
+      const p = add(lerp(a, b, i / n), lift);
+      const o = from + (rng() - 0.5) * wander * width;
+      const w = width * (1 + (rng() - 0.5) * 2 * wander);
+      const cur: [V3, V3] = [add(p, mul(inward, o)), add(p, mul(inward, o + w))];
+      if (prev) quad([prev[0], cur[0], cur[1], prev[1]], rgb, alpha);
+      prev = cur;
+    }
+  };
+  /** Small flat worn nicks scattered along a-b, hugging the edge. */
+  const nicks = (a: V3, b: V3, inward: V3, count: number, lift: V3) => {
+    const l = len(a, b);
+    const dir = mul([b[0] - a[0], b[1] - a[1], b[2] - a[2]], 1 / l);
+    for (let i = 0; i < count; i++) {
+      const p = add(add(a, mul(dir, rng() * (l - 0.3))), lift);
+      const w = 0.07 + rng() * 0.16;
+      const d = 0.03 + rng() * 0.06;
+      const skew = (rng() - 0.5) * 0.05;
+      const o = rng() * 0.05;
+      const p0 = add(p, mul(inward, o));
+      quad(
+        [
+          p0,
+          add(p0, mul(dir, w)),
+          add(add(p0, mul(dir, w * 0.8 + skew)), mul(inward, d)),
+          add(add(p0, mul(dir, skew)), mul(inward, d * 0.8)),
+        ],
+        WORN,
+        0.5,
+      );
+    }
+  };
+  /** A flat patch against a-b going `inward` up to `depth`, with a ragged far edge made of brush-wide steps. */
+  const patch = (
+    a: V3,
+    b: V3,
+    inward: V3,
+    depth: number,
+    lift: V3,
+    rgb: readonly [number, number, number],
+    alpha: number,
+  ) => {
+    const n = Math.max(1, Math.round(len(a, b) / 0.3));
+    let d0 = depth * (0.55 + rng() * 0.45);
+    for (let i = 0; i < n; i++) {
+      const d1 = depth * (0.55 + rng() * 0.45);
+      const p0 = add(lerp(a, b, i / n), lift);
+      const p1 = add(lerp(a, b, (i + 1) / n), lift);
+      quad([p0, p1, add(p1, mul(inward, d1)), add(p0, mul(inward, d0))], rgb, alpha);
+      d0 = d1;
+    }
+  };
+  const OW = OUTER.w / 2;
+  const IW = INNER_HALF_W;
+  const D = BOX.depth;
+  const T = BOX.thick;
+  const top = variant === 'open' ? lipTop(variant) : OUTER.yMax;
+  const bot = OUTER.yMin;
+  const zf: V3 = [0, 0, CUE_LIFT];
+  for (const sx of [-1, 1] as const) {
+    const sl: V3 = [sx * CUE_LIFT, 0, 0];
+    const il: V3 = [-sx * CUE_LIFT, 0, 0];
+    const c0: V3 = [sx * OW, bot, 0];
+    const c1: V3 = [sx * OW, top, 0];
+    const inX: V3 = [-sx, 0, 0];
+    const inZ: V3 = [0, 0, -1];
+    // The corner where the front panel meets the side panel: a dark stroke on each panel, then the
+    // worn line and nicks just inside it.
+    stroke(c0, c1, inX, 0, 0.035, 0.35, 0.5, zf, SEAM, 0.55);
+    stroke(c0, c1, inZ, 0, 0.035, 0.35, 0.5, sl, SEAM, 0.55);
+    stroke(c0, c1, inX, 0.06, 0.045, 0.45, 0.6, zf, WORN, 0.4);
+    stroke(c0, c1, inZ, 0.06, 0.045, 0.45, 0.6, sl, WORN, 0.4);
+    nicks(c0, c1, inX, 14, zf);
+    nicks(c0, c1, inZ, 14, sl);
+    if (variant !== 'open') {
+      // A dark line under the rim of the flap and of the side wall.
+      stroke(
+        [sx * OW, top, 0],
+        [sx * (BOX.openW / 2), top, 0],
+        [0, -1, 0],
+        0,
+        0.035,
+        0.35,
+        0.3,
+        zf,
+        SEAM,
+        0.45,
+      );
+      stroke(
+        [sx * OW, top, -D - T],
+        [sx * OW, top, 0],
+        [0, -1, 0],
+        0,
+        0.035,
+        0.35,
+        0.3,
+        sl,
+        SEAM,
+        0.45,
+      );
+    }
+    // Inside: flat shade where the wall meets the floor and the back wall, ragged on its far edge.
+    patch([sx * IW, 0, 0], [sx * IW, 0, -D], [0, 1, 0], 1.0, il, SHADE, 0.22);
+    patch([sx * IW, 0, -D], [sx * IW, top, -D], [0, 0, 1], 0.6, il, SHADE, 0.2);
+  }
+  // The bottom of the front panel: worn line and nicks.
+  const b0: V3 = [-OW, bot, 0];
+  const b1: V3 = [OW, bot, 0];
+  stroke(b0, b1, [0, 1, 0], 0.02, 0.045, 0.45, 0.6, zf, WORN, 0.4);
+  nicks(b0, b1, [0, 1, 0], 22, zf);
+  return { positions: new Float32Array(pos), colors: new Float32Array(col), index };
 }
