@@ -11,6 +11,13 @@ const stop = (e: Event) => {
   if (e.cancelable) e.preventDefault();
 };
 
+/** A touch drag inside an element marked `data-touch-scroll` is left to scroll it. */
+const stopUnlessScrolling = (e: Event) => {
+  const el = e.target as { closest?: (s: string) => unknown } | null;
+  if (e.type === 'touchmove' && el?.closest?.('[data-touch-scroll]')) return;
+  stop(e);
+};
+
 export interface BlockOptions {
   /**
    * Also cancel touchstart/touchend. That stops the browser's synthesized click, so leave it off
@@ -22,9 +29,9 @@ export interface BlockOptions {
 /** Attach non-passive touch listeners to `el`. Returns the detach function. */
 export function blockTouchDefaults(el: EventTarget, { blockTaps }: BlockOptions): () => void {
   const names = blockTaps ? ['touchstart', 'touchmove', 'touchend'] : ['touchmove'];
-  for (const n of names) el.addEventListener(n, stop, { passive: false });
+  for (const n of names) el.addEventListener(n, stopUnlessScrolling, { passive: false });
   return () => {
-    for (const n of names) el.removeEventListener(n, stop);
+    for (const n of names) el.removeEventListener(n, stopUnlessScrolling);
   };
 }
 

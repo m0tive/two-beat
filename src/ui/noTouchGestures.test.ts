@@ -29,6 +29,19 @@ describe('blockTouchDefaults', () => {
   });
 });
 
+describe('a scrolling panel', () => {
+  it('keeps its touch drags', () => {
+    const el = new EventTarget();
+    blockTouchDefaults(el, { blockTaps: false });
+    const inside = new EventTarget() as EventTarget & { closest: (s: string) => unknown };
+    inside.closest = (s) => (s === '[data-touch-scroll]' ? inside : null);
+    const move = new Event('touchmove', { cancelable: true });
+    Object.defineProperty(move, 'target', { value: inside });
+    el.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+  });
+});
+
 describe('blockPageGestures', () => {
   it('cancels the gesture events until detached', () => {
     const doc = new EventTarget();
