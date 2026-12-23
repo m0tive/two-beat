@@ -285,8 +285,8 @@ describe('the elbow swing', () => {
   it('changes side smoothly when a turn makes the front arm the rear one', () => {
     for (const id of ARMS) {
       const p = actor();
-      // Just forward of hanging: hanging side for one of front and rear, across for the other.
-      hold(p, id, polar(p, id, 2, 0.7));
+      // All but straight down: hanging side for one of front and rear, across for the other.
+      hold(p, id, polar(p, id, -1.5, 0.7));
       run(p, 0.5);
       const before = offset(p, id);
       let last = armOf(p, id).e;

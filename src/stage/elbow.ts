@@ -17,7 +17,7 @@ import { FORE_ARM, solveIK2, UPPER_ARM, wrapAngle, type IK2, type Side } from '.
  */
 export const ACROSS_FROM = 225;
 export const LOW_SWITCH_FRONT = 345;
-export const LOW_SWITCH_REAR = 20;
+export const LOW_SWITCH_REAR = 12;
 /** The hand must be this far past a switch (degrees) before the elbow changes sides. */
 export const SWITCH_HYSTERESIS = 12;
 /** A hand nearly on the shoulder has no direction to speak of: the side is left as it is. */
