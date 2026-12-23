@@ -33,6 +33,6 @@ export function castLink(href: string, codes: readonly string[]): string {
   url.searchParams.delete('cast');
   const [route = '', query = ''] = url.hash.slice(1).split('?');
   const kept = query.split('&').filter((q) => q && !q.startsWith('cast='));
-  url.hash = `${route || '/m1'}?${[...kept, `cast=${codes.join(',')}`].join('&')}`;
+  url.hash = `${route || '/play'}?${[...kept, `cast=${codes.join(',')}`].join('&')}`;
   return url.toString();
 }

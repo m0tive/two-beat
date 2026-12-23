@@ -2,9 +2,9 @@ import { useEffect } from 'react';
 import { Link } from 'react-router';
 import BuildTag from '../BuildTag.tsx';
 
-/** Fetch the stage chunk (three.js and the stage code) ahead of the tap. */
+/** Fetch the game chunk (three.js and the stage code) ahead of the tap. */
 const prefetchStage = () => {
-  void import('./Stage.tsx').catch(() => undefined);
+  void import('./Play.tsx').catch(() => undefined);
 };
 
 export default function Landing() {
@@ -31,7 +31,19 @@ export default function Landing() {
           Perform Shakespeare with a friend on your phones. Slide your paper puppet on stage, strike
           a pose, and hold to speak your lines as the words flash up one at a time.
         </p>
-        <p className="muted">The game is still being built. Nothing to play yet.</p>
+        <p className="muted">
+          Still being built. So far: one puppet at a time and the opening of one speech, with rough
+          art.
+        </p>
+        <Link
+          className="btn big primary link-btn"
+          to="/play"
+          onPointerEnter={prefetchStage}
+          onFocus={prefetchStage}
+          onTouchStart={prefetchStage}
+        >
+          Play
+        </Link>
       </section>
       <section className="card">
         <h2>Help us test</h2>
@@ -43,27 +55,11 @@ export default function Landing() {
           Run the phone check
         </Link>
         <p>
-          Then try the prototype: read a line of Hamlet as the words flash up on the beat, and see
-          how close your timing was.
+          Then try the rehearsal test page: read a line of Hamlet as the words flash up on the beat,
+          and see how close your timing was.
         </p>
         <Link className="btn big link-btn" to="/m0">
-          Try the rehearsal prototype (M0)
-        </Link>
-      </section>
-      <section className="card">
-        <h2>The stage</h2>
-        <p>
-          A cardboard toy theatre with two rod puppets. Slide them left and right, switch between
-          them, and watch the camera whip across. Early and rough: placeholder art.
-        </p>
-        <Link
-          className="btn big link-btn"
-          to="/m1"
-          onPointerEnter={prefetchStage}
-          onFocus={prefetchStage}
-          onTouchStart={prefetchStage}
-        >
-          M1: stage and puppets (prototype)
+          Rehearsal test page (M0)
         </Link>
       </section>
       <section className="card">

@@ -136,7 +136,7 @@ function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
  * M1 prototype: a back-garden cardboard stage seen by a phone-sized camera. Tap your puppet to
  * zoom in, drag it to place it, drag a hand or foot to pin it, tap a pinned limb to let go.
  */
-export default function Stage() {
+export default function Play() {
   const rootRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   /** Stops everything the stage runs (idempotent). Back calls it on press, before navigating. */
@@ -458,7 +458,7 @@ export default function Stage() {
 
   return (
     <div className="stage-page" ref={rootRef}>
-      <title>Stage prototype (M1) | Two Beat</title>
+      <title>Play | Two Beat</title>
       <div
         className="stage-view"
         ref={viewRef}

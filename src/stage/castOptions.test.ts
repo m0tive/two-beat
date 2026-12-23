@@ -54,4 +54,10 @@ describe('cast switch', () => {
     for (let i = 0; i < PRESETS.length; i++) look = nextPreset(look);
     expect(look).toEqual(PRESETS[0]!.look);
   });
+
+  it('makes a link to the game when the address names no page', () => {
+    expect(castLink('https://x.test/two-beat/', ['bear'])).toBe(
+      'https://x.test/two-beat/#/play?cast=bear',
+    );
+  });
 });

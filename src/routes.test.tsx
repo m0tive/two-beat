@@ -3,7 +3,9 @@ import { createMemoryRouter, matchRoutes, Navigate, RouterProvider } from 'react
 import { describe, expect, it } from 'vitest';
 import Link from './pages/Link.tsx';
 import Landing from './pages/Landing.tsx';
+import OldStageLink from './pages/OldStageLink.tsx';
 import PhoneCheck from './pages/PhoneCheck.tsx';
+import { toPlay } from './pages/toPlay.ts';
 import { routes } from './routes.tsx';
 
 function leafElement(path: string) {
@@ -24,11 +26,23 @@ describe('routes', () => {
     expect(loaded.Component).toBe(Link);
   });
 
-  it('lazy-loads the stage prototype at /m1 and links it from the landing page', () => {
-    const route = matchRoutes(routes, '/m1')?.at(-1)?.route;
+  it('lazy-loads the game at /play and links it from the landing page', () => {
+    const route = matchRoutes(routes, '/play')?.at(-1)?.route;
     expect(typeof route?.lazy).toBe('function');
     const router = createMemoryRouter(routes, { initialEntries: ['/'] });
-    expect(renderToString(<RouterProvider router={router} />)).toContain('href="/m1"');
+    const html = renderToString(<RouterProvider router={router} />);
+    expect(html).toContain('href="/play"');
+    expect(html).toContain('href="/m0"');
+  });
+
+  it('sends old /m1 links to the game, query and all', () => {
+    expect((leafElement('/m1') as { type: unknown }).type).toBe(OldStageLink);
+    const location = { pathname: '/m1', search: '?cast=bear&beam=off', hash: '' };
+    expect(toPlay(location)).toEqual({
+      pathname: '/play',
+      search: '?cast=bear&beam=off',
+      hash: '',
+    });
   });
 
   it('redirects unknown paths to the landing page', () => {
