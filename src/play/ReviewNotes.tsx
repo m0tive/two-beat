@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import type { SceneReview } from './review.ts';
 
 const tone = (n: number) => (n >= 70 ? 'ok' : n >= 40 ? 'warn' : 'bad');
@@ -7,20 +7,11 @@ const tone = (n: number) => (n >= 70 ? 'ok' : n >= 40 ? 'warn' : 'bad');
 const nth = (i: number) => ({ '--i': i }) as CSSProperties;
 
 interface Note {
-  key: 'time' | 'beats' | 'said' | 'tip';
+  key: 'time' | 'beats' | 'said';
   body: React.ReactNode;
 }
 
-/** Words that do not break at their hyphens ("da-DUM"). */
-const unbroken = (text: string) =>
-  text.split(' ').map((word, i) => (
-    <Fragment key={i}>
-      {i > 0 && ' '}
-      <span className="nobr">{word}</span>
-    </Fragment>
-  ));
-
-function notesOf({ total, tip }: SceneReview): { figures: Note[]; tip: Note | null } {
+function notesOf({ total }: SceneReview): Note[] {
   const figure = (key: Note['key'], label: string, value: React.ReactNode, level: number) => ({
     key,
     body: (
@@ -46,10 +37,7 @@ function notesOf({ total, tip }: SceneReview): { figures: Note[]; tip: Note | nu
         (100 * total.said) / total.words,
       ),
     );
-  return {
-    figures,
-    tip: tip === null ? null : { key: 'tip', body: <span>{unbroken(tip)}</span> },
-  };
+  return figures;
 }
 
 /** A paper note: its flat shadow is a second cut-out of the same shape. */
@@ -59,7 +47,7 @@ function PaperNote({ note, order }: { note: Note; order: number }) {
       <div className="note-tilt">
         <span className="note-shadow" aria-hidden="true" />
         <div className="note-paper">{note.body}</div>
-        {note.key !== 'tip' && <span className="note-tape" aria-hidden="true" />}
+        <span className="note-tape" aria-hidden="true" />
       </div>
     </li>
   );
@@ -74,11 +62,10 @@ export function ReviewNotes({ review, still }: { review: SceneReview; still: boo
   useEffect(() => {
     if (!still) heading.current?.focus({ preventScroll: true });
   }, [still]);
-  const { figures, tip } = notesOf(review);
-  const count = figures.length + (tip ? 1 : 0);
+  const figures = notesOf(review);
   return (
     <>
-      <header className="review-banner arrive" style={nth(count)}>
+      <header className="review-banner arrive" style={nth(figures.length)}>
         <div className="review-banner-paper">
           <h2 ref={heading} tabIndex={-1}>
             {review.title}
@@ -94,7 +81,6 @@ export function ReviewNotes({ review, still }: { review: SceneReview; still: boo
         {figures.map((n, i) => (
           <PaperNote key={n.key} note={n} order={i} />
         ))}
-        {tip && <PaperNote note={tip} order={figures.length} />}
       </ul>
     </>
   );

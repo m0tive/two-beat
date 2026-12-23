@@ -40,9 +40,6 @@ function performed(marked: string, beats: number): PerformedLine {
       timingScore: timing,
       score: Math.round(0.8 * timing + 0.2 * beats),
       emphasis: { used: true, score: beats },
-      medianOffsetMs: 40,
-      words: reached.map((grade) => ({ grade })),
-      hold: { pressOffsetMs: 0, releaseOffsetMs: null },
     },
   };
 }

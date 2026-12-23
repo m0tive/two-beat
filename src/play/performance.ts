@@ -71,8 +71,6 @@ export interface PerformanceResult {
   /** 0-100 over the whole speech: words never reached count as nothing. */
   score: number;
   lines: ResultLine[];
-  /** The one thing to try next time. */
-  hint: string;
   /** The M0 scores, one per line that was started. */
   scores: TakeScore[];
 }
@@ -399,7 +397,6 @@ export class Performance {
           return { text: w.text, grade: s && s.reason !== 'not reached' ? s.grade : null };
         }),
       })),
-      hint: hintFor(lines, scores),
       scores: done,
     };
     const v = this.view;
@@ -409,36 +406,4 @@ export class Performance {
     v.waiting = v.speaking = false;
     v.level = 0;
   }
-}
-
-/** What the hint reads from a line's score. */
-export interface HintTake {
-  attempted?: number;
-  words: readonly { grade: Grade }[];
-  hold: { pressOffsetMs: number | null; releaseOffsetMs: number | null };
-  emphasis?: { used: boolean; score: number | null };
-}
-
-/** One plain thing to try next time, the most pressing first. */
-export function hintFor(
-  lines: readonly { words: readonly unknown[] }[],
-  scores: readonly (HintTake | undefined)[],
-): string {
-  const done = scores.filter((s) => s !== undefined);
-  const reached = done.reduce((n, s) => n + (s.attempted ?? 0), 0);
-  const total = lines.reduce((n, l) => n + l.words.length, 0);
-  if (reached < total) return 'Keep Speak held and carry on to the very last word.';
-  const offsets = done.map((s) => s.hold.releaseOffsetMs);
-  if (offsets.some((ms) => ms !== null && ms < -300))
-    return 'Hold Speak until the last word is out.';
-  const words = done.flatMap((s) => s.words);
-  const missed = words.filter((w) => w.grade === 'miss').length;
-  if (missed > words.length * 0.25) return 'Say each word as soon as it pops up.';
-  if (done.some((s) => (s.hold.pressOffsetMs ?? 0) > 300))
-    return 'Press Speak just before you start talking.';
-  const emphasis = done.flatMap((s) => (s.emphasis?.used ? [s.emphasis.score ?? 0] : []));
-  if (emphasis.length > 0 && emphasis.reduce((a, b) => a + b, 0) / emphasis.length < 40)
-    return 'Lean on the big syllables: da-DUM.';
-  if (missed > 0) return 'Nearly there. Catch the red words next time.';
-  return 'Lovely. Now with even more drama.';
 }

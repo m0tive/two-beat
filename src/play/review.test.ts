@@ -53,9 +53,6 @@ function line(grades: string, score: number, emphasis: number | null = null): Pe
           score,
           timingScore: score,
           emphasis: { used: emphasis !== null, score: emphasis },
-          medianOffsetMs: 0,
-          words: reached.map((w) => ({ grade: w.grade as Grade })),
-          hold: { pressOffsetMs: 0, releaseOffsetMs: null },
         }
       : null,
   };
@@ -101,19 +98,18 @@ describe('scene review', () => {
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
   });
 
-  it('gives the robot no score, grades or note, and keeps directions', () => {
+  it('gives the robot no score or grades, and keeps directions', () => {
     const turns = spokenTurns(two);
     const duke = turns[2]!;
-    expect(duke).toMatchObject({ player: null, score: null, note: null });
+    expect(duke).toMatchObject({ player: null, score: null });
     expect(duke.lines[0]?.every((w) => w.grade === null)).toBe(true);
     expect(buildReview(two).turns[0]).toEqual({ kind: 'direction', text: 'Enter Wall.' });
   });
 
-  it('counts words never reached as not said, and notes only what was measured', () => {
+  it('counts words never reached as not said', () => {
     const turns = spokenTurns(two);
-    expect(turns[0]!.note).toBe('Not a word out of place.');
-    expect(turns[3]!).toMatchObject({ score: 40, note: 'Stopped before the end.' });
-    expect(turns[4]!).toMatchObject({ player: 'b', score: 0, note: 'Never got this far.' });
+    expect(turns[3]!).toMatchObject({ score: 40 });
+    expect(turns[4]!).toMatchObject({ player: 'b', score: 0 });
     expect(turns[4]!.lines[0]?.map((w) => w.grade)).toEqual([null, null]);
   });
 
@@ -124,7 +120,6 @@ describe('scene review', () => {
       scene: [{ speaker: 'Wall', lines: [line('pp', 90, 30)] }],
     });
     expect(measured.total.bigBeats).toBe(30);
-    expect((measured.turns[0] as SpokenTurn).note).toBe('The big syllables want more.');
   });
 
   it('matches the performance for a single speech', () => {
@@ -135,7 +130,6 @@ describe('scene review', () => {
     expect(r.byPart.Hamlet?.score).toBe(result.score);
     expect((r.turns[0] as SpokenTurn).score).toBe(result.score);
     expect(r.turns).toHaveLength(1);
-    expect(r.tip).toBe(result.hint);
     expect(r.total.words).toBe(result.lines.flatMap((l) => l.words).length);
   });
 
@@ -156,7 +150,6 @@ describe('scene review', () => {
     expect(words.every((w) => w.text !== '' && !/[~_{}]/.test(w.text))).toBe(true);
     expect(r.total.bigBeats).not.toBeNull();
     expect(r.total.score).toBeGreaterThan(50);
-    expect(r.turns.some((t) => t.kind === 'line' && t.note)).toBe(true);
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
   });
 

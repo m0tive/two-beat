@@ -9,7 +9,6 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - **To check on a phone** (Firefox Android first):
     - the review, first from `#/play?review=sample`: do the notes read at a glance and is the arrival (about 1.5 s) lively but smooth; in the long script, swiping, dragging the strip at the right, and **Next slip**; is the script too long to be worth reading;
     - a real speech to the end with Speak still held: the notes appear, lifting the thumb presses nothing, **Again** is ready to speak, **Done** leaves the wide shot;
-    - in the script there are two "Back"s (the stage's chip leaves the game, the button returns to the notes): is that confusing?
     - the first tap asks for the mic, and a press afterwards starts at once (also after hiding the page and coming back);
     - Speak held by the left thumb while the right drags the puppet, its hands and feet: no lost release, no long-press menu, no stray zoom;
     - word placement top against `?words=bottom`: readable at a glance, clear of the face, thumbs not covering it;

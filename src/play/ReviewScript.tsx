@@ -45,7 +45,6 @@ function Turn({ turn, review }: { turn: SpokenTurn; review: SceneReview }) {
           ))}
         </p>
       ))}
-      {turn.note && <p className="script-note">{turn.note}</p>}
     </section>
   );
 }

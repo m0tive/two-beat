@@ -3,7 +3,7 @@
 // results and sent between phones. A character is played by a player or by the robot; one player may
 // play several. Every measure is weighted by words.
 import type { Grade, TakeScore } from '../m0/types.ts';
-import { hintFor, type HintTake, type PerformanceResult } from './performance.ts';
+import type { PerformanceResult } from './performance.ts';
 
 export interface ReviewPlayer {
   id: string;
@@ -30,8 +30,6 @@ export interface SpokenTurn {
   lines: ReviewWord[][];
   /** 0-100; null for the robot. */
   score: number | null;
-  /** Only where there is something to say. */
-  note: string | null;
 }
 
 export type ReviewTurn = SpokenTurn | { kind: 'direction'; text: string };
@@ -62,13 +60,12 @@ export interface SceneReview {
   /** By character, for the characters players played. */
   byPart: Record<string, ReviewScore>;
   verdict: string;
-  /** The one thing to try next time. */
-  tip: string | null;
 }
 
 /** What the review reads from a line's score (a TakeScore is one). */
-export type LineScore = HintTake &
-  Pick<TakeScore, 'score' | 'timingScore' | 'medianOffsetMs' | 'attempted'>;
+export type LineScore = Pick<TakeScore, 'score' | 'timingScore' | 'attempted'> & {
+  emphasis?: { used: boolean; score: number | null };
+};
 
 /** A performed line: its words with their grades, and its score (null if never started). */
 export interface PerformedLine {
@@ -105,39 +102,27 @@ export const verdictFor = (score: number): string =>
 interface Tally {
   words: number;
   said: number;
-  misses: number;
-  perfect: number;
   attempted: number;
   points: number;
   timing: number;
   beats: number;
   beatWords: number;
-  offset: number;
-  offsetWords: number;
-  letGo: boolean;
 }
 
 const emptyTally = (): Tally => ({
   words: 0,
   said: 0,
-  misses: 0,
-  perfect: 0,
   attempted: 0,
   points: 0,
   timing: 0,
   beats: 0,
   beatWords: 0,
-  offset: 0,
-  offsetWords: 0,
-  letGo: false,
 });
 
 function count(t: Tally, line: PerformedLine): void {
   t.words += line.words.length;
   for (const w of line.words) {
     if (w.grade && w.grade !== 'miss') t.said++;
-    if (w.grade === 'miss') t.misses++;
-    if (w.grade === 'perfect') t.perfect++;
   }
   const take = line.take;
   if (!take) return;
@@ -149,12 +134,6 @@ function count(t: Tally, line: PerformedLine): void {
     t.beats += take.emphasis.score * n;
     t.beatWords += n;
   }
-  if (take.medianOffsetMs !== null) {
-    t.offset += take.medianOffsetMs * n;
-    t.offsetWords += n;
-  }
-  const release = take.hold.releaseOffsetMs;
-  if (release !== null && release < -300) t.letGo = true;
 }
 
 const over = (sum: number, n: number) => (n > 0 ? Math.round(sum / n) : null);
@@ -166,20 +145,6 @@ const scoreOf = (t: Tally): ReviewScore => ({
   said: t.said,
   words: t.words,
 });
-
-/** What there is to say about a turn, the most pressing first. */
-const NOTES: readonly (readonly [(t: Tally) => boolean, string])[] = [
-  [(t) => t.attempted === 0, 'Never got this far.'],
-  [(t) => t.attempted < t.words, 'Stopped before the end.'],
-  [(t) => t.misses > t.words * 0.25, 'Several words got away.'],
-  [(t) => t.letGo, 'Let go of Speak too soon.'],
-  [(t) => t.offsetWords > 0 && t.offset / t.offsetWords > 150, 'A shade behind the beat.'],
-  [(t) => t.offsetWords > 0 && t.offset / t.offsetWords < -150, 'Galloped ahead of the beat.'],
-  [(t) => t.beatWords > 0 && t.beats / t.beatWords < 40, 'The big syllables want more.'],
-  [(t) => t.words > 3 && t.perfect === t.words, 'Not a word out of place.'],
-];
-
-const noteFor = (t: Tally): string | null => NOTES.find(([fits]) => fits(t))?.[1] ?? null;
 
 /** A line with no result: nothing reached, nothing scored. */
 const unperformed = (text: string): PerformedLine => ({
@@ -195,7 +160,6 @@ export function buildReview(input: SceneInput): SceneReview {
   const players = new Map(input.players.map((p) => [p.id, emptyTally()]));
   const characters = new Map<string, Tally>();
   const parts = new Map<string, string | null>();
-  const performed: PerformedLine[] = [];
 
   const turns = input.scene.map((entry): ReviewTurn => {
     if ('direction' in entry) return { kind: 'direction', text: entry.direction };
@@ -210,7 +174,6 @@ export function buildReview(input: SceneInput): SceneReview {
       let mine = players.get(player);
       if (!mine) players.set(player, (mine = emptyTally()));
       for (const line of lines) {
-        performed.push(line);
         for (const t of [total, turn, part, mine]) count(t, line);
       }
     }
@@ -222,7 +185,6 @@ export function buildReview(input: SceneInput): SceneReview {
         l.words.map((w) => ({ text: w.text, grade: player === null ? null : w.grade })),
       ),
       score: player === null ? null : scoreOf(turn).score,
-      note: player === null ? null : noteFor(turn),
     };
   });
 
@@ -239,13 +201,6 @@ export function buildReview(input: SceneInput): SceneReview {
     byPlayer: scores(players),
     byPart: scores(characters),
     verdict: verdictFor(score.score),
-    tip:
-      performed.length === 0
-        ? null
-        : hintFor(
-            performed,
-            performed.map((l) => l.take ?? undefined),
-          ),
   };
 }
 
