@@ -24,6 +24,7 @@
  *                                    alone, or with a view-dependent depth shift in the hollows
  *   sun=on|off                       the right wall's shade on actors and scenery (default on; the
  *                                    shade painted on the floor stays)
+ *   beam=on|off                      the spotlight's visible beam and dust when zoomed (default on)
  *   box=frame|open|flaps             the box front (not a GL switch, but read the same way): the
  *                                    full frame, open at the top and the front, or
  *                                    only the top bar dropped (default; DESIGN section 15)
@@ -58,6 +59,8 @@ export interface GlOptions {
   garden: boolean;
   /** Actors and scenery stand in the shade of the box's right wall (see sun.ts). */
   sun: boolean;
+  /** The spotlight's visible beam and dust (see beam.ts). */
+  beam: boolean;
   /** Corrugated cut edge: just the baked picture, or with the view-dependent depth shift. */
   edge: EdgeMode;
 }
@@ -73,6 +76,7 @@ export const DEFAULT_GL_OPTIONS: GlOptions = {
   grassN: null,
   garden: true,
   sun: true,
+  beam: true,
   edge: 'parallax',
 };
 
@@ -94,6 +98,7 @@ export function parseGlOptions(query: string): GlOptions {
     grass: pick(q.get('grass'), ['flat', 'base', 'tufts'], 'tufts'),
     garden: q.get('garden') !== 'off',
     sun: q.get('sun') !== 'off',
+    beam: q.get('beam') !== 'off',
     edge: pick(q.get('edge'), ['flat', 'parallax'], 'parallax'),
     grassN: /^\d+$/.test(gnRaw) && gn <= MAX_GRASS_N ? gn : null,
     pr: q.has('gl-pr') && Number.isFinite(pr) && pr >= 0.5 && pr <= 4 ? pr : null,
@@ -107,5 +112,5 @@ export function readGlOptions(loc: { search: string; hash: string } = window.loc
 }
 
 export function describeGlOptions(o: GlOptions): string {
-  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas} box=${o.box} grass=${o.grass} grass-n=${o.grassN ?? 'auto'} garden=${o.garden ? 'on' : 'off'} edge=${o.edge} sun=${o.sun ? 'on' : 'off'}`;
+  return `gl-mips=${o.mips ? 1 : 0} gl-tex=${o.tex} gl-compile=${o.compile} gl-pr=${o.pr ?? 'auto'} gl-canvas=${o.canvas} box=${o.box} grass=${o.grass} grass-n=${o.grassN ?? 'auto'} garden=${o.garden ? 'on' : 'off'} edge=${o.edge} sun=${o.sun ? 'on' : 'off'} beam=${o.beam ? 'on' : 'off'}`;
 }

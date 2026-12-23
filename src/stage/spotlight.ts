@@ -1,7 +1,8 @@
 /**
  * The spotlight on zoom (DESIGN section 15): as the camera closes in on an actor the daylight dims to
  * a cool dusk (the sun's hard shade going with it), that actor stays fully and warmly lit, and a warm pool opens on the floor under them.
- * No extra draw, pass or texture: the stock materials get a few uniforms. The floor works the pool
+ * The light needs no extra draw, pass or texture: the stock materials get a few uniforms (the beam
+ * and dust above the actor are two draws of their own, see beam.ts). The floor works the pool
  * out from its own world position, so whatever stands in front of the pool hides it, and it can end
  * nowhere but on the floor. In the wide shot every uniform is zero and the shader skips it all.
  * The light follows the camera's zoom itself; the levels and the pool's place are pure and tested.
@@ -168,7 +169,7 @@ export class Spotlight {
   private time = 0;
   private done = new WeakSet<Material>();
   private world = { value: new Vector2() };
-  private pool = { value: new Vector4(0, 0, 0, RIM_SOFT) };
+  private poolUniform = { value: new Vector4(0, 0, 0, RIM_SOFT) };
   private actors: { value: Vector2 }[];
   /** The sun's shade goes with the sun (the uniform for `addSunShade`). */
   readonly sunLift = { value: 0 };
@@ -181,6 +182,11 @@ export class Spotlight {
     this.actors = this.shares.map(() => ({ value: new Vector2() }));
   }
 
+  /** Where the pool is now, for reading: x, z on the floor, light level, rim softness. */
+  get pool(): Readonly<Vector4> {
+    return this.poolUniform.value;
+  }
+
   private wear(mat: MeshBasicMaterial, uniforms: Uniforms, pool?: { shaded: boolean }): void {
     this.done.add(mat);
     lightMaterial(mat, uniforms, pool && { ...pool, flapX: this.flapX });
@@ -188,7 +194,7 @@ export class Spotlight {
 
   /** Surfaces on the floor that the pool falls on. `shaded`: the sun's shade is in the texture. */
   floor(mat: MeshBasicMaterial, shaded: boolean): void {
-    this.wear(mat, { uSpot: this.world, uPool: this.pool }, { shaded });
+    this.wear(mat, { uSpot: this.world, uPool: this.poolUniform }, { shaded });
   }
 
   /** An actor's own material: lit while the light is theirs, dimmed otherwise. */
@@ -222,7 +228,7 @@ export class Spotlight {
       const lit = level * (this.shares[i] as number);
       (this.actors[i] as { value: Vector2 }).value.set(level - lit, lit);
     }
-    poolPlace(sim.puppets, this.shares, this.pool.value);
-    this.pool.value.z = level;
+    poolPlace(sim.puppets, this.shares, this.poolUniform.value);
+    this.poolUniform.value.z = level;
   }
 }

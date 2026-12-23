@@ -68,6 +68,8 @@ import { drawBoxFoot, footQuads } from './boxFoot.ts';
 import { blobStrength, flapEdge, FOOT_SHIFT, sunDistance } from './sun.ts';
 import { addSunShade } from './sunMaterial.ts';
 import { Spotlight } from './spotlight.ts';
+import { makeBeam, type Beam } from './beam.ts';
+import { placeShadow } from './floorShadow.ts';
 import { drawPiece, FLAT_COLOUR, textureKey } from './setArt.ts';
 import { makeQuads, poseQuads, type Costume, type Quad } from './costume.ts';
 import { turnMesh, turnQuads } from './turnDraw.ts';
@@ -210,12 +212,19 @@ function setDrawn(geo: BufferGeometry, costume: Costume): void {
 
 /** A soft dark blob, used for every shadow on the floor. */
 function shadowCanvas(): HTMLCanvasElement {
-  const [sc, sctx] = makeCanvas(128, 64);
-  const g = sctx.createRadialGradient(64, 32, 2, 64, 32, 60);
+  const w = 128;
+  const h = 64;
+  /** Clear pixels left between the blob and the edge. */
+  const margin = 2;
+  const [sc, sctx] = makeCanvas(w, h);
+  // A circle squashed to the picture's shape, so it fades out before every edge.
+  sctx.scale(1, h / w);
+  const mid = w / 2;
+  const g = sctx.createRadialGradient(mid, mid, margin, mid, mid, mid - margin);
   g.addColorStop(0, 'rgba(30,20,10,0.55)');
   g.addColorStop(1, 'rgba(30,20,10,0)');
   sctx.fillStyle = g;
-  sctx.fillRect(0, 0, 128, 64);
+  sctx.fillRect(0, 0, w, w);
   return sc;
 }
 
@@ -340,6 +349,8 @@ export class StageRenderer {
   private fadeOf = new Map<MeshBasicMaterial, Fade>();
   private baker: Baker;
   private spot: Spotlight;
+  /** The spotlight's beam and dust (null with `?beam=off`). */
+  private beam: Beam | null = null;
   /** The front flap's inner edge (see sun.ts), and whether actors and scenery are shaded. */
   private flapX: number;
   private sunOn: boolean;
@@ -406,6 +417,11 @@ export class StageRenderer {
     });
     sim.puppets.forEach((p, i) => this.rigs.push(this.buildPuppet(p, sim.cast[i] as Costume)));
     this.spot.dimRest(this.scene);
+    if (opts.beam) {
+      this.beam = makeBeam((d) => this.track(d));
+      // With the actors: compiled with everything else, first drawn (linked) as they are revealed.
+      this.groups.actors.add(this.beam.group);
+    }
   }
 
   private track<T extends { dispose(): void }>(d: T): T {
@@ -1476,9 +1492,9 @@ export class StageRenderer {
       }),
     );
     const shadow = new Mesh(this.track(new PlaneGeometry(1, 0.5)), smat);
-    // Laid flat and turned a little along the sun's direction.
-    shadow.rotation.set(-Math.PI / 2, 0, -0.16);
-    shadow.position.set(p.x.x + FOOT_SHIFT.x, 0.01, p.planeZ + FOOT_SHIFT.z);
+    // Laid flat.
+    shadow.rotation.x = -Math.PI / 2;
+    placeShadow(shadow, p.x.x, p.y.x, p.planeZ, 0);
     this.groups.actors.add(shadow);
     const rects = atlasRects(costume);
     setDrawn(geo, costume);
@@ -1539,6 +1555,7 @@ export class StageRenderer {
     this.camera.position.set(pose.px, pose.py, pose.pz);
     this.camera.lookAt(pose.lx, pose.ly, pose.lz);
     this.spot.update(sim);
+    this.beam?.update(this.spot.pool, sim.time, laneOrder(this.spot.pool.y));
     sim.puppets.forEach((p, i) => {
       const rig = this.rigs[i];
       if (rig) this.poseRig(rig, p);
@@ -1617,12 +1634,7 @@ export class StageRenderer {
     rig.pos.needsUpdate = true;
     rig.uv.needsUpdate = true;
 
-    const lift = Math.max(0, p.y.x - 2.1);
-    // Away from the sun, and further the higher the puppet is lifted.
-    const away = 1 + lift * 0.6;
-    rig.shadow.position.set(p.x.x + FOOT_SHIFT.x * away, 0.01, p.planeZ + FOOT_SHIFT.z * away);
-    const k = 1 / (1 + lift * 0.5);
-    rig.shadow.scale.set(2.8 * k, 1.3 * k, 1);
+    const k = placeShadow(rig.shadow, p.x.x, p.y.x, p.planeZ, this.spot.level);
     const blob = this.blobAt(rig.shadow.position.x, p.planeZ);
     (rig.shadow.material as MeshBasicMaterial).opacity = k * (blob + (1 - blob) * this.spot.level);
   }
