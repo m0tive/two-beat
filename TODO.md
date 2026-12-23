@@ -5,8 +5,11 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 ## In progress
 
 - **Loading order**: the stage is set back to front (ground and garden, box, scenery, actors; DESIGN §15), so the garden no longer pops in last. To judge on a phone: the box now waits for the garden to be painted (about 0.8 s later at 4x CPU throttle in software GL).
-- **M2: speak on stage** (`#/play`, DESIGN §5 and §16). First playable piece done: zoom on an actor, hold Speak, four lines of Hamlet pop up over their head, live tint, a score card; `?words=top|bottom`. Left: the review (audience score cards opening the marked script of the whole scene, DESIGN §6; mock-ups with the owner), pose holds and failure gags (both on hold, owner), more lines and the 3 starter scenes via the compiler, scene picker (M2b). Weak: the game's score has only been driven by a synthetic voice; the pacer is re-run about 30 times a second while speaking; no projection meter.
+- **M2: speak on stage** (`#/play`, DESIGN §5 and §16). First playable piece done: zoom on an actor, hold Speak, four lines of Hamlet pop up over their head, live tint, `?words=top|bottom`. The end-of-scene review is built for solo (notes, then the marked script; DESIGN §6), awaiting the owner's look. Left: pose holds and failure gags (both on hold, owner), more lines and the 3 starter scenes via the compiler, scene picker (M2b). Weak: the game's score has only been driven by a synthetic voice; the pacer is re-run about 30 times a second while speaking; no projection meter.
   - **To check on a phone** (Firefox Android first):
+    - the review, first from `#/play?review=sample`: do the notes read at a glance and is the arrival (about 1.5 s) lively but smooth; in the long script, swiping, dragging the strip at the right, and **Next slip**; is the script too long to be worth reading;
+    - a real speech to the end with Speak still held: the notes appear, lifting the thumb presses nothing, **Again** is ready to speak, **Done** leaves the wide shot;
+    - in the script there are two "Back"s (the stage's chip leaves the game, the button returns to the notes): is that confusing?
     - the first tap asks for the mic, and a press afterwards starts at once (also after hiding the page and coming back);
     - Speak held by the left thumb while the right drags the puppet, its hands and feet: no lost release, no long-press menu, no stray zoom;
     - word placement top against `?words=bottom`: readable at a glance, clear of the face, thumbs not covering it;
