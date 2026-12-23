@@ -1,8 +1,9 @@
 /**
- * Talking (DESIGN section 15): a puppet's voice level, 0 to 1, into how open its paper mouth is and
- * how its head is jiggled. Pure and deterministic: all state is in `TalkState`, time only comes in
- * as `dt`, and nothing is allocated per step.
+ * Talking (DESIGN section 15): a puppet's voice level, 0 to 1, into how open its paper mouth is, and
+ * its syllables into a head thrown back and forward like a hand puppet's. Pure and deterministic:
+ * all state is in `TalkState`, time only comes in as `dt`, and nothing is allocated per step.
  */
+import { dampingFor, stepSpring, type Spring } from './spring.ts';
 
 /** Levels under this are noise. */
 export const TALK_DEAD = 0.1;
@@ -11,9 +12,10 @@ export const MOUTH_HALF = 0.65;
 export const MOUTH_WIDE = 1;
 /** A pose is kept at least this long (s), so it cannot flicker. */
 export const MOUTH_HOLD = 0.05;
-/** The most the head rocks (rad) and nods down (world units); it lifts a third of that. */
-export const ROCK_MAX = 0.11;
-export const BOB_MAX = 0.024;
+/** How far a syllable throws the head (rad), from the quietest to the loudest. */
+export const ROCK_MIN = 0.1;
+export const ROCK_BACK = 0.5;
+export const ROCK_FORWARD = 0.42;
 
 /** Time constants (s): quick to open, a little slower to close. */
 const ATTACK = 0.02;
@@ -23,47 +25,61 @@ const SLOW = 0.16;
 /** A held note is flapped this often (Hz), this deep. */
 const FLAP_HZ = 4.3;
 const FLAP_DEPTH = 0.93;
-/** How often the head swings (Hz), from quiet to loud. */
-const ROCK_HZ = 2.4;
-const ROCK_HZ_LOUD = 1.2;
+/** The head's spring: there in about 0.1 s, with a small overshoot. */
+const ROCK_K = 700;
+const ROCK_C = dampingFor(ROCK_K, 0.5);
 /** When to open to half and to wide, and when to fall back (hysteresis). */
 const HALF_ON = 0.2;
 const HALF_OFF = 0.13;
 const WIDE_ON = 0.68;
 const WIDE_OFF = 0.56;
 
+/** What an actor is saying, set from outside every frame. */
+export interface Speech {
+  /** Speak is held: the head keeps its last throw until this ends. */
+  speaking: boolean;
+  /** Counts up with every syllable heard. */
+  syllables: number;
+  /** How loud the latest syllable has been so far, 0 to 1. */
+  force: number;
+}
+
+export const newSpeech = (): Speech => ({ speaking: false, syllables: 0, force: 0 });
+
 export interface TalkState {
   /** The smoothed level, and a slower one behind it. */
   env: number;
   slow: number;
   flap: number;
-  swing: number;
   /** Seconds since the mouth's pose changed. */
   held: number;
   /** The mouth's height: 0 shut, MOUTH_HALF or MOUTH_WIDE. */
   mouth: number;
-  /** Added to the head's angle (rad) and height (world units). */
-  rock: number;
-  bob: number;
+  /** The syllable the head last answered, and the way it threw it: 1 back, -1 forward, 0 neither. */
+  heard: number;
+  side: -1 | 0 | 1;
+  /** The head's lean (rad), back positive whichever way the puppet faces. */
+  rock: Spring;
 }
 
-export const newTalk = (seed = 0): TalkState => ({
+export const newTalk = (): TalkState => ({
   env: 0,
   slow: 0,
   flap: 0,
-  swing: seed % (Math.PI * 2),
   held: MOUTH_HOLD,
   mouth: 0,
-  rock: 0,
-  bob: 0,
+  heard: 0,
+  side: 0,
+  rock: { x: 0, v: 0 },
 });
 
 const clamp01 = (v: number) => (v > 0 ? (v < 1 ? v : 1) : 0);
 const follow = (from: number, to: number, tau: number, dt: number) =>
   to + (from - to) * Math.exp(-dt / tau);
 
-export function stepTalk(t: TalkState, voice: number, dt: number): void {
+export function stepTalk(t: TalkState, voice: number, speech: Speech, dt: number): void {
   if (!(dt > 0)) return;
+  stepHead(t, speech, dt);
   // NaN and anything under the dead zone count as silence.
   const level = clamp01((voice - TALK_DEAD) / (1 - TALK_DEAD));
   t.env = follow(t.env, level, level > t.env ? ATTACK : RELEASE, dt);
@@ -90,10 +106,18 @@ export function stepTalk(t: TalkState, voice: number, dt: number): void {
     t.mouth = next;
     t.held = 0;
   }
+}
 
-  t.swing = (t.swing + dt * (ROCK_HZ + ROCK_HZ_LOUD * t.env) * Math.PI * 2) % (Math.PI * 20);
-  // Two unrelated swings, so it does not tick like a clock; the weights add to 1.
-  t.rock = ROCK_MAX * t.env * (0.7 * Math.sin(t.swing) + 0.3 * Math.sin(t.swing * 2.3 + 1));
-  const nod = Math.sin(t.swing * 1.7);
-  t.bob = BOB_MAX * t.env * (nod < 0 ? nod : nod / 3);
+/**
+ * Each syllable throws the head the other way, further the louder it is, and it stays there until
+ * the next one. The first goes back, so in verse the strong beats (da-DUM) nod forward.
+ */
+function stepHead(t: TalkState, s: Speech, dt: number): void {
+  if (!s.speaking) t.side = 0;
+  else if (s.syllables !== t.heard) t.side = t.side === 1 ? -1 : 1;
+  t.heard = s.syllables;
+  const most = t.side < 0 ? ROCK_FORWARD : ROCK_BACK;
+  const aim = t.side * (ROCK_MIN + (most - ROCK_MIN) * clamp01(s.force));
+  stepSpring(t.rock, aim, dt, ROCK_K, ROCK_C);
+  if (aim === 0 && Math.abs(t.rock.x) < 1e-3 && Math.abs(t.rock.v) < 1e-2) t.rock.x = t.rock.v = 0;
 }

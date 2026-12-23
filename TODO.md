@@ -5,14 +5,14 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 ## In progress
 
 - **Loading order**: the stage is set back to front (ground and garden, box, scenery, actors; DESIGN §15), so the garden no longer pops in last. To judge on a phone: the box now waits for the garden to be painted (about 0.8 s later at 4x CPU throttle in software GL).
-- **M2: speak on stage** (`#/play`, DESIGN §5 and §16). First playable piece done: zoom on an actor, hold Speak, four lines of Hamlet pop up over their head, live tint, a score card; `?words=top|bottom`. Left: pose holds, failure gags, the review, more lines and the 3 starter scenes via the compiler, scene picker (M2b). Weak: the game's score has only been driven by a synthetic voice; the pacer is re-run about 30 times a second while speaking; no projection meter.
+- **M2: speak on stage** (`#/play`, DESIGN §5 and §16). First playable piece done: zoom on an actor, hold Speak, four lines of Hamlet pop up over their head, live tint, a score card; `?words=top|bottom`. Left: the review (audience score cards opening the marked script of the whole scene, DESIGN §6; mock-ups with the owner), pose holds and failure gags (both on hold, owner), more lines and the 3 starter scenes via the compiler, scene picker (M2b). Weak: the game's score has only been driven by a synthetic voice; the pacer is re-run about 30 times a second while speaking; no projection meter.
   - **To check on a phone** (Firefox Android first):
     - the first tap asks for the mic, and a press afterwards starts at once (also after hiding the page and coming back);
     - Speak held by the left thumb while the right drags the puppet, its hands and feet: no lost release, no long-press menu, no stray zoom;
     - word placement top against `?words=bottom`: readable at a glance, clear of the face, thumbs not covering it;
     - the 1 s "Shh" is enough in a real room; words move on with a real voice at 90 bpm; grades feel fair without clap calibration (mic offset 0);
     - the voice level on the puppet: quiet speech moves it, room noise does not;
-    - the mouth and head jiggle (`talk.ts`) were tuned on made-up speech: does the mouth keep up with a real voice, and shut between words? The bear is already open-mouthed at rest, so he shows it least;
+    - the mouth and the head's back-and-forward rocking (`talk.ts`) were tuned on made-up speech: does the mouth keep up with a real voice and shut between words, does the head flip once per syllable, and does talking against shouting show (`FORCE_*` in `performance.ts`)? The bear is already open-mouthed at rest, so he shows it least;
     - someone reading faster than 90 bpm gets ahead of the words (they wait for you but do not speed up): is that annoying?
     - fps while speaking, and no hitch as words pop.
 - **M1 wrap-up** (the stage page, now the game at `#/play`; DESIGN §15). The box stage, puppets, camera, look-around, loader and player pins have all landed (see Done). Left before calling M1 done:

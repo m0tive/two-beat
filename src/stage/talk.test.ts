@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { makeQuads, poseQuads, type Costume, type Quad } from './costume.ts';
 import { ATLAS_SIZE, atlasLayout } from './puppetArt.ts';
-import { createPuppet, layoutPuppet, stepPuppet, type PuppetState } from './puppetSim.ts';
-import { BOB_MAX, MOUTH_HALF, MOUTH_WIDE, newTalk, ROCK_MAX, stepTalk, TALK_DEAD } from './talk.ts';
+import { createPuppet, HEAD_MAX, layoutPuppet, stepPuppet, type PuppetState } from './puppetSim.ts';
+import {
+  MOUTH_HALF,
+  MOUTH_WIDE,
+  newSpeech,
+  newTalk,
+  ROCK_BACK,
+  ROCK_FORWARD,
+  ROCK_MIN,
+  stepTalk,
+  TALK_DEAD,
+} from './talk.ts';
 import { BEARDS } from './wardrobe/beards.ts';
 import { FACES } from './wardrobe/faces.ts';
 import { costumeFor, PRESET_COSTUMES, optionsOf, type Look } from './wardrobe/look.ts';
@@ -11,6 +21,7 @@ import { PRESETS } from './wardrobe/presets.ts';
 import type { Pt } from './crayon.ts';
 
 const DT = 1 / 60;
+const QUIET = newSpeech();
 
 /** Run `seconds` at `voice`, returning the mouth's pose after every frame. */
 function run(
@@ -21,12 +32,10 @@ function run(
 ) {
   const seen: number[] = [];
   for (let i = 1; i <= Math.round(seconds / dt); i++) {
-    stepTalk(t, voice(i * dt), dt);
+    stepTalk(t, voice(i * dt), QUIET, dt);
     seen.push(t.mouth);
     expect([0, MOUTH_HALF, MOUTH_WIDE]).toContain(t.mouth);
-    expect(Math.abs(t.rock)).toBeLessThanOrEqual(ROCK_MAX);
-    expect(t.bob).toBeGreaterThanOrEqual(-BOB_MAX);
-    expect(t.bob).toBeLessThanOrEqual(BOB_MAX / 3);
+    expect(t.rock.x).toBe(0); // the head follows syllables, not loudness
   }
   return seen;
 }
@@ -35,9 +44,8 @@ const openings = (seen: number[]) => seen.filter((m, i) => m > 0 && !(seen[i - 1
 describe('talking', () => {
   it('stays still in silence and in noise', () => {
     for (const v of [0, TALK_DEAD * 0.9, -1, NaN]) {
-      const t = newTalk(3);
+      const t = newTalk();
       expect(run(t, () => v, 1).every((m) => m === 0)).toBe(true);
-      expect(Math.abs(t.rock) + Math.abs(t.bob)).toBe(0);
     }
   });
 
@@ -47,7 +55,6 @@ describe('talking', () => {
     run(t, () => 1, 1);
     const after = run(t, () => 0, 0.5);
     expect(after.slice(10).every((m) => m === 0)).toBe(true);
-    expect(Math.abs(t.rock) + Math.abs(t.bob)).toBe(0);
   });
 
   it('opens and shuts with each syllable', () => {
@@ -59,36 +66,85 @@ describe('talking', () => {
     expect(seen).toContain(MOUTH_WIDE);
   });
 
-  it('keeps flapping on a held note, and rocks more the louder it is', () => {
+  it('keeps flapping on a held note', () => {
     for (const v of [0.6, 1, 7]) {
       const t = newTalk();
       run(t, () => v, 1);
       const seen = run(t, () => v, 2);
       expect(openings(seen)).toBeGreaterThanOrEqual(6);
     }
-    const rock = (v: number) => {
-      const t = newTalk();
-      let most = 0;
-      for (let i = 0; i < 120; i++) {
-        stepTalk(t, v, DT);
-        most = Math.max(most, Math.abs(t.rock));
-      }
-      return most;
-    };
-    expect(rock(1)).toBeGreaterThan(rock(0.35) * 1.3);
   });
 
   it('does not depend on the frame rate, and is deterministic', () => {
     const at = (dt: number) => {
-      const t = newTalk(1);
+      const t = newTalk();
       run(t, () => 0.7, 1, dt);
       return t;
     };
     expect(at(DT)).toEqual(at(DT));
     const [a, b] = [at(1 / 30), at(1 / 240)];
     expect(a.env).toBeCloseTo(b.env, 6);
-    // The swing's speed follows the level, so it is only near.
-    expect(a.swing).toBeCloseTo(b.swing, 0);
+  });
+});
+
+describe('the head in speech', () => {
+  const hold = (
+    t: ReturnType<typeof newTalk>,
+    s: ReturnType<typeof newSpeech>,
+    seconds: number,
+  ) => {
+    for (let i = 0; i < Math.round(seconds / DT); i++) stepTalk(t, 0.5, s, DT);
+    return t.rock.x;
+  };
+
+  it('is thrown back, then forward, by each syllable in turn, and stays there', () => {
+    const [t, s] = [newTalk(), { ...newSpeech(), speaking: true, force: 1 }];
+    expect(hold(t, s, 0.5)).toBe(0); // Speak held, nothing said yet
+    for (const want of [ROCK_BACK, -ROCK_FORWARD, ROCK_BACK]) {
+      s.syllables++;
+      expect(hold(t, s, 0.12) / want).toBeGreaterThan(0.8); // quick
+      expect(hold(t, s, 1)).toBeCloseTo(want, 2);
+      expect(hold(t, s, 2)).toBeCloseTo(want, 3);
+    }
+  });
+
+  it('goes further the louder the syllable', () => {
+    const lean = (force: number) => {
+      const t = newTalk();
+      hold(t, { ...newSpeech(), speaking: true }, DT);
+      return hold(t, { speaking: true, syllables: 1, force }, 1);
+    };
+    expect(lean(0)).toBeCloseTo(ROCK_MIN, 2);
+    expect(lean(0.5)).toBeGreaterThan(lean(0.2) * 1.3);
+    expect(lean(7)).toBeCloseTo(ROCK_BACK, 2);
+  });
+
+  it('comes back upright when Speak is let go, and starts again with back', () => {
+    const [t, s] = [newTalk(), { ...newSpeech(), speaking: true, force: 1 }];
+    hold(t, s, DT);
+    s.syllables = 1;
+    expect(hold(t, s, 0.5)).toBeGreaterThan(0.4);
+    s.speaking = false;
+    expect(hold(t, s, 1)).toBe(0);
+    s.speaking = true;
+    expect(hold(t, s, 0.5)).toBe(0);
+    s.syllables = 2;
+    expect(hold(t, s, 0.5)).toBeGreaterThan(0.4);
+  });
+
+  it('leans away from the way the puppet faces, within its limit', () => {
+    for (const x of [-1, 1]) {
+      const p = createPuppet(0, 'p', x, 0);
+      for (let i = 0; i < 60; i++) stepPuppet(p, DT, { headLook: 'auto' });
+      p.speech = { speaking: true, syllables: 1, force: 1 };
+      let most = 0;
+      for (let i = 0; i < 60; i++) {
+        stepPuppet(p, DT, { headLook: 'auto' });
+        most = Math.max(most, Math.abs(layoutPuppet(p).head.rot));
+      }
+      expect(Math.sign(layoutPuppet(p).head.rot)).toBe(p.look);
+      expect(most).toBeLessThanOrEqual(HEAD_MAX);
+    }
   });
 });
 
@@ -96,6 +152,7 @@ const settled = (c: Costume, voice: number, frames: number): PuppetState => {
   const p = createPuppet(0, c.name, -1, 0, c.grip);
   for (let i = 0; i < 120; i++) stepPuppet(p, DT, { headLook: 'auto' });
   p.voice = voice;
+  p.speech = { speaking: voice > 0, syllables: voice > 0 ? 1 : 0, force: voice };
   for (let i = 0; i < frames; i++) stepPuppet(p, DT, { headLook: 'auto' });
   return p;
 };
@@ -122,7 +179,8 @@ describe('talking puppets', () => {
     const head = layoutPuppet(talking).head;
     const before = layoutPuppet(rest).head;
     expect(head.x).toBe(before.x);
-    expect(Math.abs(head.y - before.y)).toBeLessThanOrEqual(BOB_MAX);
+    expect(head.y).toBe(before.y);
+    expect(Math.abs(head.rot - before.rot)).toBeGreaterThan(0.2);
     for (const [id, part] of Object.entries(layoutPuppet(talking)))
       if (id !== 'head') expect(part).toEqual(layoutPuppet(rest)[id as 'torso']);
     expect(talking.limbs).toEqual(rest.limbs);
@@ -134,7 +192,7 @@ describe('talking puppets', () => {
       expect(p.talk.mouth).toBe(0);
       expect(layoutPuppet(p).head.rot).toBe(p.headRot.x);
       expect(layoutPuppet(p).head.y).toBe(settled(c, 0, 30).y.x + (layoutPuppet(p).head.y - p.y.x));
-      expect(Math.abs(p.talk.bob) + Math.abs(p.talk.rock)).toBe(0);
+      expect(p.talk.rock.x).toBe(0);
     }
   });
 

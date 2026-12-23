@@ -3,7 +3,14 @@ import type { LevelFrame, Onset } from '../audio/api.ts';
 import { synth } from '../m0/synthTake.ts';
 import type { ChartLine } from '../m0/types.ts';
 import { performanceSetup, PIECE_LINES } from './piece.ts';
-import { Performance, voiceLevel, VOICE_FROM_DB, VOICE_RANGE_DB } from './performance.ts';
+import {
+  FORCE_FROM_DB,
+  FORCE_RANGE_DB,
+  Performance,
+  voiceLevel,
+  VOICE_FROM_DB,
+  VOICE_RANGE_DB,
+} from './performance.ts';
 
 const FLOOR = -60;
 const setup = performanceSetup('test', FLOOR);
@@ -129,6 +136,21 @@ describe('performance', () => {
     expect(p.view.phase).toBe('speaking');
     expect(p.view.graded).not.toBeNull();
     expect(p.view.gradedLine).toBe(0);
+  });
+
+  it('counts syllables for the head while Speak is held, each as loud as it gets', () => {
+    const p = new Performance(setup);
+    p.press(10);
+    p.onset({ t: 10.1, peakDb: FLOOR + FORCE_FROM_DB });
+    expect(p.update(10.1)).toMatchObject({ speaking: true, syllables: 1, force: 0 });
+    p.level({ t: 10.15, db: FLOOR + FORCE_FROM_DB + FORCE_RANGE_DB / 2 });
+    p.level({ t: 10.16, db: FLOOR });
+    expect(p.update(10.2).force).toBeCloseTo(0.5);
+    p.onset({ t: 10.4, peakDb: FLOOR + FORCE_FROM_DB });
+    expect(p.update(10.4)).toMatchObject({ syllables: 2, force: 0 });
+    p.release(10.5);
+    p.onset({ t: 10.6, peakDb: 0 });
+    expect(p.update(10.6)).toMatchObject({ speaking: false, syllables: 2 });
   });
 
   it('keeps the voice level at 0 unless Speak is held', () => {

@@ -46,6 +46,11 @@ export interface PerformanceView {
   graded: Grade | null;
   /** The performer's voice, 0 (silent, or Speak not held) to 1. */
   level: number;
+  /** For the puppet's head: Speak is held, the syllables heard so far (never reset), and how loud
+   * the latest has been, 0 to 1. */
+  speaking: boolean;
+  syllables: number;
+  force: number;
   done: boolean;
 }
 
@@ -69,6 +74,12 @@ export interface PerformanceResult {
 export const VOICE_FROM_DB = 8;
 /** ...and 1 this far above that. */
 export const VOICE_RANGE_DB = 26;
+/**
+ * How hard a syllable throws the head, over what real phone takes measured above the room's floor
+ * (dB): spoken syllables peak at 10 to 37, half of them under 24, so shouting has room to spare.
+ */
+export const FORCE_FROM_DB = 10;
+export const FORCE_RANGE_DB = 30;
 /** Share of the gap to a quieter frame closed per ~10 ms frame (louder frames jump straight up). */
 const VOICE_FALL = 0.2;
 /** With no level frame for this long, the voice is silent (s). */
@@ -85,6 +96,11 @@ export const SILENT_GIVE_UP_S = 15;
 
 export function voiceLevel(db: number, floorDb: number): number {
   const x = (db - floorDb - VOICE_FROM_DB) / VOICE_RANGE_DB;
+  return x > 1 ? 1 : x > 0 ? x : 0;
+}
+
+export function syllableForce(db: number, floorDb: number): number {
+  const x = (db - floorDb - FORCE_FROM_DB) / FORCE_RANGE_DB;
   return x > 1 ? 1 : x > 0 ? x : 0;
 }
 
@@ -113,6 +129,9 @@ export class Performance {
     gradedWord: -1,
     graded: null,
     level: 0,
+    speaking: false,
+    syllables: 0,
+    force: 0,
     done: false,
   };
   private segs: Seg[] = [];
@@ -157,7 +176,7 @@ export class Performance {
     v.gradedLine = -1;
     v.gradedWord = -1;
     v.graded = v.grade = null;
-    v.waiting = v.stressed = v.done = false;
+    v.waiting = v.stressed = v.done = v.speaking = false;
     v.level = 0;
   }
 
@@ -196,6 +215,8 @@ export class Performance {
     const x = voiceLevel(f.db, floor);
     this.voice = x >= this.voice ? x : this.voice + (x - this.voice) * VOICE_FALL;
     this.voiceAt = f.t;
+    // An onset is heard as the voice starts to rise: the loudest comes after it.
+    if (this.holding) this.view.force = Math.max(this.view.force, syllableForce(f.db, floor));
     const seg = this.segs[this.segs.length - 1];
     if (!seg || this.view.phase === 'done' || f.t < (this.segs[0] as Seg).sliceFrom) return;
     this.frames.push(f);
@@ -206,6 +227,10 @@ export class Performance {
     const seg = this.segs[this.segs.length - 1];
     if (!seg || this.view.phase === 'done' || o.t < (this.segs[0] as Seg).sliceFrom) return;
     this.onsets.push(o);
+    if (this.holding) {
+      this.view.syllables++;
+      this.view.force = syllableForce(o.peakDb, this.setup.calibration.floorDb);
+    }
     seg.pacer.onset(o.t);
     this.dirty = true;
   }
@@ -214,6 +239,7 @@ export class Performance {
   update(now: number): PerformanceView {
     const v = this.view;
     v.level = this.holding && now - this.voiceAt < VOICE_STALE_S ? this.voice : 0;
+    v.speaking = this.holding && v.phase !== 'done';
     if (v.phase === 'idle' || v.phase === 'done') return v;
     if (this.dirty || now - this.steppedAt >= STEP_S) {
       this.dirty = false;
@@ -372,7 +398,7 @@ export class Performance {
     v.phase = 'done';
     v.done = true;
     v.word = -1;
-    v.waiting = false;
+    v.waiting = v.speaking = false;
     v.level = 0;
   }
 }

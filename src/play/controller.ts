@@ -107,7 +107,14 @@ export class PlayController {
     const view = perf && this.engine ? perf.update(this.engine.context.currentTime) : null;
     for (let i = 0; i < sim.puppets.length; i++) {
       const p = sim.puppets[i];
-      if (p) p.voice = view && perf && i === perf.slot ? view.level : 0;
+      if (!p) continue;
+      const mine = view && perf && i === perf.slot ? view : null;
+      p.voice = mine ? mine.level : 0;
+      p.speech.speaking = mine ? mine.speaking : false;
+      if (mine) {
+        p.speech.syllables = mine.syllables;
+        p.speech.force = mine.force;
+      }
     }
     if (view?.done && !this.shownResult) {
       this.shownResult = true;

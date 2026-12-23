@@ -1,4 +1,4 @@
-import { newTalk, stepTalk, type TalkState } from './talk.ts';
+import { newSpeech, newTalk, stepTalk, type Speech, type TalkState } from './talk.ts';
 import { newElbow, relaxElbow, releaseElbow, slack, solveElbow, type Elbow } from './elbow.ts';
 import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
 import { isAnchored, stepTurn } from './turn.ts';
@@ -174,7 +174,9 @@ export interface PuppetState {
   headRot: Spring;
   /** How loud this actor is speaking now, 0 (silent) to 1: set from outside every frame. */
   voice: number;
-  /** The mouth and head jiggle that follow `voice` (see talk.ts). */
+  /** Its syllables, for the head: set from outside like `voice`. */
+  speech: Speech;
+  /** The mouth and the head's rocking that follow them (see talk.ts). */
   talk: TalkState;
   /** Which way the pose faces (-1 left, 1 right). It follows `want` as the turn passes edge-on. */
   look: -1 | 1;
@@ -250,7 +252,8 @@ export function createPuppet(
     tilt: { x: 0, v: 0 },
     headRot: { x: 0, v: 0 },
     voice: 0,
-    talk: newTalk(id * 1.7),
+    speech: newSpeech(),
+    talk: newTalk(),
     look: x < 0 ? 1 : -1,
     want: x < 0 ? 1 : -1,
     turn: { x: x < 0 ? 1 : -1, v: 0 },
@@ -806,7 +809,7 @@ function step(p: PuppetState, dt: number, ctx: StepContext): void {
   // Head: profile, with a loose wobble on the neck.
   stepSpring(p.headRot, p.tilt.x * 0.5, dt, 95, dampingFor(95, 0.3), -ax * 0.018);
   p.headRot.x = clamp(p.headRot.x, -0.5, 0.5);
-  stepTalk(p.talk, p.voice, dt);
+  stepTalk(p.talk, p.voice, p.speech, dt);
 }
 
 export function stepPuppet(p: PuppetState, dt: number, ctx: StepContext): void {
@@ -817,13 +820,16 @@ export function stepPuppet(p: PuppetState, dt: number, ctx: StepContext): void {
 }
 
 /** Every part's pivot and rotation, in puppet-plane (world x, y) coordinates. */
+/** The furthest the head ever leans (rad), talking and wobbling together. */
+export const HEAD_MAX = 0.62;
+
 export function layoutPuppet(p: PuppetState): Placement {
   const j = jointsOf(p);
   const out = {} as Placement;
   out.torso = { x: p.x.x, y: p.y.x, rot: p.tilt.x };
-  // The talking jiggle rides on the neck's own wobble, within the same limit.
-  const headRot = clamp(p.headRot.x + p.talk.rock, -0.5, 0.5);
-  out.head = { x: j.neck.x, y: j.neck.y + p.talk.bob, rot: headRot };
+  // Talking rides on the neck's own wobble; back is away from the way it faces.
+  const headRot = clamp(p.headRot.x + p.look * p.talk.rock.x, -HEAD_MAX, HEAD_MAX);
+  out.head = { x: j.neck.x, y: j.neck.y, rot: headRot };
   for (const side of SIDES) {
     const n = side < 0 ? 'L' : 'R';
     const arm = p.limbs[`arm${n}`];
