@@ -8,7 +8,8 @@ import {
   type PerformanceSetup,
   type PerformanceView,
 } from './performance.ts';
-import type { WordShown, WordsState, WordView } from './wordView.ts';
+import type { WordCard, WordsState, WordView } from './wordView.ts';
+import { wordTrio, type WordPos } from './wordTrio.ts';
 
 export const PROMPT_FIRST = 'Hold Speak and say the first word';
 export const PROMPT_LEFT = 'You left the page, so that one did not count';
@@ -25,26 +26,27 @@ export class PlayController {
   private setup: PerformanceSetup | null = null;
   private engine: AudioEngine | null = null;
   private off: (() => void)[] = [];
-  private gradedLine = -1;
-  private gradedWord = -1;
-  private gradedKey = '';
   private shownResult = false;
   private left = false;
   private readonly state: WordsState = {
-    shown: null,
+    prev: null,
+    now: null,
+    next: null,
+    waiting: false,
     prompt: null,
-    gradedKey: null,
-    graded: null,
   };
-  private line = -1;
-  private index = -1;
-  private shown: WordShown | null = null;
+  /** The position the cards were made for, and the cards: remade only when it changes. */
+  private at = { line: -1, word: -1, lineOver: false };
+  private cards: Pick<WordsState, 'prev' | 'now' | 'next'> | null = null;
+  private lengths: number[] = [];
 
   /** The mic is ready and the room measured. */
   attach(engine: AudioEngine, setup: PerformanceSetup): void {
     this.detach();
     this.engine = engine;
     this.setup = setup;
+    this.lengths = setup.lines.map((l) => l.words.length);
+    this.cards = null;
     this.off = [
       engine.onLevel((f) => this.perf?.level(f)),
       engine.onOnset((o) => this.perf?.onset(o)),
@@ -85,8 +87,7 @@ export class PlayController {
   reset(): void {
     this.perf?.reset();
     this.left = false;
-    this.line = this.gradedLine = -1;
-    this.shown = null;
+    this.cards = null;
     if (this.shownResult) {
       this.shownResult = false;
       this.onResult(null);
@@ -130,10 +131,8 @@ export class PlayController {
 
   private wordsState(view: PerformanceView | null, zoomed: boolean): WordsState {
     const s = this.state;
-    s.shown = null;
-    s.prompt = null;
-    s.gradedKey = null;
-    s.graded = null;
+    s.prev = s.now = s.next = s.prompt = null;
+    s.waiting = false;
     if (!zoomed || view?.done) return s;
     if (this.notice !== null) {
       s.prompt = this.notice || null;
@@ -143,27 +142,34 @@ export class PlayController {
       s.prompt = this.left ? PROMPT_LEFT : PROMPT_FIRST;
       return s;
     }
-    if (view.graded) {
-      if (view.gradedLine !== this.gradedLine || view.gradedWord !== this.gradedWord) {
-        this.gradedLine = view.gradedLine;
-        this.gradedWord = view.gradedWord;
-        this.gradedKey = `${view.gradedLine}.${view.gradedWord}`;
-      }
-      s.graded = view.graded;
-      s.gradedKey = this.gradedKey;
+    const at = this.at;
+    let cards = this.cards;
+    if (!cards || at.line !== view.line || at.word !== view.word || at.lineOver !== view.lineOver) {
+      at.line = view.line;
+      at.word = view.word;
+      at.lineOver = view.lineOver;
+      const trio = wordTrio(this.lengths, view.line, view.word, view.lineOver);
+      cards = this.cards = {
+        prev: this.card(trio.prev),
+        now: this.card(trio.now),
+        next: this.card(trio.next),
+      };
     }
-    const word = this.setup?.lines[view.line]?.words[view.word];
-    if (word) {
-      // One object, rebuilt only when the word changes.
-      if (!this.shown || view.line !== this.line || view.word !== this.index) {
-        this.line = view.line;
-        this.index = view.word;
-        this.shown = { key: `${view.line}.${view.word}`, word, waiting: false, grade: null };
-      }
-      this.shown.waiting = view.waiting;
-      this.shown.grade = view.grade;
-      s.shown = this.shown;
-    }
+    s.prev = this.graded(cards.prev);
+    s.now = this.graded(cards.now);
+    s.next = this.graded(cards.next);
+    s.waiting = view.waiting;
     return s;
+  }
+
+  private card(pos: WordPos | null): WordCard | null {
+    const word = pos && this.setup?.lines[pos.line]?.words[pos.word];
+    return word ? { key: `${pos.line}.${pos.word}`, pos, word, grade: null } : null;
+  }
+
+  /** Grades come in late, often after the word has moved on. */
+  private graded(card: WordCard | null): WordCard | null {
+    if (card) card.grade = this.perf?.gradeOf(card.pos.line, card.pos.word) ?? null;
+    return card;
   }
 }

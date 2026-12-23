@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { slotPose, wordTrio } from './wordTrio.ts';
+
+const lengths = [3, 2];
+const at = (line: number, word: number) => ({ line, word });
+
+describe('the words on screen', () => {
+  it('has nothing on the left before the first word', () => {
+    expect(wordTrio(lengths, 0, 0, false)).toEqual({ prev: null, now: at(0, 0), next: at(0, 1) });
+  });
+
+  it('looks across the line breaks both ways', () => {
+    expect(wordTrio(lengths, 0, 2, false)).toEqual({
+      prev: at(0, 1),
+      now: at(0, 2),
+      next: at(1, 0),
+    });
+    expect(wordTrio(lengths, 1, 0, false).prev).toEqual(at(0, 2));
+  });
+
+  it('is the same between lines, whether the last is just over or the next not begun', () => {
+    const between = { prev: at(0, 2), now: null, next: at(1, 0) };
+    expect(wordTrio(lengths, 0, -1, true)).toEqual(between);
+    expect(wordTrio(lengths, 1, -1, false)).toEqual(between);
+  });
+
+  it('has nothing to the right of the very last word', () => {
+    expect(wordTrio(lengths, 1, 1, false).next).toBeNull();
+    expect(wordTrio(lengths, 1, -1, true)).toEqual({ prev: at(1, 1), now: null, next: null });
+  });
+
+  it('skips a line with no words', () => {
+    expect(wordTrio([1, 0, 1], 0, 0, false).next).toEqual(at(2, 0));
+    expect(wordTrio([1, 0, 1], 2, 0, false).prev).toEqual(at(0, 0));
+  });
+});
+
+describe('where a card sits', () => {
+  const h = 60;
+
+  it('keeps a small card inside the screen and below the big one', () => {
+    for (const width of [412, 360, 320]) {
+      for (const w of [80, 200, 300]) {
+        for (const slot of ['prev', 'next'] as const) {
+          const p = slotPose(slot, width, w, h);
+          expect(Math.abs(p.x) + (w * p.scale) / 2).toBeLessThanOrEqual(width / 2 - 8);
+          // Its top is at most a little under the big card's bottom edge.
+          expect(p.y - (h * p.scale) / 2).toBeGreaterThanOrEqual(h / 2 - 5.01);
+        }
+      }
+    }
+  });
+
+  it('shrinks a word too long for the screen, and only that', () => {
+    expect(slotPose('now', 320, 200, h).scale).toBe(1);
+    expect(slotPose('now', 320, 400, h).scale * 400).toBe(304);
+  });
+
+  it('puts a card that has gone wholly off its side, unseen', () => {
+    for (const slot of ['past', 'ahead'] as const) {
+      const p = slotPose(slot, 360, 100, h);
+      expect(Math.abs(p.x) - (100 * p.scale) / 2).toBeGreaterThanOrEqual(180);
+      expect(p.opacity).toBe(0);
+    }
+  });
+});

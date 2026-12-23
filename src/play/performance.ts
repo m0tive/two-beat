@@ -34,6 +34,8 @@ export interface PerformanceView {
   line: number;
   /** Word to show in that line; -1 for none (not started, a breath between lines, or done). */
   word: number;
+  /** With no word: the line has been said to its end (false: it has not begun). */
+  lineOver: boolean;
   /** The word is waiting to be said. */
   waiting: boolean;
   /** The word has a stressed syllable. */
@@ -127,6 +129,7 @@ export class Performance {
     phase: 'idle',
     line: 0,
     word: -1,
+    lineOver: false,
     waiting: false,
     stressed: false,
     grade: null,
@@ -163,6 +166,11 @@ export class Performance {
     return this.outcome;
   }
 
+  /** A word's live grade, once known. */
+  gradeOf(line: number, word: number): Grade | null {
+    return this.grades[line]?.[word] ?? null;
+  }
+
   /** Throw the speech away, unscored, and go back to idle. */
   reset(): void {
     this.segs = [];
@@ -178,6 +186,7 @@ export class Performance {
     v.phase = 'idle';
     v.line = 0;
     v.word = -1;
+    v.lineOver = false;
     v.gradedLine = -1;
     v.gradedWord = -1;
     v.graded = v.grade = null;
@@ -332,6 +341,7 @@ export class Performance {
 
     v.line = seg.index;
     v.word = now < seg.startsAt || pv.done ? -1 : pv.word;
+    v.lineOver = pv.done;
     v.waiting = v.word >= 0 && pv.waiting;
     v.stressed = seg.line.words[v.word]?.syllables.some((s) => s.stressed) ?? false;
     v.grade = this.grades[seg.index]?.[v.word] ?? null;

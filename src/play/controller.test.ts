@@ -60,7 +60,12 @@ describe('play controller', () => {
     play.press(1, 10_100);
     loud(10.2);
     expect(words()?.prompt).toBeNull();
-    expect(words()?.shown).toMatchObject({ key: '0.0', waiting: true });
+    expect(words()).toMatchObject({
+      prev: null,
+      now: { key: '0.0' },
+      next: { key: '0.1' },
+      waiting: true,
+    });
   });
 
   it('drops the speech when the page is hidden, and when another actor is chosen', () => {

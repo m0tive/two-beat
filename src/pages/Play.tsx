@@ -144,8 +144,6 @@ function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
   });
 }
 
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 /**
  * The game: a back-garden cardboard stage seen by a phone-sized camera. Tap your puppet to zoom in,
  * drag it to place it, drag a hand or foot to pin it, tap a pinned limb to let go. While zoomed in,
@@ -238,13 +236,11 @@ export default function Play() {
   useEffect(() => {
     const root = wordsRef.current;
     if (!ready || !root) return;
-    const part = (name: string) => root.querySelector<HTMLElement>(`.play-${name}`) as HTMLElement;
-    play().words = new WordView(
-      { say: part('say'), word: part('word'), ghost: part('ghost'), prompt: part('prompt') },
-      reducedMotion,
-    );
+    const words = new WordView(root);
+    play().words = words;
     return () => {
       play().words = null;
+      words.dispose();
     };
   }, [play, ready]);
 
@@ -644,15 +640,7 @@ export default function Play() {
           </div>
         )}
         {/* The words to say: written by the render loop, never React state. They take no taps. */}
-        {ready && (
-          <div ref={wordsRef} className="play-words">
-            <p className="play-prompt" />
-            <p className="play-say" aria-live="off">
-              <span className="play-word" />
-            </p>
-            <p className="play-ghost" aria-hidden="true" />
-          </div>
-        )}
+        {ready && <div ref={wordsRef} className="play-words" />}
         {ready && debug && (
           <div className="stage-debug" data-touch-scroll onPointerDown={stop}>
             <div className="stage-debug-row">

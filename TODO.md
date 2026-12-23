@@ -5,7 +5,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 ## In progress
 
 - **Loading order**: the stage is set back to front (ground and garden, box, scenery, actors; DESIGN §15), so the garden no longer pops in last. To judge on a phone: the box now waits for the garden to be painted (about 0.8 s later at 4x CPU throttle in software GL).
-- **M2: speak on stage** (`#/play`, DESIGN §5 and §16). First playable piece done: zoom on an actor, hold Speak, four lines of Hamlet pop up over their head, live tint, a wide Speak bar. The end-of-scene review is built for solo (notes, then the marked script; DESIGN §6), awaiting the owner's look. Left: pose holds and failure gags (both on hold, owner), more lines and the 3 starter scenes via the compiler, scene picker (M2b). Weak: the game's score has only been driven by a synthetic voice; the pacer is re-run about 30 times a second while speaking; no projection meter.
+- **M2: speak on stage** (`#/play`, DESIGN §5 and §16). First playable piece done: zoom on an actor, hold Speak, four lines of Hamlet slide past over their head (said, to say, next), live tint, a wide Speak bar. The end-of-scene review is built for solo (notes, then the marked script; DESIGN §6), awaiting the owner's look. Left: pose holds and failure gags (both on hold, owner), more lines and the 3 starter scenes via the compiler, scene picker (M2b). Weak: the game's score has only been driven by a synthetic voice; the pacer is re-run about 30 times a second while speaking; no projection meter.
   - **To check on a phone** (Firefox Android first):
     - the review, first from `#/play?review=sample`: do the notes read at a glance and is the arrival (about 1.5 s) lively but smooth; in the long script, swiping, dragging the strip at the right, and **Next slip**; is the script too long to be worth reading;
     - a real speech to the end with Speak still held: the notes appear, lifting the thumb presses nothing, **Again** is ready to speak, **Done** leaves the wide shot;
@@ -13,6 +13,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
     - the Speak bar held by either thumb while the other drags the puppet, its hands and feet: comfortable, no lost release, no long-press menu, no stray zoom;
     - a second thumb on the held bar, then lifted: the speech goes on;
     - Android's swipe-up from the bottom edge: does it miss the bar, and does holding the bar ever start it?
+    - the sliding words at speed: are the middle word and the small next one readable, does seeing the next word help or distract, and is the slide smooth in Firefox;
     - the 1 s "Shh" is enough in a real room; words move on with a real voice at 90 bpm; grades feel fair without clap calibration (mic offset 0);
     - the voice level on the puppet: quiet speech moves it, room noise does not;
     - the mouth and the head's back-and-forward rocking (`talk.ts`) were tuned on made-up speech: does the mouth keep up with a real voice and shut between words, does the head flip once per syllable, and does talking against shouting show (`FORCE_*` in `performance.ts`)? The bear is already open-mouthed at rest, so he shows it least;
