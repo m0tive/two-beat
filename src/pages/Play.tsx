@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -38,6 +39,7 @@ import { bakeSummary, glSummary, groupSummary, summary } from '../stage/startupP
 import {
   createStageSim,
   cycleSelected,
+  isZoomed,
   lookWheel,
   pointerCancel,
   pointerDown,
@@ -49,8 +51,18 @@ import {
   stepSim,
   toScreen,
   type StageSim,
+  setSpeaking,
 } from '../stage/stageSim.ts';
 import { useNoTouchGestures } from '../ui/useNoTouchGestures.ts';
+import { MicResumePrompt } from '../mic/MicResumePrompt.tsx';
+import { browserName } from '../mic/util.ts';
+import { SpeakButton } from '../m0/ui/SpeakButton.tsx';
+import { PlayController } from '../play/controller.ts';
+import { performanceSetup } from '../play/piece.ts';
+import { ResultCard } from '../play/ResultCard.tsx';
+import type { PerformanceResult } from '../play/performance.ts';
+import { useGameMic } from '../play/useGameMic.ts';
+import { WordView, wordsPlacementFrom } from '../play/wordView.ts';
 
 function glRenderer(r: StageRenderer | null): string {
   try {
@@ -132,9 +144,12 @@ function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
   });
 }
 
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
- * M1 prototype: a back-garden cardboard stage seen by a phone-sized camera. Tap your puppet to
- * zoom in, drag it to place it, drag a hand or foot to pin it, tap a pinned limb to let go.
+ * The game: a back-garden cardboard stage seen by a phone-sized camera. Tap your puppet to zoom in,
+ * drag it to place it, drag a hand or foot to pin it, tap a pinned limb to let go. While zoomed in,
+ * hold Speak and say your lines as the words pop up.
  */
 export default function Play() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -157,8 +172,17 @@ export default function Play() {
   /** The player has selected a puppet at least once this visit: the tap prompt is done. */
   const [picked, setPicked] = useState(false);
   const [debug, setDebug] = useState(false);
-  /** Debug toggle for the placeholder spoken line. */
-  const [showLine, setShowLine] = useState(false);
+  const [placement] = useState(() => wordsPlacementFrom(window.location.href));
+  const [result, setResult] = useState<PerformanceResult | null>(null);
+  /** Speak is held: the way out of the zoomed shot is shut meanwhile. */
+  const [held, setHeld] = useState(false);
+  /** The speech and its words, outside React. Only effects and event handlers call this. */
+  const playRef = useRef<PlayController | null>(null);
+  const play = useCallback(() => (playRef.current ??= new PlayController()), []);
+  const wordsRef = useRef<HTMLDivElement>(null);
+  const mic = useGameMic((engine, floorDb) =>
+    play().attach(engine, performanceSetup(browserName(navigator.userAgent), floorDb)),
+  );
   const [look, setLook] = useState<HeadLook>('auto');
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState('');
@@ -177,6 +201,52 @@ export default function Play() {
   useNoTouchGestures(rootRef, { blockTaps: false });
 
   useEffect(() => {
+    play().onResult = setResult;
+    return () => play().detach();
+  }, [play]);
+
+  // What the word's place says while the mic is not ready.
+  useEffect(() => {
+    play().notice =
+      mic.step === 'ready'
+        ? null
+        : mic.step === 'quiet'
+          ? 'Shh…'
+          : mic.step === 'opening'
+            ? 'Asking for the mic…'
+            : mic.step === 'error'
+              ? ''
+              : 'Tap Speak to turn on the mic';
+  }, [play, mic.step]);
+
+  useEffect(() => {
+    const root = wordsRef.current;
+    if (!ready || !root) return;
+    const part = (name: string) => root.querySelector<HTMLElement>(`.play-${name}`) as HTMLElement;
+    play().words = new WordView(
+      { say: part('say'), word: part('word'), ghost: part('ghost'), prompt: part('prompt') },
+      reducedMotion,
+    );
+    return () => {
+      play().words = null;
+    };
+  }, [play, ready]);
+
+  // Space turns the mic on while zoomed in; once it is on, the Speak button has the key.
+  const openMic = mic.open;
+  const micWanted = zoomed && mic.step !== 'ready' && ready;
+  useEffect(() => {
+    if (!micWanted) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat) return;
+      e.preventDefault();
+      void openMic();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [micWanted, openMic]);
+
+  useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     // The canvas belongs to this effect run, so its WebGL context can be released for good when
@@ -189,10 +259,15 @@ export default function Play() {
     const sim = createStageSim(undefined, readCast());
     setCast([...sim.cast]);
     simRef.current = sim;
-    sim.onSelect = setSelected;
+    sim.onSelect = (i) => {
+      setSelected(i);
+      play().select(i);
+    };
     sim.onMode = (z) => {
       setZoomed(z);
       if (z) setPicked(true);
+      // Leaving the zoom ends a speech without a score.
+      else play().reset();
     };
     const diag: NonNullable<StageSim['diag']> = {
       perf: null,
@@ -283,6 +358,7 @@ export default function Play() {
         last = now;
         // While loading, only render when a group is being revealed: painting gets the CPU.
         if (!rd.wantsRender(performance.now())) return;
+        play().frame(sim);
         stepSim(sim, dt);
         rd.render();
         if (!rd.ready) return;
@@ -326,7 +402,8 @@ export default function Play() {
         if (down) sim.keyY = dir;
         else if (sim.keyY === dir) sim.keyY = 0;
         e.preventDefault();
-      } else if (down && !e.repeat && (k === ' ' || k === 'Tab')) {
+      } else if (down && !e.repeat && (k === 'Tab' || (k === ' ' && !isZoomed(sim)))) {
+        // Zoomed in, Space is Speak.
         cycleSelected(sim);
         e.preventDefault();
       } else if (down && !e.repeat && (k === 'Escape' || k === 'w')) {
@@ -352,6 +429,7 @@ export default function Play() {
       if (torn) return;
       torn = true;
       dead = true;
+      play().words = null;
       abort.abort();
       window.clearTimeout(slowTimer);
       stopLoop();
@@ -375,7 +453,7 @@ export default function Play() {
     // The browser back gesture changes the history before React has re-rendered: stop right then.
     window.addEventListener('popstate', teardown);
     return teardown;
-  }, []);
+  }, [play]);
 
   // Pointer handling on the stage itself. pointercancel is a release, never a tap.
   const local = (e: ReactPointerEvent<HTMLElement>) => {
@@ -450,6 +528,25 @@ export default function Play() {
     window.setTimeout(() => setLinkCopied(false), 2000);
   };
 
+  const speak = (down: boolean, perfMs: number) => {
+    const sim = simRef.current;
+    if (down) {
+      if (sim) play().press(sim.selected, perfMs);
+    } else play().release(perfMs);
+    if (sim) setSpeaking(sim, down);
+    setHeld(down);
+  };
+  const again = () => play().reset();
+  const finished = () => {
+    play().reset();
+    if (simRef.current) setWide(simRef.current);
+  };
+  const leave = () => {
+    mic.close();
+    teardownRef.current?.();
+  };
+  const speakable = ready && zoomed && !result && !mic.paused;
+
   const chooseLook = (l: HeadLook) => {
     const sim = simRef.current;
     if (sim) sim.headLook = l;
@@ -469,12 +566,7 @@ export default function Play() {
         onLostPointerCapture={cancel}
       >
         {/* Back is there from the first frame, above the loader, and stops everything on press. */}
-        <Link
-          className="stage-chip stage-back"
-          to="/"
-          onPointerDown={stop}
-          onClick={() => teardownRef.current?.()}
-        >
+        <Link className="stage-chip stage-back" to="/" onPointerDown={stop} onClick={leave}>
           Back
         </Link>
         {ready && (
@@ -492,6 +584,7 @@ export default function Play() {
           <button
             type="button"
             className="stage-chip stage-wide"
+            disabled={held}
             onPointerDown={stop}
             onClick={() => simRef.current && setWide(simRef.current)}
           >
@@ -524,11 +617,15 @@ export default function Play() {
             ))}
           </div>
         )}
-        {/* placeholder until M2 (off; a Debug button shows it): the spoken-line prompt, to judge its placement */}
-        {ready && showLine && (
-          <p className={`stage-line${zoomed ? ' shown' : ''}`} aria-hidden={!zoomed}>
-            To be, or not to be
-          </p>
+        {/* The words to say: written by the render loop, never React state. They take no taps. */}
+        {ready && (
+          <div ref={wordsRef} className={`play-words words-${placement}`}>
+            <p className="play-prompt" />
+            <p className="play-say" aria-live="off">
+              <span className="play-word" />
+            </p>
+            <p className="play-ghost" aria-hidden="true" />
+          </div>
         )}
         {ready && debug && (
           <div className="stage-debug" data-touch-scroll onPointerDown={stop}>
@@ -590,16 +687,6 @@ export default function Play() {
             </div>
             <div className="stage-debug-row">
               <span className="stage-debug-code">{cast[actor]?.code}</span>
-            </div>
-            <div className="stage-debug-row">
-              <span>Placeholder line:</span>
-              <button
-                type="button"
-                className={showLine ? 'chosen' : ''}
-                onClick={() => setShowLine((v) => !v)}
-              >
-                {showLine ? 'On' : 'Off'}
-              </button>
             </div>
             <div className="stage-debug-row">
               <span>Head look:</span>
@@ -686,12 +773,47 @@ export default function Play() {
           </div>
         )}
       </div>
-      {ready && (
-        <button type="button" className="stage-speak" disabled onPointerDown={stop}>
+      {speakable && mic.step === 'ready' && (
+        <SpeakButton
+          className="play-speak"
+          label="Speak"
+          keyboardEnabled
+          onPress={(t) => speak(true, t)}
+          onRelease={(t) => speak(false, t)}
+        />
+      )}
+      {speakable && mic.step !== 'ready' && (
+        <button
+          type="button"
+          className="play-speak play-speak-off"
+          disabled={mic.step === 'opening' || mic.step === 'quiet'}
+          onClick={() => void mic.open()}
+        >
           Speak
-          <small>coming in M2</small>
+          <small>{mic.step === 'quiet' ? 'shh…' : 'turn on mic'}</small>
         </button>
       )}
+      {ready && zoomed && mic.step === 'error' && (
+        <section className="play-mic-error" role="alert" data-touch-scroll>
+          <strong>No microphone, no lines</strong>
+          <p>{mic.error}</p>
+          <div className="play-result-buttons">
+            <button type="button" className="btn big" onClick={() => void mic.open()}>
+              Try again
+            </button>
+            <button type="button" className="btn big" onClick={mic.dismiss}>
+              Not now
+            </button>
+          </div>
+        </section>
+      )}
+      {result && zoomed && <ResultCard result={result} onAgain={again} onDone={finished} />}
+      <MicResumePrompt
+        engine={mic.engine}
+        overlay
+        actionLabel="Continue"
+        onResume={() => void mic.open()}
+      />
     </div>
   );
 }

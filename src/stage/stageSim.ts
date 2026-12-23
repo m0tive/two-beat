@@ -57,6 +57,10 @@ export interface StageSim {
   look: LookGesture;
   /** Pointers that must be ignored until they lift (a second finger on empty stage mid-drag). */
   ignored: Set<number>;
+  /** Speak is held: no tap may zoom out or change actor (see `setSpeaking`). */
+  speaking: boolean;
+  /** Pointers that went down while Speak was held: their tap still cannot, after release. */
+  quiet: Set<number>;
   headLook: HeadLook;
   /** -1, 0 or 1: arrow keys held (x), and up or down (y, +1 lifts). */
   keyX: number;
@@ -92,6 +96,8 @@ export function createStageSim(
     drags: new DragTracker(),
     look: new LookGesture(),
     ignored: new Set(),
+    speaking: false,
+    quiet: new Set(),
     headLook: 'auto',
     keyX: 0,
     keyY: 0,
@@ -203,7 +209,13 @@ export function selectPuppet(sim: StageSim, index: number, zoom = true): boolean
   return changed;
 }
 
+/** While the player holds Speak the camera stays on their actor. */
+export function setSpeaking(sim: StageSim, speaking: boolean): void {
+  sim.speaking = speaking;
+}
+
 export function cycleSelected(sim: StageSim): boolean {
+  if (sim.speaking) return false;
   return selectPuppet(sim, (sim.selected + 1) % sim.puppets.length);
 }
 
@@ -229,6 +241,7 @@ export function pointerDown(
   t: number,
 ): Pick | null {
   const pick = pickAt(sim, px, py);
+  if (sim.speaking) sim.quiet.add(pointerId);
   if (sim.camera.mode === 'wide') {
     sim.look.setView(sim.view.w, sim.view.h);
     // A finger joining an existing look-around always joins it (that is the pinch); a finger on
@@ -306,6 +319,7 @@ function finishDrag(sim: StageSim, d: Drag): void {
 }
 
 export function pointerUp(sim: StageSim, pointerId: number, t: number): void {
+  const quiet = sim.quiet.delete(pointerId) || sim.speaking;
   if (sim.ignored.delete(pointerId)) return;
   if (sim.look.has(pointerId)) {
     sim.look.up(pointerId, t);
@@ -321,6 +335,8 @@ export function pointerUp(sim: StageSim, pointerId: number, t: number): void {
   const p = sim.puppets[drag.puppet];
   if (p && drag.part && drag.part !== 'torso' && drag.wasHeld) {
     releaseLimb(p, drag.part);
+  } else if (quiet) {
+    finishDrag(sim, drag);
   } else if (p && drag.part) {
     selectPuppet(sim, drag.puppet);
   } else {
@@ -330,6 +346,7 @@ export function pointerUp(sim: StageSim, pointerId: number, t: number): void {
 
 /** pointercancel is a release, never a tap. */
 export function pointerCancel(sim: StageSim, pointerId: number): void {
+  sim.quiet.delete(pointerId);
   if (sim.ignored.delete(pointerId)) return;
   if (sim.look.has(pointerId)) {
     sim.look.cancel(pointerId);

@@ -11,6 +11,8 @@ import {
   poseOf,
   selectPuppet,
   setWide,
+  setSpeaking,
+  cycleSelected,
   START_X,
   stepSim,
   toScreen,
@@ -365,5 +367,52 @@ describe('look around (wide shot)', () => {
     expect(p.falling).toBe(false);
     expect(p.y.x).toBeCloseTo(stand, 1);
     expect(p.grounded).toBe(true);
+  });
+});
+
+describe('while Speak is held', () => {
+  const zoomed = () => {
+    const sim = createStageSim();
+    selectPuppet(sim, 0);
+    settle(sim);
+    return sim;
+  };
+
+  it('a tap on empty stage does not zoom out, and nor does one that outlasts the hold', () => {
+    const sim = zoomed();
+    setSpeaking(sim, true);
+    tap(sim, 5, 5);
+    expect(sim.camera.mode).toBe('zoom');
+    pointerDown(sim, 2, 5, 5, 0);
+    setSpeaking(sim, false);
+    pointerUp(sim, 2, 80);
+    expect(sim.camera.mode).toBe('zoom');
+    tap(sim, 5, 5);
+    expect(sim.camera.mode).toBe('wide');
+  });
+
+  it('neither a tap on another actor nor Tab changes actor', () => {
+    const sim = zoomed();
+    setSpeaking(sim, true);
+    const other = at(sim, 1);
+    expect(pickAt(sim, other.x, other.y)?.puppet).toBe(1);
+    tap(sim, other.x, other.y);
+    expect(cycleSelected(sim)).toBe(false);
+    expect(sim.selected).toBe(0);
+    setSpeaking(sim, false);
+    expect(cycleSelected(sim)).toBe(true);
+  });
+
+  it('the other thumb still drags the puppet', () => {
+    const sim = zoomed();
+    setSpeaking(sim, true);
+    const p = sim.puppets[0];
+    if (!p) throw new Error();
+    const from = at(sim, 0);
+    pointerDown(sim, 3, from.x, from.y, 0);
+    pointerMove(sim, 3, from.x + 60, from.y);
+    expect(p.targetX).toBeGreaterThan(p.x.x + 0.3);
+    pointerUp(sim, 3, 600);
+    expect(sim.camera.mode).toBe('zoom');
   });
 });

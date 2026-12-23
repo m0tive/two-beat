@@ -9,10 +9,15 @@ export function SpeakButton({
   onPress,
   onRelease,
   keyboardEnabled,
+  className = 'm0-speak',
+  label = 'Hold to speak',
 }: {
   onPress: (perfMs: number) => void;
   onRelease: (perfMs: number) => void;
   keyboardEnabled: boolean;
+  /** The game dresses the same button differently. */
+  className?: string;
+  label?: string;
 }) {
   const [pressed, setPressed] = useState(false);
   const downRef = useRef(false);
@@ -81,7 +86,7 @@ export function SpeakButton({
     <button
       ref={button}
       type="button"
-      className={`m0-speak${pressed ? ' on' : ''}`}
+      className={`${className}${pressed ? ' on' : ''}`}
       aria-pressed={pressed}
       onPointerDown={(e) => {
         e.preventDefault();
@@ -101,7 +106,7 @@ export function SpeakButton({
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {pressed ? 'Speaking…' : 'Hold to speak'}
+      {pressed ? 'Speaking…' : label}
     </button>
   );
 }
