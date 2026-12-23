@@ -171,6 +171,8 @@ export interface PuppetState {
   targetY: number;
   tilt: Spring;
   headRot: Spring;
+  /** How loud this actor is speaking now, 0 (silent) to 1: set from outside every frame. */
+  voice: number;
   /** Which way the pose faces (-1 left, 1 right). It follows `want` as the turn passes edge-on. */
   look: -1 | 1;
   /** Which way it should face: the way it was last moved. */
@@ -244,6 +246,7 @@ export function createPuppet(
     targetY: STAND_Y,
     tilt: { x: 0, v: 0 },
     headRot: { x: 0, v: 0 },
+    voice: 0,
     look: x < 0 ? 1 : -1,
     want: x < 0 ? 1 : -1,
     turn: { x: x < 0 ? 1 : -1, v: 0 },
