@@ -6,6 +6,7 @@ import { STAND_Y } from './skeleton.ts';
 import {
   LAMP_RADII,
   LAMP_Y,
+  beamLevel,
   lightLevel,
   lightLift,
   lightMaterial,
@@ -30,6 +31,30 @@ function run(cam: CameraState, frames: number, level = 0, aspect = ASPECT): numb
 }
 
 const biggestStep = (v: number[]) => Math.max(...v.slice(1).map((x, i) => Math.abs(x - v[i]!)));
+
+describe('beam level', () => {
+  it('rises with the light, and is gone well before it on the way out', () => {
+    const cam = createCamera(ASPECT);
+    let level = 0;
+    let beam = 0;
+    const step = () => {
+      stepCamera(cam, { subject, lead: null, aspect: ASPECT }, 1 / 60);
+      level = lightLevel(level, cam.mode, cam.dist.x, ASPECT);
+      const next = beamLevel(beam, level, cam.mode, 1 / 60);
+      expect(Math.abs(next - beam)).toBeLessThan(0.2);
+      beam = next;
+    };
+    zoomTo(cam, 0);
+    for (let i = 0; i < 120; i++) {
+      step();
+      expect(beam).toBeCloseTo(level, 6);
+    }
+    zoomOut(cam);
+    for (let i = 0; i < 7; i++) step();
+    expect(beam).toBe(0);
+    expect(level).toBeGreaterThan(0.4);
+  });
+});
 
 describe('light level', () => {
   it('is daylight in the wide shot and full dusk zoomed in, rising and falling smoothly', () => {

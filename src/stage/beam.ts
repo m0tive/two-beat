@@ -53,7 +53,7 @@ const TIME_WRAP = 3600;
 const glsl = (n: number): string => n.toFixed(5);
 
 const COMMON = /* glsl */ `
-uniform highp vec4 uPool; // x, z, light level (and the rim softness, unused here)
+uniform highp vec4 uPool; // x, z, the beam's level (and the rim softness, unused here)
 uniform highp float uLift; // how far the light is raised with the actor
 const highp float TOP = ${glsl(TOP)};
 /** The cone's half width and half depth at height share h (0 floor, 1 top). */
@@ -173,10 +173,16 @@ type Track = <T extends { dispose(): void }>(d: T) => T;
 export interface Beam {
   group: Group;
   /**
-   * Call every frame: the spotlight's pool and lift, the time (s) and the lit actor's place in the
+   * Call every frame: the spotlight's pool, the beam's own level, the lift, the time (s) and the lit actor's place in the
    * order.
    */
-  update: (pool: Readonly<Vector4>, lift: number, time: number, actorOrder: number) => void;
+  update: (
+    pool: Readonly<Vector4>,
+    level: number,
+    lift: number,
+    time: number,
+    actorOrder: number,
+  ) => void;
 }
 
 /**
@@ -217,10 +223,10 @@ export function makeBeam(track: Track): Beam {
   dust.renderOrder = DUST_ORDER;
   return {
     group,
-    update(pool, lift, time, actorOrder) {
-      group.visible = pool.z > 0 || !drawn;
+    update(pool, level, lift, time, actorOrder) {
+      group.visible = level > 0 || !drawn;
       if (!group.visible) return;
-      uniforms.uPool.value.copy(pool);
+      uniforms.uPool.value.set(pool.x, pool.y, level, pool.w);
       uniforms.uLift.value = lift;
       uniforms.uTime.value = time % TIME_WRAP;
       beam.renderOrder = actorOrder - BEHIND_ACTOR;

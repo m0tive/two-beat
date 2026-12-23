@@ -29,6 +29,8 @@ export const LAMP_RADII = [0.2, 0.12] as const;
 /** The rim's softness as a share of the radius: standing, and what a lifted actor adds at most. */
 const RIM_SOFT = 0.05;
 const LIFT_SOFT = 0.22;
+/** How fast the beam and dust may change (per second): gone 0.1 s after the camera starts to leave. */
+export const BEAM_RATE = 10;
 /** How fast the light passes from one actor to another (per second; about 0.4 s in all). */
 export const SHARE_RATE = 8;
 
@@ -44,6 +46,16 @@ export function lightLevel(prev: number, mode: CameraMode, dist: number, aspect:
   if (v < 0.004) v = 0;
   else if (v > 0.996) v = 1;
   return mode === 'zoom' ? v : Math.min(prev, v);
+}
+
+/**
+ * How bright the beam and its dust are, given the light's `level`. Zooming in they rise with it; on
+ * the way out they go first, well before the pool and the dusk.
+ */
+export function beamLevel(prev: number, level: number, mode: CameraMode, dt: number): number {
+  const step = BEAM_RATE * Math.max(0, dt);
+  if (mode !== 'zoom') return Math.min(level, Math.max(0, prev - step));
+  return Math.min(level, prev + step);
 }
 
 /**
@@ -191,6 +203,8 @@ export class Spotlight {
   private poolUniform = { value: new Vector4(0, 0, 0, RIM_SOFT) };
   private radiiUniform = { value: new Vector2(...POOL_RADII) };
   private actors: { value: Vector2 }[];
+  /** How bright the beam and dust are (see `beamLevel`). */
+  beam = 0;
   /** How far the light is raised with the lit actor (see `lightLift`). */
   lift = 0;
   /** The sun's shade goes with the sun (the uniform for `addSunShade`). */
@@ -247,6 +261,7 @@ export class Spotlight {
     const aspect = sim.view.w / Math.max(1, sim.view.h);
     const level = lightLevel(this.level, cam.mode, cam.dist.x, aspect);
     this.level = level;
+    this.beam = beamLevel(this.beam, level, cam.mode, dt);
     stepShares(this.shares, sim.selected, level, dt);
     this.world.value.set(level, 0);
     this.sunLift.value = level;

@@ -1555,7 +1555,13 @@ export class StageRenderer {
     this.camera.position.set(pose.px, pose.py, pose.pz);
     this.camera.lookAt(pose.lx, pose.ly, pose.lz);
     this.spot.update(sim);
-    this.beam?.update(this.spot.pool, this.spot.lift, sim.time, laneOrder(this.spot.pool.y));
+    this.beam?.update(
+      this.spot.pool,
+      this.spot.beam,
+      this.spot.lift,
+      sim.time,
+      laneOrder(this.spot.pool.y),
+    );
     sim.puppets.forEach((p, i) => {
       const rig = this.rigs[i];
       if (rig) this.poseRig(rig, p);
