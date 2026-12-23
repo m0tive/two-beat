@@ -44,19 +44,19 @@ describe('makeBeam', () => {
 
   it('shows until first drawn, then only while the light is on', () => {
     const { group, update } = makeBeam((d) => d);
-    update(dark, 0, 20);
-    update(dark, 0.1, 20);
+    update(dark, 0, 0, 20);
+    update(dark, 0, 0.1, 20);
     expect(group.visible).toBe(true);
     draw(group.children as Mesh[]);
-    update(dark, 0.2, 20);
+    update(dark, 0, 0.2, 20);
     expect(group.visible).toBe(false);
-    update(lit, 0.3, 20);
+    update(lit, 0, 0.3, 20);
     expect(group.visible).toBe(true);
   });
 
   it('goes just behind the lit actor, with the dust after everything', () => {
     const { group, update } = makeBeam((d) => d);
-    update(lit, 0, 19.5);
+    update(lit, 0, 0, 19.5);
     const [beam, dust] = group.children as [Mesh, Mesh];
     expect(beam.renderOrder).toBeLessThan(19.5);
     expect(beam.renderOrder).toBeGreaterThan(19.4);

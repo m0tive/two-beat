@@ -3,7 +3,7 @@
  * directly above the lit actor, brightest overhead and gone before the floor, and is painted behind
  * the actor. Two draws while the light is on: the beam (the far wall of an open cone) and the dust
  * (one quad per speck), both additive, placed and faded in their vertex shaders from the pool's
- * place and the time. No pass, texture or readback, and nothing is drawn in the wide shot.
+ * place, how far the light is raised with the actor, and the time. No pass, texture or readback, and nothing is drawn in the wide shot.
  */
 import {
   AdditiveBlending,
@@ -16,11 +16,10 @@ import {
   Vector4,
   type ShaderMaterialParameters,
 } from 'three';
-import { POOL_RADII } from './spotlight.ts';
+import { LAMP_RADII, LAMP_Y, POOL_RADII } from './spotlight.ts';
 
-/** Height of the cone's top ring (above the picture), and its half width and half depth there. */
-const TOP = 9;
-const TOP_RADII = [0.2, 0.12] as const;
+/** Heights here are over a standing actor's floor: the whole beam rises and sinks with the actor. */
+const TOP = LAMP_Y;
 /** The beam is nothing at FADE_FROM (above the floor) and at full strength from FADE_TO up. */
 const FADE_FROM = 0.5;
 const FADE_TO = 4.9;
@@ -35,7 +34,17 @@ export const SEGMENTS = 48;
 /** How far before the lit actor's place in the painter's order the beam goes. */
 const BEHIND_ACTOR = 0.02;
 
-export const SPECKS = 60;
+/**
+ * Dust hangs in the stage's air and stays there when the light moves: the beam only shows what is
+ * inside it. The specks fill a box that repeats across the stage, and each is drawn at its copy
+ * nearest the beam, so the air is dusty everywhere for the price of one box. The box (x, y, z) must
+ * hold all of the beam that shows dust, so that a speck only changes copy while it is dark.
+ */
+const DUST_BOX = [2.2, 5.3, 1.2] as const;
+/** The middle of that box over a standing actor's floor. */
+const DUST_MID = 3.25;
+/** About one in seven is in the light at a time. */
+export const SPECKS = 720;
 /** After every cut-out and puppet: the depth test hides the specks that are behind something. */
 const DUST_ORDER = 1000;
 /** The shader's clock starts again after this long, to stay precise. */
@@ -45,10 +54,11 @@ const glsl = (n: number): string => n.toFixed(5);
 
 const COMMON = /* glsl */ `
 uniform highp vec4 uPool; // x, z, light level (and the rim softness, unused here)
+uniform highp float uLift; // how far the light is raised with the actor
 const highp float TOP = ${glsl(TOP)};
 /** The cone's half width and half depth at height share h (0 floor, 1 top). */
 highp vec2 coneRadii(highp float h) {
-  return mix(vec2(${POOL_RADII.map(glsl).join(', ')}), vec2(${TOP_RADII.map(glsl).join(', ')}), h);
+  return mix(vec2(${POOL_RADII.map(glsl).join(', ')}), vec2(${LAMP_RADII.map(glsl).join(', ')}), h);
 }
 `;
 
@@ -66,7 +76,7 @@ void main() {
   vAlpha = ${glsl(STRENGTH)} * smoothstep(0.0, ${glsl(EDGE_SOFT)}, facing)
     * smoothstep(${glsl(FADE_FROM)}, ${glsl(FADE_TO)}, p.y) * uPool.z;
   vGrain = ${glsl(GRAIN)} * uPool.z;
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p.x, p.y + uLift, p.z, 1.0);
 }`;
 
 const BEAM_FRAGMENT = /* glsl */ `
@@ -91,21 +101,29 @@ void main() {
   highp float t = uTime / life + hash(i + 7.7);
   highp float age = fract(t);
   highp float seed = i + 41.0 * mod(floor(t), 23.0);
-  // Mostly high up (1.3 to 5.4), sinking a little and turning round the axis as it ages.
-  highp float y = 1.3 + 4.1 * pow(hash(seed + 1.1), 0.4) - 0.45 * age;
-  highp float angle = 6.2832 * hash(seed + 2.2) + 0.5 * age;
-  highp float out_ = 0.86 * sqrt(hash(seed + 3.3));
-  highp vec2 xz = uPool.xy + vec2(cos(angle), sin(angle)) * out_ * coneRadii(y / TOP);
-  xz.x += 0.09 * sin(uTime * 0.7 + i * 1.7);
+  // Its place in the air, sinking a little as it ages, then the copy of it nearest the beam.
+  const highp vec3 BOX = vec3(${DUST_BOX.map(glsl).join(', ')});
+  highp vec3 mid = vec3(uPool.x, ${glsl(DUST_MID)} + uLift, uPool.y);
+  highp vec3 p = BOX * vec3(hash(seed + 2.2), hash(seed + 1.1), hash(seed + 3.3));
+  p += vec3(0.09 * sin(uTime * 0.7 + i * 1.7), -0.45 * age, 0.0);
+  p -= BOX * floor((p - mid) / BOX + 0.5);
+  // Lit inside the cone only; fewer lower down, and none at the ends of the box.
+  highp float y = p.y - uLift;
+  float inCone = 1.0 - smoothstep(0.7, 0.95, length((p.xz - uPool.xy) / coneRadii(y / TOP)));
+  float share = clamp((y - 1.0) / 4.4, 0.0, 1.0);
+  float chosen = smoothstep(0.0, 0.15, share * share - hash(i + 9.1) * 0.85);
+  float ends = smoothstep(0.6, 3.6, y) * (1.0 - smoothstep(5.4, 5.8, y));
   // Mostly small, a few larger.
   highp float size = 0.018 + 0.034 * hash(i + 5.5) * hash(i + 5.5);
-  // Fades in and out over its life, twinkles, and is gone near the floor.
+  // Fades in and out over its life, and twinkles.
   float fade = sin(3.14159 * age);
   vAlpha = fade * fade * (0.6 + 0.4 * sin(uTime * 1.3 + i * 2.1))
-    * smoothstep(0.6, 3.6, y) * uPool.z;
+    * inCone * chosen * ends * uPool.z;
+  // A dark speck shrinks to nothing, so it costs no pixels.
+  if (vAlpha < 0.004) size = 0.0;
   vCorner = position.xy;
   gl_Position = projectionMatrix * viewMatrix
-    * vec4(vec3(xz.x, y, xz.y) + vec3(position.xy * size, 0.0), 1.0);
+    * vec4(p + vec3(position.xy * size, 0.0), 1.0);
 }`;
 
 const DUST_FRAGMENT = /* glsl */ `
@@ -154,8 +172,11 @@ type Track = <T extends { dispose(): void }>(d: T) => T;
 
 export interface Beam {
   group: Group;
-  /** Call every frame: the spotlight's pool, the time (s) and the lit actor's place in the order. */
-  update: (pool: Readonly<Vector4>, time: number, actorOrder: number) => void;
+  /**
+   * Call every frame: the spotlight's pool and lift, the time (s) and the lit actor's place in the
+   * order.
+   */
+  update: (pool: Readonly<Vector4>, lift: number, time: number, actorOrder: number) => void;
 }
 
 /**
@@ -164,7 +185,7 @@ export interface Beam {
  * so its two programs are linked then and not at the first zoom.
  */
 export function makeBeam(track: Track): Beam {
-  const uniforms = { uPool: { value: new Vector4() }, uTime: { value: 0 } };
+  const uniforms = { uPool: { value: new Vector4() }, uTime: { value: 0 }, uLift: { value: 0 } };
   const group = new Group();
   let drawn = false;
   const add = (geo: BufferGeometry, params: ShaderMaterialParameters): Mesh => {
@@ -196,10 +217,11 @@ export function makeBeam(track: Track): Beam {
   dust.renderOrder = DUST_ORDER;
   return {
     group,
-    update(pool, time, actorOrder) {
+    update(pool, lift, time, actorOrder) {
       group.visible = pool.z > 0 || !drawn;
       if (!group.visible) return;
       uniforms.uPool.value.copy(pool);
+      uniforms.uLift.value = lift;
       uniforms.uTime.value = time % TIME_WRAP;
       beam.renderOrder = actorOrder - BEHIND_ACTOR;
     },

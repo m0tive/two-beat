@@ -21,8 +21,11 @@ export const DUSK_RGB: Rgb = [118, 124, 172];
 export const DUSK_KEEP = 0.65;
 /** What the spotlit actor and the pool are multiplied by. */
 export const WARM_RGB: Rgb = [255, 250, 226];
-/** The pool's half width (x) and half depth (z) on the floor, world units. */
+/** The pool's half width (x) and half depth (z) under a standing actor, world units. */
 export const POOL_RADII = [1.15, 0.6] as const;
+/** The lamp over a standing actor: its height, and the light's half width and half depth there. */
+export const LAMP_Y = 9;
+export const LAMP_RADII = [0.2, 0.12] as const;
 /** The rim's softness as a share of the radius: standing, and what a lifted actor adds at most. */
 const RIM_SOFT = 0.05;
 const LIFT_SOFT = 0.22;
@@ -63,6 +66,21 @@ export interface Lit {
 }
 
 /**
+ * How far the light is raised (or lowered) with whoever holds it, from a standing actor's. The whole
+ * cone moves with them, so it is always as wide around the actor and only the pool changes size.
+ */
+export function lightLift(actors: readonly Lit[], shares: readonly number[]): number {
+  let lift = 0;
+  for (let i = 0; i < actors.length; i++)
+    lift += (shares[i] ?? 0) * ((actors[i] as Lit).y.x - STAND_Y);
+  return lift;
+}
+
+/** The pool's half width (axis 0) or half depth (1) where the cone, raised by `lift`, meets the floor. */
+export const poolRadius = (axis: 0 | 1, lift: number): number =>
+  POOL_RADII[axis] + ((POOL_RADII[axis] - LAMP_RADII[axis]) / LAMP_Y) * lift;
+
+/**
  * Where the pool lies (x, z on the floor) and how soft its rim is: under whoever holds the light,
  * between them while it passes over, never off the floor. Writes (x, z, softness) into `out`.
  */
@@ -98,10 +116,10 @@ vec3 spotDim(vec3 c) {
 `;
 const DIM = `  if (uSpot.x + uSpot.y > 0.0) outgoingLight = spotDim(outgoingLight);`;
 
-/** The pool on the floor. uPool: x, z, level, rim softness. */
+/** The pool on the floor. uPool: x, z, level, rim softness; uPoolRadii: half width and half depth. */
 const POOL_MAIN = /* glsl */ `
   if (uPool.z > 0.0) {
-    float r = length((vSpotXZ - uPool.xy) / vec2(${num(POOL_RADII[0])}, ${num(POOL_RADII[1])}));
+    float r = length((vSpotXZ - uPool.xy) / uPoolRadii);
     float inPool = 1.0 - smoothstep(1.0 - uPool.w, 1.0 + uPool.w, r);
     vec3 lit = outgoingLight * mix(vec3(1.0), ${WARM}, uPool.z);
     outgoingLight = mix(spotDim(outgoingLight), lit, inPool);
@@ -142,7 +160,8 @@ export function lightMaterial(
     let pars = DIM_PARS;
     let main = DIM;
     if (pool) {
-      pars += 'uniform highp vec4 uPool;\nvarying highp vec2 vSpotXZ;\n';
+      pars +=
+        'uniform highp vec4 uPool;\nuniform highp vec2 uPoolRadii;\nvarying highp vec2 vSpotXZ;\n';
       main = POOL_MAIN;
       if (pool.shaded) {
         pars += SUN_GLSL;
@@ -170,7 +189,10 @@ export class Spotlight {
   private done = new WeakSet<Material>();
   private world = { value: new Vector2() };
   private poolUniform = { value: new Vector4(0, 0, 0, RIM_SOFT) };
+  private radiiUniform = { value: new Vector2(...POOL_RADII) };
   private actors: { value: Vector2 }[];
+  /** How far the light is raised with the lit actor (see `lightLift`). */
+  lift = 0;
   /** The sun's shade goes with the sun (the uniform for `addSunShade`). */
   readonly sunLift = { value: 0 };
 
@@ -194,7 +216,11 @@ export class Spotlight {
 
   /** Surfaces on the floor that the pool falls on. `shaded`: the sun's shade is in the texture. */
   floor(mat: MeshBasicMaterial, shaded: boolean): void {
-    this.wear(mat, { uSpot: this.world, uPool: this.poolUniform }, { shaded });
+    this.wear(
+      mat,
+      { uSpot: this.world, uPool: this.poolUniform, uPoolRadii: this.radiiUniform },
+      { shaded },
+    );
   }
 
   /** An actor's own material: lit while the light is theirs, dimmed otherwise. */
@@ -230,5 +256,7 @@ export class Spotlight {
     }
     poolPlace(sim.puppets, this.shares, this.poolUniform.value);
     this.poolUniform.value.z = level;
+    this.lift = lightLift(sim.puppets, this.shares);
+    this.radiiUniform.value.set(poolRadius(0, this.lift), poolRadius(1, this.lift));
   }
 }

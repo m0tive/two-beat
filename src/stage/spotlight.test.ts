@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { createCamera, stepCamera, zoomOut, zoomTo, type CameraState } from './cameraRig.ts';
 import { BOX, INNER_HALF_W, PLANE_Z } from './set.ts';
 import { STAND_Y } from './skeleton.ts';
-import { lightLevel, lightMaterial, poolPlace, stepShares } from './spotlight.ts';
+import {
+  LAMP_RADII,
+  LAMP_Y,
+  lightLevel,
+  lightLift,
+  lightMaterial,
+  poolPlace,
+  poolRadius,
+  stepShares,
+} from './spotlight.ts';
 import { addSunShade } from './sunMaterial.ts';
 
 const ASPECT = 0.54;
@@ -95,6 +104,21 @@ describe('passing the light between actors', () => {
     poolPlace([{ x: { x: -99 }, y: { x: STAND_Y + 2 }, planeZ: 5 }], [1], pool);
     expect([pool.x, pool.y]).toEqual([-INNER_HALF_W, 0]);
     expect(pool.w).toBeGreaterThan(soft);
+  });
+
+  it('keeps its width around an actor who is lifted or crouches; the pool grows or shrinks', () => {
+    // The cone's half width at a height, from its pool up to the lamp.
+    const at = (y: number, lift: number) => {
+      const pool = poolRadius(0, lift);
+      return pool + ((LAMP_RADII[0] - pool) * y) / (LAMP_Y + lift);
+    };
+    for (const lift of [-0.9, 1, 3]) {
+      const actors = [{ x: { x: 0 }, y: { x: STAND_Y + lift }, planeZ: -1 }];
+      expect(lightLift(actors, [1])).toBeCloseTo(lift);
+      expect(at(STAND_Y + lift, lift)).toBeCloseTo(at(STAND_Y, 0));
+      expect(Math.sign(poolRadius(0, lift) - poolRadius(0, 0))).toBe(Math.sign(lift));
+      expect(Math.sign(poolRadius(1, lift) - poolRadius(1, 0))).toBe(Math.sign(lift));
+    }
   });
 });
 
