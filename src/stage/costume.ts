@@ -53,6 +53,8 @@ export const SLOTS = {
   hairFront: { attach: 'head', layer: 12.2 },
   hat: { attach: 'head', layer: 12.4 },
   beard: { attach: 'head', layer: 12.7 },
+  /** The open mouth: over the face and a beard, stretched by how far the puppet's mouth is open. */
+  mouth: { attach: 'head', layer: 12.8 },
   prop: { attach: 'grip', layer: 13 },
 } as const;
 export type Slot = keyof typeof SLOTS;
@@ -252,6 +254,11 @@ export function poseQuads(
     q.x = from.x + e.x * f * c - e.y * s;
     q.y = from.y + e.x * f * s + e.y * c;
     q.rot = rot;
+    if (e.slot === 'mouth') {
+      // Stretched from its pivot at the upper lip; no height at all when shut.
+      q.y0 *= p.talk.mouth;
+      q.y1 *= p.talk.mouth;
+    }
     if (q.grid) shapeSkirt(e.box, q, rot, p.look, place, q.grid);
   }
   return quads;
