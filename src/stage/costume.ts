@@ -185,6 +185,11 @@ export const makeQuads = (costume: Costume): Quad[] =>
       costume.extras[i - PARTS.length]?.slot === 'skirt' ? new Float32Array(SKIRT_VERTS * 2) : null,
   }));
 
+/** Draw a hanging piece longer or shorter from its pivot (what overhangs the pivot is kept). */
+export function stretch(q: Quad, by: number): void {
+  q.y0 *= by;
+}
+
 /** Set the quad's local extent from a box, mirrored if `f` is -1. */
 function span(q: Quad, box: Box, f: Side): void {
   q.x0 = f < 0 ? -box.r : box.l;
@@ -214,6 +219,7 @@ export function poseQuads(
     q.x = pl.x;
     q.y = pl.y;
     q.rot = pl.rot;
+    if (pl.short !== undefined) stretch(q, pl.short);
     q.layer = s.layer;
     q.cell = wornCell(costume, s, p.look);
   }

@@ -112,6 +112,8 @@ export interface Placed {
   y: number;
   /** CCW rotation of the quad's local frame, radians (0 = rest). */
   rot: number;
+  /** A segment drawn shorter than its paper (an elbow mid-swing): the fraction of its length. */
+  short?: number;
 }
 
 export type Placement = Record<PartId, Placed>;

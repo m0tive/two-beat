@@ -1,3 +1,4 @@
+import { newElbow, relaxElbow, releaseElbow, slack, solveElbow, type Elbow } from './elbow.ts';
 import { clamp, dampingFor, stepSpring, type Spring } from './spring.ts';
 import { isAnchored, stepTurn } from './turn.ts';
 import {
@@ -16,9 +17,7 @@ import {
   THIGH,
   UPPER_ARM,
   segEnd,
-  solveIK2,
   solveKnee,
-  type IK2,
   type PartId,
   type Placement,
   type Side,
@@ -92,16 +91,6 @@ const WALK_SPEED = 0.3;
 export const REST_ELBOW_BEND = 0.28;
 /** Dangling legs keep a slight forward knee bend. */
 export const REST_KNEE_BEND = 0.14;
-/**
- * Elbow side. A held hand above `ELBOW_BOUNDARY_Y` (torso frame, torso centre = 0; the shoulder is at
- * 0.42, so this is about mid-chest) puts the elbow up/out; below it, the elbow hangs down. The side
- * only switches once the hand is `ELBOW_DEADBAND` (x arm length) past the boundary, and never while
- * the hand is almost at full reach or almost on the shoulder, where the solution is degenerate.
- */
-export const ELBOW_BOUNDARY_Y = 0.12;
-export const ELBOW_DEADBAND = 0.12;
-const ELBOW_FROZEN_FAR = 0.95;
-const ELBOW_FROZEN_NEAR = 0.3;
 /** A prop arm feels this fraction of the body's jolts, and this much extra damping. */
 const PROP_ARM_GIVE = 0.3;
 const PROP_ARM_DAMP = 4;
@@ -165,8 +154,8 @@ export interface Limb {
    * the arm that carries a prop; null for a relaxed arm. It stays with the actual arm on a turn.
    */
   rest: { a1: number; a2: number } | null;
-  /** Arms: remembered elbow side while held (true up/out, false down), null when not held. */
-  elbowUp: boolean | null;
+  /** Arms: the elbow's side and swing (see elbow.ts). A leg's stays full length. */
+  elbow: Elbow;
   kin: [Kin, Kin, Kin];
 }
 
@@ -230,7 +219,7 @@ function newLimb(id: LimbId): Limb {
     lift: 0,
     ik: false,
     rest: null,
-    elbowUp: null,
+    elbow: newElbow(),
     kin: [newKin(), newKin(), newKin()],
   };
 }
@@ -288,6 +277,7 @@ export function setGrip(p: PuppetState, grip?: { a1: number; a2: number }): void
   if (arm.hold) return;
   arm.a1 = arm.side * grip.a1;
   arm.a2 = arm.a3 = arm.side * grip.a2;
+  arm.elbow = newElbow();
   arm.w1 = arm.w2 = arm.w3 = 0;
 }
 
@@ -360,7 +350,7 @@ function clearHold(l: Limb): void {
   l.hold = null;
   l.bodyHold = null;
   l.finger = false;
-  l.elbowUp = null;
+  releaseElbow(l.elbow);
 }
 
 export function releaseLimb(p: PuppetState, id: LimbId): void {
@@ -550,46 +540,6 @@ function stepFeet(p: PuppetState, j: Joints, dt: number): void {
   }
 }
 
-/** Arm IK with a remembered elbow side (see `ELBOW_BOUNDARY_Y`). */
-function solveArm(
-  l: Limb,
-  j: Joints,
-  p: PuppetState,
-  pivot: Hold,
-  target: Hold,
-  l1: number,
-  l2: number,
-): IK2 {
-  const c = Math.cos(j.tilt);
-  const s = Math.sin(j.tilt);
-  // Torso-frame coordinates of a world point (x: toward the body's +x, y: up the torso).
-  const local = (x: number, y: number) => {
-    const dx = x - p.x.x;
-    const dy = y - p.y.x;
-    return { x: dx * c + dy * s, y: -dx * s + dy * c };
-  };
-  const reach = l1 + l2;
-  const dist = Math.hypot(target.x - pivot.x, target.y - pivot.y) / reach;
-  const hy = local(target.x, target.y).y;
-  const signal = (hy - ELBOW_BOUNDARY_Y) / reach;
-  if (l.elbowUp === null) l.elbowUp = signal > 0;
-  else if (dist < ELBOW_FROZEN_FAR && dist > ELBOW_FROZEN_NEAR) {
-    if (l.elbowUp && signal < -ELBOW_DEADBAND) l.elbowUp = false;
-    else if (!l.elbowUp && signal > ELBOW_DEADBAND) l.elbowUp = true;
-  }
-  const a = solveIK2(pivot.x, pivot.y, target.x, target.y, l1, l2, l.side);
-  const b = solveIK2(pivot.x, pivot.y, target.x, target.y, l1, l2, -l.side as Side);
-  // Up: the elbow furthest up and out. Down: furthest down (a little out breaks ties).
-  const score = (r: IK2): number => {
-    const e = local(r.jx, r.jy);
-    const o = local(pivot.x, pivot.y);
-    const ox = (e.x - o.x) * l.side;
-    const oy = e.y - o.y;
-    return l.elbowUp ? oy + ox : -oy + 0.3 * ox;
-  };
-  return score(a) >= score(b) ? a : b;
-}
-
 function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   const isArm = l.kind === 'arm';
   const pivot = isArm ? j.shoulder[l.side] : j.hip[l.side];
@@ -626,7 +576,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   l.ik = target !== null;
   if (target) {
     const r = isArm
-      ? solveArm(l, j, p, pivot, target, l1, l2)
+      ? solveElbow(l, l.side === p.look, j.tilt, pivot.x, pivot.y, target.x, target.y, dt)
       : solveKnee(pivot.x, pivot.y, target.x, target.y, l1, l2, p.look);
     l.a1 = r.a1;
     l.a2 = r.a2;
@@ -653,8 +603,10 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
   // Legs dangle with the knee toward the facing; arms keep their own side.
   const ls: Side = isArm ? l.side : p.look;
   const minG = p.falling ? FALL_MIN_PENDULUM_G : -Infinity;
-  const lim1 = limit1(l.kind, ls);
-  const rel = limitRel(ls);
+  // An arm let go outside its limits swings back into them (legs are clamped at once).
+  const lim1 = isArm ? slack(limit1(l.kind, ls), l.a1) : limit1(l.kind, ls);
+  const rel = isArm ? slack(limitRel(ls), wrap(l.a2 - l.a1)) : limitRel(ls);
+  if (isArm) relaxElbow(l.elbow, dt);
   const c1 = accelOf(l.kin[0], pivot.x, pivot.y, dt);
   const rest1 = l.rest ? l.side * l.rest.a1 : 0;
   // An arm carrying a prop is steadier: it is shaken less and settles sooner.
@@ -676,7 +628,7 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
     l.a1 = clamp(l.a1, lim1.lo, lim1.hi);
     l.w1 = 0;
   }
-  const e1 = segEnd(pivot.x, pivot.y, l1, l.a1);
+  const e1 = segEnd(pivot.x, pivot.y, l1 * l.elbow.upper, l.a1);
   const c2 = accelOf(l.kin[1], e1.x, e1.y, dt);
   // Relaxed arms keep a slight forward bend: the forearm swings about a rest angle, not straight down.
   let rest = isArm ? p.look * REST_ELBOW_BEND : -p.look * REST_KNEE_BEND;
@@ -698,16 +650,16 @@ function stepLimb(p: PuppetState, l: Limb, j: Joints, dt: number): void {
     minG,
   );
   l.a2 += rest;
-  const rel2 = l.a2 - l.a1;
+  const rel2 = isArm ? wrap(l.a2 - l.a1) : l.a2 - l.a1;
   if (rel2 < rel.lo || rel2 > rel.hi) {
     l.a2 = l.a1 + clamp(rel2, rel.lo, rel.hi);
     l.w2 = l.w1;
   }
-  const e2 = segEnd(e1.x, e1.y, l2, l.a2);
+  const e2 = segEnd(e1.x, e1.y, l2 * l.elbow.fore, l.a2);
   const c3 = accelOf(l.kin[2], e2.x, e2.y, dt);
   if (isArm) {
     [l.a3, l.w3] = pendulum(l.a3, l.w3, jolt(c3.ax), jolt(c3.ay), HAND_LEN * 0.5, 3.2, dt, minG);
-    const r3 = l.a3 - l.a2;
+    const r3 = wrap(l.a3 - l.a2);
     if (Math.abs(r3) > 0.9) {
       l.a3 = l.a2 + clamp(r3, -0.9, 0.9);
       l.w3 = l.w2;
@@ -867,10 +819,11 @@ export function layoutPuppet(p: PuppetState): Placement {
     const arm = p.limbs[`arm${n}`];
     const leg = p.limbs[`leg${n}`];
     const s = j.shoulder[side];
-    out[`upperArm${n}`] = { x: s.x, y: s.y, rot: arm.a1 };
-    const e1 = segEnd(s.x, s.y, UPPER_ARM, arm.a1);
-    out[`foreArm${n}`] = { x: e1.x, y: e1.y, rot: arm.a2 };
-    const e2 = segEnd(e1.x, e1.y, FORE_ARM, arm.a2);
+    const { upper, fore } = arm.elbow;
+    out[`upperArm${n}`] = { x: s.x, y: s.y, rot: arm.a1, short: upper };
+    const e1 = segEnd(s.x, s.y, UPPER_ARM * upper, arm.a1);
+    out[`foreArm${n}`] = { x: e1.x, y: e1.y, rot: arm.a2, short: fore };
+    const e2 = segEnd(e1.x, e1.y, FORE_ARM * fore, arm.a2);
     out[`hand${n}`] = { x: e2.x, y: e2.y, rot: arm.a3 };
     const h = j.hip[side];
     out[`thigh${n}`] = { x: h.x, y: h.y, rot: leg.a1 };
@@ -891,6 +844,13 @@ export function handlePoint(p: PuppetState, id: LimbId): { x: number; y: number 
   }
   const q = pl[id === 'legL' ? 'footL' : 'footR'];
   return { x: q.x + (id === 'legL' ? -0.1 : 0.1), y: q.y - 0.02 };
+}
+
+/** Where a free limb's end is, as a hold would put it: an arm's wrist, a foot's grab point. */
+export function holdPoint(p: PuppetState, id: LimbId): { x: number; y: number } {
+  if (!id.startsWith('arm')) return handlePoint(p, id);
+  const q = layoutPuppet(p)[id === 'armL' ? 'handL' : 'handR'];
+  return { x: q.x, y: q.y };
 }
 
 export const PART_IDS: readonly PartId[] = PARTS.map((q) => q.id);

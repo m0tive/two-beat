@@ -511,13 +511,7 @@ describe('stance: standing feet rest a little behind the body', () => {
   });
 });
 
-describe('arms: relaxed bend and elbow stability', () => {
-  const elbowOf = (p: PuppetState, id: 'armL' | 'armR') => {
-    const pl = layoutPuppet(p);
-    const n = id === 'armL' ? 'L' : 'R';
-    return { shoulder: pl[`upperArm${n}`], elbow: pl[`foreArm${n}`] };
-  };
-
+describe('arms: relaxed bend', () => {
   it('a dangling arm settles with a slight forward bend that mirrors with facing', () => {
     const p = createPuppet(0, 'a', 0, 0);
     setFacing(p, 1);
@@ -533,63 +527,6 @@ describe('arms: relaxed bend and elbow stability', () => {
       expect(bend).toBeLessThan(-0.12);
       expect(bend).toBeGreaterThan(-0.35);
     }
-  });
-
-  const right: StepContext = { headLook: 'right' };
-  const holdAt = (ly: number) => {
-    const p = createPuppet(0, 'a', 0, 0);
-    run(p, 1, right);
-    holdLimb(p, 'armR', p.x.x + 0.9, p.y.x + ly);
-    run(p, 0.5, right);
-    return p;
-  };
-  const isUp = (p: PuppetState) => {
-    const { shoulder, elbow } = elbowOf(p, 'armR');
-    return elbow.y > shoulder.y - 0.01 || elbow.x > shoulder.x + 0.3
-      ? elbow.y > shoulder.y - 0.15
-      : false;
-  };
-
-  it('puts the boundary near mid-chest: below shoulder but above it gives elbow up', () => {
-    const above = holdAt(0.3); // below the shoulder (0.42) but above mid-chest
-    expect(above.limbs.armR.elbowUp).toBe(true);
-    const below = holdAt(-0.2);
-    expect(below.limbs.armR.elbowUp).toBe(false);
-    expect(isUp(above)).toBe(true);
-    expect(isUp(below)).toBe(false);
-  });
-
-  it('does not flip the elbow when the torso jitters around the boundary', () => {
-    const p = holdAt(0.14);
-    let flips = 0;
-    let prev = p.limbs.armR.elbowUp;
-    for (let i = 0; i < 240; i++) {
-      setTorsoTarget(p, Math.sin(i * 0.4) * 0.15, STAND_Y + Math.sin(i * 0.7) * 0.05);
-      p.tilt.x = Math.sin(i * 0.5) * 0.15;
-      stepPuppet(p, 1 / 60, right);
-      if (p.limbs.armR.elbowUp !== prev) flips++;
-      prev = p.limbs.armR.elbowUp;
-    }
-    expect(flips).toBe(0);
-  });
-
-  it('flips when the hand moves decisively across the boundary', () => {
-    const p = holdAt(0.3);
-    expect(p.limbs.armR.elbowUp).toBe(true);
-    holdLimb(p, 'armR', p.x.x + 0.8, p.y.x - 0.3);
-    run(p, 0.3, right);
-    expect(p.limbs.armR.elbowUp).toBe(false);
-    holdLimb(p, 'armR', p.x.x + 0.8, p.y.x + 0.4);
-    run(p, 0.3, right);
-    expect(p.limbs.armR.elbowUp).toBe(true);
-  });
-
-  it('a facing flip keeps the elbow side', () => {
-    const p = holdAt(0.4);
-    const up = p.limbs.armR.elbowUp;
-    setFacing(p, -1);
-    run(p, 0.3, { headLook: 'left' });
-    expect(p.limbs.armL.elbowUp).toBe(up);
   });
 });
 

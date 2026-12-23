@@ -18,6 +18,7 @@ import {
   createPuppet,
   handlePoint,
   holdLimb,
+  holdPoint,
   LIMB_IDS,
   releaseLimb,
   resetPuppet,
@@ -173,7 +174,8 @@ export function pickAt(sim: StageSim, px: number, py: number): Pick | null {
       }
     }
     if (bestLimb && bestD < dTorso * 0.95) {
-      const h = p.limbs[bestLimb].hold ?? handlePoint(p, bestLimb);
+      // A free hand is picked up by its wrist, where a hold goes, so taking it moves nothing.
+      const h = p.limbs[bestLimb].hold ?? holdPoint(p, bestLimb);
       return { puppet: i, part: bestLimb, at: h, held: p.limbs[bestLimb].hold !== null };
     }
     const inBody =

@@ -18,7 +18,7 @@ import {
 } from './stageSim.ts';
 import { OUTER } from './boxGeometry.ts';
 import { viewHalfSize } from './cameraRig.ts';
-import { handlePoint, STAGE_HALF_X } from './puppetSim.ts';
+import { handlePoint, holdPoint, STAGE_HALF_X } from './puppetSim.ts';
 
 const settle = (sim: StageSim, secs = 3) => {
   for (let i = 0; i < secs * 60; i++) stepSim(sim, 1 / 60);
@@ -50,6 +50,17 @@ describe('picking', () => {
     const fs = toScreen(sim, f.x, f.y, p.planeZ);
     expect(pickAt(sim, fs.x, fs.y)).toMatchObject({ puppet: 0, part: 'legL' });
     expect(pickAt(sim, 5, 5)).toBeNull();
+  });
+
+  it('takes a free hand by its wrist, so picking it up does not move the arm', () => {
+    const sim = createStageSim();
+    selectPuppet(sim, 0);
+    settle(sim);
+    const p = sim.puppets[0];
+    if (!p) throw new Error();
+    const h = handlePoint(p, 'armR');
+    const hs = toScreen(sim, h.x, h.y, p.planeZ);
+    expect(pickAt(sim, hs.x, hs.y)?.at).toEqual(holdPoint(p, 'armR'));
   });
 
   it('where two puppets overlap, the nearer one wins', () => {

@@ -3,7 +3,7 @@
  * keep held limbs on their holds, and show the card's pale edge near edge-on. Writes into the
  * puppet's own mesh and quads; nothing is allocated per frame but what posing already does.
  */
-import { headTopOf, type Costume, type Quad } from './costume.ts';
+import { headTopOf, stretch, type Costume, type Quad } from './costume.ts';
 import { GRID_VERT, MARKERS, SHADOW_GRID_VERT, SHADOW_QUAD, writeCorners } from './puppetMesh.ts';
 import { LIMB_IDS, type PuppetState } from './puppetSim.ts';
 import { SKIRT_VERTS } from './skirt.ts';
@@ -37,7 +37,7 @@ function aim(q: Quad, x: number, y: number, x1: number, y1: number, len: number,
   q.x = x;
   q.y = y;
   q.rot = Math.atan2(x1 - x, y - y1);
-  q.y0 *= Math.hypot(x1 - x, y1 - y) / len;
+  stretch(q, Math.hypot(x1 - x, y1 - y) / len);
   narrow(q, w);
 }
 
@@ -65,8 +65,9 @@ export function turnQuads(costume: Costume, p: PuppetState, quads: Quad[], w: nu
     const t = ((m.x - u.x) * ox + (m.y - u.y) * oy) / (ox * ox + oy * oy || 1);
     const mx = px + t * (e.x - px) + (m.x - u.x - t * ox) * w;
     const my = py + t * (e.y - py) + (m.y - u.y - t * oy) * w;
-    aim(u, px, py, mx, my, upper, wide);
-    aim(m, mx, my, e.x, e.y, lower, wide);
+    // An elbow mid-swing has its pieces drawn short already.
+    aim(u, px, py, mx, my, upper * l.elbow.upper, wide);
+    aim(m, mx, my, e.x, e.y, lower * l.elbow.fore, wide);
     narrow(e, wide);
     keep |= (1 << iu) | (1 << im) | (1 << ie);
     if (l.kind === 'arm' && l.rest) {
