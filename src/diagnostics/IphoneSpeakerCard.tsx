@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { reportStore, useTestResult } from '../report/store.ts';
-import { getAudioSession, useMicEngine } from './engine.ts';
+import { getAudioSession, useMicEngine } from '../mic/engine.ts';
 import {
   ANSWERS,
   answerKey,
@@ -10,7 +10,7 @@ import {
   type SettingResult,
 } from './speakerExperiment.ts';
 import { runSpeakerCandidate } from './speakerRun.ts';
-import { fmt } from './util.ts';
+import { fmt } from '../mic/util.ts';
 import { Card, Question } from './ui.tsx';
 
 const ID = 'speaker-iphone';

@@ -1,5 +1,5 @@
-import { micErrorAdvice, micErrorInfo } from '../../diagnostics/verdicts.ts';
-import { errorMessage } from '../../diagnostics/util.ts';
+import { micErrorAdvice, micErrorInfo } from './advice.ts';
+import { errorMessage } from './util.ts';
 
 export function micErrorText(e: unknown): string {
   const info = micErrorInfo(e);

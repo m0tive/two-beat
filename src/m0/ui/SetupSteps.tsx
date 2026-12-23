@@ -1,10 +1,10 @@
 // Pre-rehearsal steps: start the mic, measure the noise floor, calibrate.
 import { useEffect, useRef, useState } from 'react';
 import type { AudioEngine, ClapResult, LoopbackResult } from '../../audio/api.ts';
-import { getEngine, preloadEngine, setMicStarted } from '../../diagnostics/engine.ts';
-import { errorMessage, flashElement, fmt } from '../../diagnostics/util.ts';
+import { getEngine, preloadEngine, setMicStarted } from '../../mic/engine.ts';
+import { errorMessage, flashElement, fmt } from '../../mic/util.ts';
 import type { Calibration } from '../types.ts';
-import { micErrorText } from './micError.ts';
+import { micErrorText } from '../../mic/micError.ts';
 
 /**
  * Close the mic after a measurement. A mic that was released because the page was hidden stays in

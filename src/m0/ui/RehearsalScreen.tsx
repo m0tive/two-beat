@@ -8,11 +8,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { AudioEngine, LevelFrame, Onset, WavRecording } from '../../audio/api.ts';
-import { MicResumePrompt } from '../../diagnostics/MicResumePrompt.tsx';
-import { useMicState } from '../../diagnostics/engine.ts';
+import { MicResumePrompt } from '../../mic/MicResumePrompt.tsx';
+import { useMicState } from '../../mic/engine.ts';
 import { downloadBlob } from '../../report/actions.ts';
-import { errorMessage } from '../../diagnostics/util.ts';
-import { micErrorText } from './micError.ts';
+import { errorMessage } from '../../mic/util.ts';
+import { micErrorText } from '../../mic/micError.ts';
 import { buildLine, stressTimes } from '../chart.ts';
 import { LiveGrader } from '../liveGrade.ts';
 import { DEFAULT_PACER, Pacer } from '../pacer.ts';
@@ -327,7 +327,7 @@ export function RehearsalScreen({
     };
   }, []);
 
-  // The mic is released when the page is hidden (see diagnostics/engine.ts). A run in flight is
+  // The mic is released when the page is hidden (see mic/engine.ts). A run in flight is
   // abandoned cleanly: the drivers stop, the recording is discarded and the partial take is not
   // scored. Takes already completed stay in the session. When the user turns the mic back on,
   // the detector gets this screen's settings again.

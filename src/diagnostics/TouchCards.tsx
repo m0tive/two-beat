@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { reportStore } from '../report/store.ts';
-import { getEngine } from './engine.ts';
+import { getEngine } from '../mic/engine.ts';
 import { iqr, matchTapsToBeats, matchWindowMs, median, round } from './stats.ts';
 import { BeatCircle, Card, Question } from './ui.tsx';
 import {
@@ -10,7 +10,7 @@ import {
   type TwoThumbCounts,
 } from './verdicts.ts';
 import { useNoTouchGestures } from '../ui/useNoTouchGestures.ts';
-import { fmt } from './util.ts';
+import { fmt } from '../mic/util.ts';
 
 function capture(e: RPointerEvent<HTMLElement>) {
   try {

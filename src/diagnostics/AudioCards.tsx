@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClapResult, LoopbackResult, MicSettingsReport } from '../audio/api.ts';
 import { downloadBlob } from '../report/actions.ts';
 import { reportStore } from '../report/store.ts';
-import { getEngine } from './engine.ts';
+import { getEngine } from '../mic/engine.ts';
 import { openMic, withMic } from './withMic.ts';
 import { wavInfo } from './wavInfo.ts';
 import { BeatCircle, Card, Question, RunButton } from './ui.tsx';
 import { onsetsInWindow } from './onsets.ts';
 import { PACES, takesSummary, type Pace, type Take } from './takes.ts';
-import { browserName, fmt, flashElement, sleep, useCountdown } from './util.ts';
+import { browserName, fmt, flashElement, sleep } from '../mic/util.ts';
+import { useCountdown } from './util.ts';
 
 // 60 BPM, slow on purpose. 4 unscored count-in beats, then 8 scored beats.
 const BEAT_INTERVAL_S = 1.0;

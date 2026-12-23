@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { decodeWav } from '../audio/wav.ts';
 import { reportStore } from '../report/store.ts';
 import { WavActions } from './AudioCards.tsx';
-import { requireMic } from './engine.ts';
+import { requireMic } from '../mic/engine.ts';
 import { withMic } from './withMic.ts';
 import { Card, RunButton } from './ui.tsx';
 import {
@@ -15,7 +15,7 @@ import {
   type CueJudgement,
   type TakeAnalysis,
 } from './stress.ts';
-import { browserName, fmt, sleep } from './util.ts';
+import { browserName, fmt, sleep } from '../mic/util.ts';
 
 /** "to BE or NOT to BE": six syllables, alternating unstressed / STRESSED. */
 const SYLLABLES = ['to', 'BE', 'or', 'NOT', 'to', 'BE'];

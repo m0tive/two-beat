@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from 'react';
-import { closeMic } from './engine.ts';
+import { closeMic } from '../mic/engine.ts';
 import { runTest } from './util.ts';
 import { reportStore, useTestResult, type TestResult, type TestStatus } from '../report/store.ts';
 

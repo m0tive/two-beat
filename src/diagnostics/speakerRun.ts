@@ -1,7 +1,7 @@
 import type { AudioEngine } from '../audio/api.ts';
-import { getAudioSession } from './engine.ts';
+import { getAudioSession } from '../mic/engine.ts';
 import { audioConstraintsFor, type Candidate, type SettingResult } from './speakerExperiment.ts';
-import { sleep } from './util.ts';
+import { sleep } from '../mic/util.ts';
 
 const peakDb = (peak: number) => (peak > 0 ? Math.round(20 * Math.log10(peak) * 10) / 10 : -120);
 

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router';
 import BuildTag from '../BuildTag.tsx';
 import { CardList } from '../diagnostics/CardList.tsx';
-import { preloadEngine, useMicEngine } from '../diagnostics/engine.ts';
+import { preloadEngine, useMicEngine } from '../mic/engine.ts';
 import { Trace } from '../diagnostics/Trace.tsx';
 import { ReportPanel } from '../report/ReportPanel.tsx';
 

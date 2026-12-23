@@ -1,7 +1,7 @@
 import type { AudioEngine, MicSettingsReport } from '../audio/api.ts';
 import { reportStore } from '../report/store.ts';
-import { getEngine, setMicStarted } from './engine.ts';
-import { micErrorAdvice, micErrorInfo } from './verdicts.ts';
+import { getEngine, setMicStarted } from '../mic/engine.ts';
+import { micErrorAdvice, micErrorInfo } from '../mic/advice.ts';
 
 /** Records a detailed failed result for a mic start error; rethrows anything that is not one. */
 export function reportMicFailure(id: string, e: unknown): void {

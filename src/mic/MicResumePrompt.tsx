@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AudioEngine } from '../audio/api.ts';
 import { isReleasedDuringStart } from '../audio/micState.ts';
-import { micErrorText } from '../m0/ui/micError.ts';
+import { micErrorText } from './micError.ts';
 import { useMicState } from './engine.ts';
 
 /**

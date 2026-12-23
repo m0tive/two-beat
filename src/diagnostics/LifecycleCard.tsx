@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { AudioEngine } from '../audio/api.ts';
 import type { MicState } from '../audio/micState.ts';
 import { reportStore } from '../report/store.ts';
-import { getEngine, useMicState } from './engine.ts';
-import { MicResumePrompt } from './MicResumePrompt.tsx';
+import { getEngine, useMicState } from '../mic/engine.ts';
+import { MicResumePrompt } from '../mic/MicResumePrompt.tsx';
 import { openMic } from './withMic.ts';
 import { judgeLifecycle, type LifecycleObservation } from './lifecycleVerdict.ts';
 import { Card, RunButton } from './ui.tsx';
-import { errorMessage } from './util.ts';
+import { errorMessage } from '../mic/util.ts';
 
 interface WakeLockLike {
   released: boolean;
@@ -173,7 +173,7 @@ export function LifecycleCard() {
       note('visibilitychange', document.visibilityState);
       if (document.visibilityState === 'hidden') {
         obs.current.wentHidden = true;
-        // The shared handler (diagnostics/engine.ts) already ran: the track should be ended.
+        // The shared handler (mic/engine.ts) already ran: the track should be ended.
         obs.current.trackAtHide = track.current?.readyState ?? null;
         releaseWake();
       } else {

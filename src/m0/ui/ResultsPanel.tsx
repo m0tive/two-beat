@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { downloadBlob } from '../../report/actions.ts';
-import { fmt } from '../../diagnostics/util.ts';
+import { fmt } from '../../mic/util.ts';
 import type { TakeLog } from '../types.ts';
 import { CanvasView } from './CanvasView.tsx';
 import { canShareFiles, jsonBlob, takeFilename } from './files.ts';

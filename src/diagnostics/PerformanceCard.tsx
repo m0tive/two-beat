@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { reportStore } from '../report/store.ts';
 import { frameStats } from './stats.ts';
 import { Card, RunButton } from './ui.tsx';
-import { fmt } from './util.ts';
+import { fmt } from '../mic/util.ts';
 
 export function PerformanceCard() {
   const canvas = useRef<HTMLCanvasElement>(null);
