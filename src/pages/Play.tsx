@@ -144,6 +144,8 @@ function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
   });
 }
 
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
  * The game: a back-garden cardboard stage seen by a phone-sized camera. Tap your puppet to zoom in,
  * drag it to place it, drag a hand or foot to pin it, tap a pinned limb to let go. While zoomed in,
@@ -236,7 +238,7 @@ export default function Play() {
   useEffect(() => {
     const root = wordsRef.current;
     if (!ready || !root) return;
-    const words = new WordView(root);
+    const words = new WordView(root, reducedMotion);
     play().words = words;
     return () => {
       play().words = null;

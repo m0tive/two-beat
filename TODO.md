@@ -14,6 +14,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
     - a second thumb on the held bar, then lifted: the speech goes on;
     - Android's swipe-up from the bottom edge: does it miss the bar, and does holding the bar ever start it?
     - the sliding words at speed: are the middle word and the small next one readable, does seeing the next word help or distract, and is the slide smooth in Firefox;
+    - the sun rays on a perfect word: smooth in Firefox with no hitch as they burst, bright enough on the small card, not too much when every word is perfect;
     - the 1 s "Shh" is enough in a real room; words move on with a real voice at 90 bpm; grades feel fair without clap calibration (mic offset 0);
     - the voice level on the puppet: quiet speech moves it, room noise does not;
     - the mouth and the head's back-and-forward rocking (`talk.ts`) were tuned on made-up speech: does the mouth keep up with a real voice and shut between words, does the head flip once per syllable, and does talking against shouting show (`FORCE_*` in `performance.ts`)? The bear is already open-mouthed at rest, so he shows it least;

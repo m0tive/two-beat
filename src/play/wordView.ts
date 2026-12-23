@@ -1,10 +1,12 @@
 // The words to say, written into the DOM from the render loop: nothing here goes through React, and
 // the DOM is touched only when something changes. A few cards are made once and reused; moving them
 // is left to CSS transitions, which carry on from wherever a card is if the next word comes early.
+// Each card has a burst of rays of its own, on a layer behind all the cards, that moves with it.
 import type { ChartWord, Grade } from '../m0/types.ts';
 import { GRADE_TEXT } from '../m0/ui/gradeColors.ts';
 import { splitWord } from '../m0/ui/stageLayout.ts';
-import { slotPose, type Slot, type WordPos } from './wordTrio.ts';
+import { Burst } from './rays.ts';
+import { SIDE_SCALE, slotPose, type Slot, type WordPos } from './wordTrio.ts';
 
 export interface WordCard {
   /** The word's place in the script: the same key is the same card, wherever it has moved. */
@@ -30,7 +32,9 @@ export const POOL = 6;
 
 interface Card {
   el: HTMLElement;
+  say: HTMLElement;
   word: HTMLElement;
+  burst: Burst;
   key: string | null;
   slot: Slot;
   grade: Grade | null;
@@ -49,7 +53,10 @@ export class WordView {
   private up = false;
   private leavings = 0;
 
-  constructor(private readonly root: HTMLElement) {
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly stillness: () => boolean,
+  ) {
     const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) => {
       const el = root.ownerDocument.createElement(tag);
       el.className = className;
@@ -64,8 +71,9 @@ export class WordView {
       say.append(word);
       el.append(say);
       el.dataset.slot = 'past';
-      root.append(el);
-      return { el, word, key: null, slot: 'past', grade: null, w: 0, h: 0, left: 0 };
+      const burst = new Burst(root.ownerDocument);
+      root.append(burst.el, el);
+      return { el, say, word, burst, key: null, slot: 'past', grade: null, w: 0, h: 0, left: 0 };
     });
   }
 
@@ -102,6 +110,7 @@ export class WordView {
       if (c.grade !== want.grade) {
         c.grade = want.grade;
         c.word.style.color = c.grade ? GRADE_TEXT[c.grade] : '';
+        if (c.grade === 'perfect') this.shine(c, want.word.text);
       }
       if (slot === 'now') current = c;
     }
@@ -113,6 +122,15 @@ export class WordView {
     }
   }
 
+  private shine(c: Card, text: string): void {
+    const still = this.stillness();
+    c.burst.fire(text.replace(/[^\p{L}\p{N}]/gu, '').length, still);
+    if (still) return;
+    c.say.animate?.([{ transform: 'none' }, { transform: 'scale(1.16)' }, { transform: 'none' }], {
+      duration: 250,
+    });
+  }
+
   /** A free card takes the word and is put where it slides in from, ready to move. */
   private enter(want: WordCard, slot: 'prev' | 'now' | 'next'): Card {
     let c = this.cards[0] as Card;
@@ -121,6 +139,7 @@ export class WordView {
     }
     c.key = want.key;
     c.grade = null;
+    c.burst.stop();
     c.word.textContent = '';
     c.word.style.color = '';
     for (const part of splitWord(want.word.text, want.word.syllables)) {
@@ -131,10 +150,10 @@ export class WordView {
     }
     c.w = c.el.offsetWidth;
     c.h = c.el.offsetHeight;
-    c.el.style.transition = 'none';
+    c.el.style.transition = c.burst.el.style.transition = 'none';
     this.move(c, slot === 'prev' ? 'past' : 'ahead');
     void c.el.offsetWidth; // the start is taken in before the move from it
-    c.el.style.transition = '';
+    c.el.style.transition = c.burst.el.style.transition = '';
     return c;
   }
 
@@ -143,10 +162,11 @@ export class WordView {
     c.el.dataset.slot = slot;
     c.el.setAttribute('aria-hidden', String(slot !== 'now'));
     const p = slotPose(slot, this.root.clientWidth, c.w, c.h);
-    c.el.style.transform =
-      `translate(-50%, -50%) translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) ` +
-      `scale(${p.scale.toFixed(3)}) rotate(-1.5deg)`;
-    c.el.style.opacity = String(p.opacity);
+    const to = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+    c.el.style.transform = `translate(-50%, -50%) ${to} scale(${p.scale.toFixed(3)}) rotate(-1.5deg)`;
+    // The rays are drawn to the size of the card on the left, where they are nearly always seen.
+    c.burst.el.style.transform = `${to} scale(${(p.scale / SIDE_SCALE.prev).toFixed(3)})`;
+    c.el.style.opacity = c.burst.el.style.opacity = String(p.opacity);
   }
 
   /** Off the screen on its own side, and free to be used again. */
@@ -161,8 +181,9 @@ export class WordView {
     this.up = false;
     this.root.classList.remove('up');
     for (const c of this.cards) {
-      c.el.style.transition = 'none';
-      c.el.style.opacity = '0';
+      c.el.style.transition = c.burst.el.style.transition = 'none';
+      c.el.style.opacity = c.burst.el.style.opacity = '0';
+      c.burst.stop();
       c.key = null;
       c.el.classList.remove('waiting');
     }

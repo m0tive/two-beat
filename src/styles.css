@@ -1847,16 +1847,20 @@ textarea.mono {
   position: absolute;
   top: 0;
   left: 50%;
+  z-index: 1;
   width: max-content;
   opacity: 0;
+}
+
+.play-card,
+.play-burst {
   transition:
     transform 0.2s ease-out,
     opacity 0.2s ease-out;
-  will-change: transform;
 }
 
-.play-card[data-slot='prev'] {
-  z-index: 1;
+.play-card {
+  will-change: transform;
 }
 
 .play-card[data-slot='next'] {
@@ -1868,9 +1872,40 @@ textarea.mono {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .play-card {
+  .play-card,
+  .play-burst {
     transition: none;
   }
+}
+
+/* The rays of a perfect word (rays.ts): a point that follows its card, under all the cards. */
+.play-burst {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+
+/* Hidden until it fires, so an idle one costs nothing. */
+.play-burst-fx {
+  display: none;
+  opacity: 0;
+}
+
+.play-halo,
+.play-rays {
+  position: absolute;
+  top: -100px;
+  left: -100px;
+  width: 200px;
+  height: 200px;
+}
+
+.play-halo {
+  background: radial-gradient(circle 52px, rgb(255 228 92 / 80%) 30%, rgb(255 220 64 / 0%) 100%);
 }
 
 .play-say,

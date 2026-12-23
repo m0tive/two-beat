@@ -60,7 +60,7 @@ export interface Pose {
   opacity: number;
 }
 
-const SIDE_SCALE = { prev: 0.46, next: 0.42 };
+export const SIDE_SCALE = { prev: 0.46, next: 0.42 };
 /** A small card sits about this far from the screen's edge (to its centre, px)... */
 const SIDE_INSET = 66;
 /** ...and never nearer to it than this (to its own edge). */
