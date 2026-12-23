@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AudioEngine } from '../audio/api.ts';
 import { isReleasedDuringStart } from '../audio/micState.ts';
 import { getEngine, preloadEngine, useMicState } from '../mic/engine.ts';
-import { micErrorText } from '../mic/micError.ts';
+import { micErrorShort } from '../mic/advice.ts';
 import { detectorFor } from './piece.ts';
 
 /** How long the room is listened to (s): a very short "Shh". */
@@ -62,7 +62,7 @@ export function useGameMic(onReady: (engine: AudioEngine, floorDb: number) => vo
         setStep(floor.current === null ? 'off' : 'ready');
       } else {
         e?.stop();
-        setError(micErrorText(err));
+        setError(micErrorShort(err, navigator.userAgent));
         setStep('error');
       }
     } finally {

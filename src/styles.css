@@ -1908,10 +1908,15 @@ textarea.mono {
   font-size: 1.28em;
 }
 
-/* The word just said, on its way out beside the pin, below the label. */
+/* The words take the pin's place over the actor's head; the pin is back when they are done. */
+:has(> .play-words .play-say.on) > .pins {
+  visibility: hidden;
+}
+
+/* The word just said, on its way out from under the label. */
 .play-words .play-ghost {
-  top: 42px;
-  left: calc(50% + 92px);
+  top: 40px;
+  left: 50%;
   width: max-content;
   padding: 0 8px;
   font-family: var(--font-marker);

@@ -31,6 +31,23 @@ export function micErrorAdvice(info: MicErrorInfo): string {
   }
 }
 
+/** The game's short version: what is wrong and the one thing to do. */
+export function micErrorShort(e: unknown, ua: string): string {
+  switch (micErrorInfo(e)?.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+      return ua.includes('Firefox')
+        ? "The microphone is blocked. Allow it for Firefox in your phone's app settings, then try again."
+        : 'The microphone is blocked. Tap the icon beside the web address, allow the microphone, then try again.';
+    case 'NotFoundError':
+      return 'This device has no microphone we can find.';
+    case 'NotReadableError':
+      return 'Another app is using the microphone. Close it, then try again.';
+    default:
+      return 'The microphone would not start. Try again, or reload the page.';
+  }
+}
+
 export function micErrorInfo(e: unknown): MicErrorInfo | null {
   const info = (e as { info?: MicErrorInfo } | null)?.info;
   return info && typeof info.stage === 'string' ? info : null;
