@@ -12,6 +12,8 @@ import {
 import type { PerformanceSetup } from './performance.ts';
 
 export const PIECE_LINES = 4;
+/** The scene's title, as the review names it. */
+export const PIECE_TITLE = HAMLET.title;
 
 /**
  * Mic offset when this browser has no M0 clap calibration. 0 ms, as M0 does when the clap test is

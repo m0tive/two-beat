@@ -93,6 +93,11 @@ export class PlayController {
     }
   }
 
+  /** The camera left the actor: mid-speech that ends it unscored; a finished speech keeps its score. */
+  leaveZoom(): void {
+    if (!this.perf?.view.done) this.reset();
+  }
+
   /** The camera is on `slot` now: a speech by someone else ends here. */
   select(slot: number): void {
     if (this.perf && this.perf.slot !== slot) {

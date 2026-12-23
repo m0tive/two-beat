@@ -60,10 +60,17 @@ export interface ResultWord {
   grade: Grade | null;
 }
 
+export interface ResultLine {
+  speaker: string;
+  words: ResultWord[];
+  /** This line's M0 score; null if it was never started. */
+  take: TakeScore | null;
+}
+
 export interface PerformanceResult {
   /** 0-100 over the whole speech: words never reached count as nothing. */
   score: number;
-  lines: { speaker: string; words: ResultWord[] }[];
+  lines: ResultLine[];
   /** The one thing to try next time. */
   hint: string;
   /** The M0 scores, one per line that was started. */
@@ -386,6 +393,7 @@ export class Performance {
       score: Math.round(got / Math.max(1, total)),
       lines: lines.map((l, i) => ({
         speaker: l.speaker,
+        take: scores[i] ?? null,
         words: l.words.map((w, k) => {
           const s = scores[i]?.words[k];
           return { text: w.text, grade: s && s.reason !== 'not reached' ? s.grade : null };
@@ -403,10 +411,18 @@ export class Performance {
   }
 }
 
+/** What the hint reads from a line's score. */
+export interface HintTake {
+  attempted?: number;
+  words: readonly { grade: Grade }[];
+  hold: { pressOffsetMs: number | null; releaseOffsetMs: number | null };
+  emphasis?: { used: boolean; score: number | null };
+}
+
 /** One plain thing to try next time, the most pressing first. */
 export function hintFor(
-  lines: readonly ChartLine[],
-  scores: readonly (TakeScore | undefined)[],
+  lines: readonly { words: readonly unknown[] }[],
+  scores: readonly (HintTake | undefined)[],
 ): string {
   const done = scores.filter((s) => s !== undefined);
   const reached = done.reduce((n, s) => n + (s.attempted ?? 0), 0);

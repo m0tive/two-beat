@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AudioEngine, LevelFrame } from '../audio/api.ts';
+import type { AudioEngine, LevelFrame, Onset } from '../audio/api.ts';
 import type { MicState } from '../audio/micState.ts';
-import { createStageSim, selectPuppet } from '../stage/stageSim.ts';
+import { createStageSim, selectPuppet, setWide } from '../stage/stageSim.ts';
 import { PlayController, PROMPT_FIRST, PROMPT_LEFT } from './controller.ts';
 import { performanceSetup } from './piece.ts';
 import { wordsPlacementFrom, type WordsState, type WordView } from './wordView.ts';
@@ -9,12 +9,13 @@ import { wordsPlacementFrom, type WordsState, type WordView } from './wordView.t
 function rig() {
   let level: (f: LevelFrame) => void = () => undefined;
   let state: (s: MicState) => void = () => undefined;
+  let onset: (o: Onset) => void = () => undefined;
   const context = { currentTime: 10 };
   const engine = {
     context,
     perfToAudioTime: (ms: number) => ms / 1000,
     onLevel: (cb: typeof level) => ((level = cb), () => undefined),
-    onOnset: () => () => undefined,
+    onOnset: (cb: typeof onset) => ((onset = cb), () => undefined),
     onStateChange: (cb: typeof state) => ((state = cb), () => undefined),
   } as unknown as AudioEngine;
   const play = new PlayController();
@@ -34,6 +35,7 @@ function rig() {
     sim,
     loud,
     words: () => shown.last,
+    syllable: (t: number) => onset({ t, peakDb: -20 }),
     hide: () => state('released'),
   };
 }
@@ -83,5 +85,38 @@ describe('play controller', () => {
     expect(wordsPlacementFrom('https://x.test/#/play?cast=bear&words=bottom')).toBe('bottom');
     expect(wordsPlacementFrom('https://x.test/?words=bottom#/play')).toBe('bottom');
     expect(wordsPlacementFrom('https://x.test/#/play?words=top')).toBe('top');
+  });
+
+  it('ends a speech unscored when the camera leaves it half way', () => {
+    const { play, loud, words } = rig();
+    const onResult = vi.fn();
+    play.onResult = onResult;
+    play.press(1, 10_100);
+    loud(10.2);
+    play.leaveZoom();
+    loud(10.3);
+    expect(words()?.prompt).toBe(PROMPT_FIRST);
+    for (let t = 11; t < 60; t += 0.5) loud(t);
+    expect(onResult).not.toHaveBeenCalled();
+  });
+
+  it('keeps the score of a finished speech when the camera leaves, until it is reset', () => {
+    const { play, sim, loud, syllable } = rig();
+    const onResult = vi.fn();
+    play.onResult = onResult;
+    // Something is said, then Speak is let go: the speech is wrapped up and scored.
+    play.press(1, 10_100);
+    for (let t = 10.1; t < 11; t += 0.01) loud(t);
+    syllable(10.99);
+    play.release(11_000);
+    for (let t = 11; t < 30; t += 0.25) loud(t);
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect(onResult.mock.calls[0]?.[0]).not.toBeNull();
+    setWide(sim);
+    play.leaveZoom();
+    loud(31);
+    expect(onResult).toHaveBeenCalledTimes(1);
+    play.reset();
+    expect(onResult).toHaveBeenLastCalledWith(null);
   });
 });
