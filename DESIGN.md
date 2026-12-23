@@ -15,7 +15,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 ## 2. Core loop
 1. **The camera snaps to you.** Your cue light flickers a beat before the cut.
 2. **Pose window.** There's a short gap after your partner's line. Strike a pose for bonus points.
-3. **Enter / pose / speak.** Slide your puppet to its mark (right thumb). Swipe poses (right thumb). **Hold the Speak bar** (either thumb) and say the line as the words pop up.
+3. **Enter / pose / speak.** Slide your puppet to its mark (right thumb). Swipe poses (right thumb). **Hold the Speak bar** (either thumb) and say the line as the words slide past.
 4. **Release.** The camera whips to the next actor. Watch and listen.
 5. **Misses become gags.** The scene keeps going.
 6. **Curtain call.** The review (the machine score), the applause (player awards), and an optional replay.
