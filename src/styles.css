@@ -1939,11 +1939,10 @@ textarea.mono {
   left: 75%;
 }
 
-.play-result,
 .play-mic-error {
   position: absolute;
   right: calc(10px + env(safe-area-inset-right));
-  bottom: calc(10px + env(safe-area-inset-bottom));
+  bottom: calc(146px + env(safe-area-inset-bottom));
   left: calc(10px + env(safe-area-inset-left));
   z-index: 4;
   /* The actor's face stays in view above it. */
@@ -1952,6 +1951,8 @@ textarea.mono {
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding: 10px 14px 12px;
+  font-size: 0.85rem;
+  line-height: 1.35;
   color: var(--ink);
   background: var(--paper);
   border: 3px solid var(--ink);
@@ -1960,39 +1961,14 @@ textarea.mono {
   text-align: center;
 }
 
-.play-result p,
 .play-mic-error p {
   margin: 0;
 }
 
-.play-score {
+.play-mic-error strong {
   font-family: var(--font-marker);
-  font-size: 1rem;
-  line-height: 1.1;
-}
-
-.play-score b {
-  font-size: 3rem;
   font-weight: 400;
-  color: var(--red);
-}
-
-.play-result-line {
-  font-size: 0.85rem;
-  line-height: 1.3;
-  font-weight: 700;
-}
-
-.play-result-line [data-grade='none'] {
-  font-weight: 400;
-  color: var(--muted);
-  opacity: 0.7;
-}
-
-.play-result .play-tip {
-  margin-top: 6px;
-  font-family: var(--font-marker);
-  font-size: 0.95rem;
+  font-size: 1.1rem;
 }
 
 .play-result-buttons {
@@ -2002,15 +1978,611 @@ textarea.mono {
   margin-top: 8px;
 }
 
-/* The mic's card sits above the Speak button. */
-.play-mic-error {
-  bottom: calc(146px + env(safe-area-inset-bottom));
-  font-size: 0.85rem;
+/* Read out, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- End-of-scene review -------------------------------------------------------------------- */
+
+/* While it is up the stage shows no game UI but Back. */
+.reviewing .pins,
+.reviewing .play-words,
+.reviewing .stage-hint,
+.reviewing .stage-debug,
+.reviewing .stage-chip:not(.stage-back) {
+  display: none;
+}
+
+.reviewing .stage-back {
+  z-index: 6;
+}
+
+.review {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: calc(40px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+    calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  color: var(--ink);
+  touch-action: manipulation;
+}
+
+.review h2,
+.review h3,
+.review p,
+.review ul {
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+}
+
+.review h2:focus {
+  outline: none;
+}
+
+.tone-ok {
+  color: var(--ok-text);
+}
+.tone-warn {
+  color: var(--warn-text);
+}
+.tone-bad {
+  color: var(--bad-text);
+}
+
+.review-banner {
+  width: 100%;
+  max-width: 372px;
+  padding: 0 14px;
+  margin: 0 auto auto;
+}
+
+.review-banner-paper {
+  padding: 12px 10px 14px;
+  text-align: center;
+  background: var(--paper);
+  clip-path: var(--torn-a);
+  transform: rotate(-1deg);
+  font-family: var(--font-marker);
+}
+
+.review-banner h2 {
+  font-size: 1rem;
+  line-height: 1.25;
+}
+
+.review-total {
+  line-height: 1;
+}
+
+.review-total b {
+  font-size: 3.75rem;
+  font-weight: 400;
+  color: var(--bad-text);
+}
+
+.review p.review-verdict {
+  margin-top: 3px;
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.review .review-sample {
+  display: inline-block;
+  padding: 0 8px;
+  font-family: var(--font-marker);
+  font-size: 0.8rem;
+  color: var(--bad-text);
+  border: 2px solid var(--red-mark);
+  border-radius: var(--wobble);
+}
+
+/* A jumble: notes at odd angles and heights, never over each other's words. */
+.review ul.review-notes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  column-gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto 8px;
+  list-style: none;
+}
+
+.review-note {
+  flex: 0 1 calc((100% - 16px) / 3);
+  max-width: 130px;
+  min-width: 0;
+}
+
+.note-tilt {
+  position: relative;
+}
+
+.note-time {
+  padding-top: 22px;
+}
+.note-time .note-tilt {
+  transform: rotate(-7deg);
+}
+.note-beats .note-tilt {
+  transform: rotate(2deg);
+}
+.note-said {
+  padding-top: 18px;
+}
+.note-said .note-tilt {
+  transform: rotate(6deg);
+}
+
+.review-note.note-tip {
+  /* A row to itself. */
+  flex-basis: 100%;
+  max-width: none;
+  margin-top: 8px;
+}
+.note-tip .note-tilt {
+  max-width: 270px;
+  margin: 0 auto;
+  transform: rotate(-2deg);
+}
+
+.note-shadow,
+.note-paper {
+  clip-path: polygon(
+    0 3px,
+    22% 0,
+    48% 3px,
+    75% 0,
+    100% 2px,
+    calc(100% - 3px) 48%,
+    100% 97%,
+    70% 100%,
+    38% 96%,
+    12% 100%,
+    2px 97%,
+    3px 45%
+  );
+}
+
+.note-shadow {
+  position: absolute;
+  inset: 0;
+  background: rgba(30, 40, 10, 0.45);
+  transform: translate(2px, 4px);
+}
+
+.note-paper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 13px 2px 8px;
+  text-align: center;
+  font-family: var(--font-marker);
+  background: var(--paper);
+}
+
+.note-time .note-paper {
+  background: #f2e58a;
+}
+.note-said .note-paper {
+  background: #ecd9b4;
+}
+.note-time .note-shadow,
+.note-time .note-paper {
+  clip-path: polygon(2px 0, 100% 3px, calc(100% - 2px) 100%, 0 calc(100% - 3px));
+}
+.note-said .note-shadow,
+.note-said .note-paper {
+  clip-path: polygon(
+    3px 2px,
+    60% 0,
+    100% 4px,
+    100% calc(100% - 16px),
+    calc(100% - 18px) 100%,
+    0 calc(100% - 2px)
+  );
+}
+
+/* Lined paper torn off a pad. */
+.note-tip .note-paper {
+  padding: 14px 12px 12px;
+  background: #fbf8f0
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='18'%3E%3Crect y='16' width='8' height='1.5' fill='%23b9cfe0'/%3E%3C/svg%3E");
+}
+.note-tip .note-shadow,
+.note-tip .note-paper {
+  clip-path: polygon(
+    0 0,
+    8% 4px,
+    16% 0,
+    24% 4px,
+    32% 0,
+    40% 4px,
+    48% 0,
+    56% 4px,
+    64% 0,
+    72% 4px,
+    80% 0,
+    88% 4px,
+    100% 0,
+    calc(100% - 2px) 100%,
+    55% calc(100% - 3px),
+    0 100%
+  );
+}
+
+.note-tape {
+  position: absolute;
+  top: -8px;
+  left: calc(50% - 29px);
+  width: 58px;
+  height: 17px;
+  background: var(--tape-deep);
+  clip-path: var(--tape-clip);
+  transform: rotate(-3deg);
+}
+
+.note-figure {
+  /* Narrow notes: a long count still fits. */
+  font-size: min(2.4rem, 8.6vw);
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.note-figure small {
+  font-size: 0.5em;
+}
+
+.note-label {
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+
+.nobr {
+  white-space: nowrap;
+}
+
+.note-tip .note-paper > span {
+  font-size: 1rem;
+  line-height: 1.25;
+}
+
+.review-buttons {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding-right: 4px;
+}
+
+.review-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: 6px 2px;
+  font-family: var(--font-marker);
+  font-size: min(1.15rem, 5vw);
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--tape-deep);
+  border: 3px solid var(--ink);
+  border-radius: 14px 6px 16px 8px;
+  box-shadow: 4px 5px 0 var(--ink);
+  cursor: pointer;
+}
+
+.review-btn.primary {
+  background: var(--hl);
+}
+
+.review-btn:active:not(:disabled) {
+  transform: translate(3px, 4px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.review-btn:focus-visible {
+  outline: 4px solid var(--red-mark);
+  outline-offset: 3px;
+}
+
+/* Still a button, and readable: flatter and paler. */
+.review-btn:disabled {
+  color: #5f574c;
+  background: var(--paper);
+  border-style: dashed;
+  box-shadow: none;
+  cursor: default;
+}
+
+/* The arrival: each note drops and settles, the total last. */
+.review-first:not(.still) .arrive {
+  animation: review-drop 0.36s ease-out calc(var(--i) * 0.27s) both;
+}
+
+@keyframes review-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-26px) scale(1.08);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-first:not(.still) .arrive {
+    animation: none;
+  }
+}
+
+/* The script sheet over the dimmed stage. */
+.review-script {
+  padding-top: calc(38px + env(safe-area-inset-top));
+  background: rgba(42, 36, 54, 0.55);
+}
+
+.script-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: 496px;
+  min-height: 0;
+  margin: 0 auto 4px;
+  background: var(--paper);
+  clip-path: polygon(
+    0 3px,
+    30% 0,
+    70% 3px,
+    100% 0,
+    calc(100% - 2px) 50%,
+    100% 100%,
+    60% calc(100% - 3px),
+    25% 100%,
+    0 calc(100% - 2px),
+    2px 40%
+  );
+}
+
+.script-head {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px 14px 8px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.script-head h2 {
+  font-family: var(--font-marker);
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.script-head p {
+  font-size: 0.9rem;
   line-height: 1.35;
 }
 
-.play-mic-error strong {
+.script-head .review-sample {
+  margin-right: 6px;
+}
+
+.review p.script-total {
+  position: relative;
+  flex: none;
+  width: 62px;
+  line-height: 48px;
+  text-align: center;
+}
+
+.script-total svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--red-mark);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.script-total b {
   font-family: var(--font-marker);
+  font-size: 1.7rem;
   font-weight: 400;
-  font-size: 1.1rem;
+  color: var(--bad-text);
+}
+
+.script-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.script-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+
+.script-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.script-scroll:focus-visible {
+  outline: 3px solid var(--red-mark);
+  outline-offset: -3px;
+}
+
+.script-turn {
+  margin: 6px 0;
+  padding-left: 9px;
+  border-left: 5px solid #cfc5b1;
+}
+
+.script-turn.mine {
+  border-left-color: var(--ink);
+}
+
+.script-turn h3 {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+  font-family: var(--font-marker);
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+
+.script-by {
+  font-family: var(--font-body);
+}
+
+.script-score {
+  margin-left: auto;
+  font-size: 0.95rem;
+}
+
+.review p.script-line {
+  font-size: 1.03rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.mine .script-line {
+  font-weight: 700;
+}
+
+.script-turn.robot {
+  color: #6b645a;
+}
+
+.script-line [data-grade='good'] {
+  color: var(--warn-text);
+  text-decoration: underline solid var(--warn) 2px;
+  text-underline-offset: 4px;
+}
+
+.script-line [data-grade='miss'] {
+  color: var(--bad-text);
+  text-decoration: underline wavy var(--bad) 2px;
+  text-underline-offset: 4px;
+}
+
+.script-line [data-grade='unreached'] {
+  font-weight: 400;
+  color: #6b645a;
+}
+
+.review p.script-note {
+  margin-top: 2px;
+  font-family: var(--font-marker);
+  font-size: 0.85rem;
+  line-height: 1.3;
+  color: #2b4a8a;
+}
+
+.review p.script-direction {
+  padding: 2px 8px;
+  font-size: 0.9rem;
+  font-style: italic;
+  line-height: 1.4;
+  text-align: center;
+  color: #4a3e30;
+}
+
+/* The whole scene at a glance. The strip is wider than its marks, for a thumb. */
+.script-strip {
+  display: flex;
+  flex: none;
+  width: 30px;
+  padding: 10px 10px 14px 9px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.script-marks {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.script-marks i {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-bottom: 2px;
+  background: #cfc5b1;
+}
+
+.script-strip.dense i {
+  margin-bottom: 0;
+}
+
+.script-marks i[data-grade='good'] {
+  background: var(--warn);
+}
+
+.script-marks i[data-grade='miss'] {
+  background: var(--bad);
+}
+
+.script-box {
+  position: absolute;
+  right: -4px;
+  left: -4px;
+  min-height: 8px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+}
+
+/* Short phones: smaller type, less air. */
+@media (max-height: 600px) {
+  .review {
+    gap: 6px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .review-banner-paper {
+    padding: 8px 8px 10px;
+  }
+  .review-total b {
+    font-size: 3rem;
+  }
+  .note-tape {
+    display: none;
+  }
+  .note-figure {
+    font-size: min(2rem, 8.4vw);
+  }
+  .note-time,
+  .note-said {
+    padding-top: 8px;
+  }
+  .script-head {
+    padding: 8px 12px 4px;
+  }
 }

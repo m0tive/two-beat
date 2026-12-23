@@ -59,8 +59,8 @@ import { browserName } from '../mic/util.ts';
 import { SpeakButton } from '../m0/ui/SpeakButton.tsx';
 import { PlayController } from '../play/controller.ts';
 import { performanceSetup } from '../play/piece.ts';
-import { ResultCard } from '../play/ResultCard.tsx';
-import type { PerformanceResult } from '../play/performance.ts';
+import { ReviewOverlay } from '../play/ReviewOverlay.tsx';
+import { useReview } from '../play/useReview.ts';
 import { useGameMic } from '../play/useGameMic.ts';
 import { WordView, wordsPlacementFrom } from '../play/wordView.ts';
 
@@ -173,7 +173,13 @@ export default function Play() {
   const [picked, setPicked] = useState(false);
   const [debug, setDebug] = useState(false);
   const [placement] = useState(() => wordsPlacementFrom(window.location.href));
-  const [result, setResult] = useState<PerformanceResult | null>(null);
+  const {
+    open: review,
+    reviewing,
+    show: showReview,
+    close: closeReview,
+    discard: discardReview,
+  } = useReview();
   /** Speak is held: the way out of the zoomed shot is shut meanwhile. */
   const [held, setHeld] = useState(false);
   /** The speech and its words, outside React. Only effects and event handlers call this. */
@@ -201,9 +207,20 @@ export default function Play() {
   useNoTouchGestures(rootRef, { blockTaps: false });
 
   useEffect(() => {
-    play().onResult = setResult;
+    // A finished speech: pull back to the wide shot and show the review. A finger may still be on
+    // Speak; the button goes away and releases it.
+    play().onResult = (result) => {
+      if (!result) return discardReview();
+      const sim = simRef.current;
+      if (!sim) return;
+      showReview(result, sim.selected);
+      sim.keyX = sim.keyY = 0;
+      setSpeaking(sim, false);
+      setHeld(false);
+      setWide(sim);
+    };
     return () => play().detach();
-  }, [play]);
+  }, [play, showReview, discardReview]);
 
   // What the word's place says while the mic is not ready.
   useEffect(() => {
@@ -266,8 +283,8 @@ export default function Play() {
     sim.onMode = (z) => {
       setZoomed(z);
       if (z) setPicked(true);
-      // Leaving the zoom ends a speech without a score.
-      else play().reset();
+      // Leaving the zoom mid-speech ends it without a score.
+      else play().leaveZoom();
     };
     const diag: NonNullable<StageSim['diag']> = {
       perf: null,
@@ -392,6 +409,7 @@ export default function Play() {
 
     const keys = (down: boolean) => (e: KeyboardEvent) => {
       const k = e.key;
+      if (down && reviewing.current) return;
       if (k === 'ArrowLeft' || k === 'ArrowRight') {
         const dir = k === 'ArrowLeft' ? -1 : 1;
         if (down) sim.keyX = dir;
@@ -453,7 +471,7 @@ export default function Play() {
     // The browser back gesture changes the history before React has re-rendered: stop right then.
     window.addEventListener('popstate', teardown);
     return teardown;
-  }, [play]);
+  }, [play, reviewing]);
 
   // Pointer handling on the stage itself. pointercancel is a release, never a tap.
   const local = (e: ReactPointerEvent<HTMLElement>) => {
@@ -469,13 +487,16 @@ export default function Play() {
   };
   const move = (e: ReactPointerEvent<HTMLElement>) => {
     const sim = simRef.current;
-    if (!sim || !rendererRef.current?.ready) return;
+    if (!sim || !rendererRef.current?.ready || reviewing.current) return;
     const p = local(e);
     pointerMove(sim, e.pointerId, p.x, p.y);
   };
   const up = (e: ReactPointerEvent<HTMLElement>) => {
     const sim = simRef.current;
-    if (sim) pointerUp(sim, e.pointerId, e.timeStamp);
+    if (!sim) return;
+    // A finger still on the stage when the review opens lets go without tapping anything.
+    if (reviewing.current) pointerCancel(sim, e.pointerId);
+    else pointerUp(sim, e.pointerId, e.timeStamp);
   };
   const cancel = (e: ReactPointerEvent<HTMLElement>) => {
     const sim = simRef.current;
@@ -536,16 +557,22 @@ export default function Play() {
     if (sim) setSpeaking(sim, down);
     setHeld(down);
   };
-  const again = () => play().reset();
+  // Again zooms back in on the same actor, ready to speak; Done stays wide.
+  const again = () => {
+    const slot = review?.slot ?? null;
+    play().reset();
+    closeReview();
+    if (slot !== null && simRef.current) selectPuppet(simRef.current, slot);
+  };
   const finished = () => {
     play().reset();
-    if (simRef.current) setWide(simRef.current);
+    closeReview();
   };
   const leave = () => {
     mic.close();
     teardownRef.current?.();
   };
-  const speakable = ready && zoomed && !result && !mic.paused;
+  const speakable = ready && zoomed && !review && !mic.paused;
 
   const chooseLook = (l: HeadLook) => {
     const sim = simRef.current;
@@ -554,7 +581,7 @@ export default function Play() {
   };
 
   return (
-    <div className="stage-page" ref={rootRef}>
+    <div className={`stage-page${review ? ' reviewing' : ''}`} ref={rootRef}>
       <title>Play | Two Beat</title>
       <div
         className="stage-view"
@@ -807,13 +834,17 @@ export default function Play() {
           </div>
         </section>
       )}
-      {result && zoomed && <ResultCard result={result} onAgain={again} onDone={finished} />}
-      <MicResumePrompt
-        engine={mic.engine}
-        overlay
-        actionLabel="Continue"
-        onResume={() => void mic.open()}
-      />
+      {review && ready && !error && (
+        <ReviewOverlay review={review.review} onAgain={again} onDone={finished} />
+      )}
+      {!review && (
+        <MicResumePrompt
+          engine={mic.engine}
+          overlay
+          actionLabel="Continue"
+          onResume={() => void mic.open()}
+        />
+      )}
     </div>
   );
 }
