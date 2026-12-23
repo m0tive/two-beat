@@ -6,10 +6,22 @@
 import { SLOTS, type Costume } from './costume.ts';
 import { LIMB_IDS } from './puppetSim.ts';
 import { NO_SHADOW, SHADOW_MARGIN, SHADOW_SIZE, type ShadowCell } from './puppetShadow.ts';
-import { PARTS, type PartSpec } from './skeleton.ts';
+import { PART_BY_ID, PARTS, type PartSpec } from './skeleton.ts';
 import { SKIRT_COLS, SKIRT_ROWS, SKIRT_VERTS, skirtRowY } from './skirt.ts';
 
 export const MARKERS = LIMB_IDS.length;
+/** The layer of the hand or foot each ring sits on, in the order of `LIMB_IDS`. */
+export const HOLD_LAYERS = (['handL', 'handR', 'footL', 'footR'] as const).map(
+  (id) => PART_BY_ID[id].layer,
+);
+/** How far in front of its hand or foot a ring is drawn, to clear the rest of the puppet. */
+export const RING_AHEAD = 0.3;
+/**
+ * How far along the line from the hold (at depth `z`) to the camera a ring is moved, as a fraction,
+ * so that from a camera looking down on it the ring still covers the hold.
+ */
+export const ringShift = (z: number, cameraZ: number): number =>
+  RING_AHEAD / Math.max(1, cameraZ - z);
 /**
  * Room for every part, one extra per slot, the markers and the card's edge (seen only in a turn),
  * so any costume fits the same mesh.

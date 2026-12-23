@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeQuads, poseQuads, type Costume } from './costume.ts';
-import { ACROSS_FROM, ruleAcross, SWING_TIME } from './elbow.ts';
+import { ACROSS_FROM, lowSwitch, ruleAcross, SWING_TIME } from './elbow.ts';
 import {
   createPuppet,
   holdLimb,
@@ -75,6 +75,24 @@ describe('the elbow rule', () => {
     // Where an arm hangs relaxed, just forward of straight down.
     expect(ruleAcross(8, true)).toBe(false);
     expect(ruleAcross(-8, false)).toBe(true);
+  });
+
+  it('drops the elbow for a hand by the chin, but not for one on the forehead', () => {
+    for (const front of [true, false]) {
+      expect(ruleAcross(210, front, 60)).toBe(true);
+      expect(ruleAcross(210, front, 40)).toBe(false);
+      expect(ruleAcross(180, front, 60)).toBe(false);
+    }
+  });
+
+  it('sticks the elbow out for a hand held low and close, sooner the more the arm folds', () => {
+    for (const front of [true, false]) {
+      // Hand at the ribs, arm folded: out to the side, not across the chest.
+      for (const deg of [-10, 0, 10]) expect(ruleAcross(deg, front, 60)).toBe(true);
+      // Further out the elbow can hang again.
+      for (const deg of [45, 60, 90]) expect(ruleAcross(deg, front, 60)).toBe(false);
+      expect(lowSwitch(front, 60)).toBeGreaterThan(lowSwitch(front, 10));
+    }
   });
 
   for (const look of FACINGS)
@@ -286,7 +304,7 @@ describe('the elbow swing', () => {
     for (const id of ARMS) {
       const p = actor();
       // All but straight down: hanging side for one of front and rear, across for the other.
-      hold(p, id, polar(p, id, -1.5, 0.7));
+      hold(p, id, polar(p, id, -1.5, 0.95));
       run(p, 0.5);
       const before = offset(p, id);
       let last = armOf(p, id).e;

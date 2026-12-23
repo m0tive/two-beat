@@ -58,6 +58,9 @@ import {
   writeShadowGrid,
   writeShadowQuad,
   writeUvs,
+  HOLD_LAYERS,
+  RING_AHEAD,
+  ringShift,
 } from './puppetMesh.ts';
 import { shadowSheet, type ShadowCell } from './puppetShadow.ts';
 import { BOX, INNER_HALF_W, LAWN, SCENERY, U, type SetPiece } from './set.ts';
@@ -1595,12 +1598,18 @@ export class StageRenderer {
           q.flip,
         );
     }
-    // Hold markers: a pink ring where a limb is pinned to the world.
+    // Hold markers: a pink ring where a limb is pinned, in front of it on the camera's own line.
     for (let m = 0; m < MARKERS; m++) {
       const h = p.limbs[LIMB_IDS[m] as (typeof LIMB_IDS)[number]].hold;
       const q = posed.length + m;
       const r = h ? 0.17 : 0;
-      writeCorners(pos, q, h?.x ?? 0, h?.y ?? 0, 0, -r, r, -r, r, p.planeZ + (h ? 0.3 : 0));
+      const hx = h?.x ?? 0;
+      const hy = h?.y ?? 0;
+      const z = p.planeZ + (HOLD_LAYERS[m] as number) * LAYER_Z;
+      const k = ringShift(z, this.camera.position.z);
+      const cx = hx + (this.camera.position.x - hx) * k;
+      const cy = hy + (this.camera.position.y - hy) * k;
+      writeCorners(pos, q, cx, cy, 0, -r, r, -r, r, h ? z + RING_AHEAD : 0);
       cellUvs(uv, q, rig.rects.marker as Rect, false);
     }
     turnMesh(pos, rig.costume, p, posed, width, keep, p.planeZ + 16 * LAYER_Z);

@@ -7,6 +7,8 @@ import {
   MARKERS,
   MAX_INDICES,
   paintOrder,
+  RING_AHEAD,
+  ringShift,
   SHADOW_GRID_VERT,
   SHADOW_QUAD,
   VERTS,
@@ -18,6 +20,15 @@ import { SHADOW_MARGIN, SHADOW_SIZE } from './puppetShadow.ts';
 import { PRESET_COSTUMES } from './wardrobe/look.ts';
 
 describe('puppet mesh', () => {
+  it('draws a ring over its hold from a camera that looks down on it', () => {
+    const hold = { y: 1.8, z: 0.1 };
+    const camera = { y: 5, z: 8 };
+    const y = hold.y + (camera.y - hold.y) * ringShift(hold.z, camera.z);
+    const z = hold.z + RING_AHEAD;
+    // Seen from the camera, both lie in the same direction.
+    expect((y - camera.y) / (z - camera.z)).toBeCloseTo((hold.y - camera.y) / (hold.z - camera.z));
+  });
+
   it('draws every costume back to front, pieces then hold rings then shadows', () => {
     for (const costume of PRESET_COSTUMES) {
       const count = PARTS.length + costume.extras.length;

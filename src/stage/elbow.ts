@@ -12,14 +12,21 @@ import { FORE_ARM, solveIK2, UPPER_ARM, wrapAngle, type IK2, type Side } from '.
 /*
  * Hand directions from the shoulder, degrees, in the torso's frame and mirrored to the arm's own
  * side: 0 down, 90 out to that side, 180 up, 270 across the body. The hand is "across" from
- * `ACROSS_FROM` round to the low switch. The low switches differ so that either arm, hanging
- * relaxed, keeps the bend it already has.
+ * the high switch round to the low one (see `highSwitch`, `lowSwitch`).
  */
+/** The high switch: for a hand reaching over the head, and for one close to the chin. */
 export const ACROSS_FROM = 225;
-export const LOW_SWITCH_FRONT = 345;
+export const ACROSS_FROM_CLOSE = 195;
+/** The arm's folds (`spread`, degrees) between which the high switch moves from one to the other. */
+const FOLD_OPEN = 45;
+const FOLD_CLOSE = 58;
+/** The low switch of a nearly straight arm: either one, hanging relaxed, keeps the bend it has. */
+export const LOW_SWITCH_FRONT = -15;
 export const LOW_SWITCH_REAR = 12;
+/** A hanging elbow is never folded further than this (degrees from straight down) over the body. */
+export const FOLD_LIMIT = 36;
 /** The hand must be this far past a switch (degrees) before the elbow changes sides. */
-export const SWITCH_HYSTERESIS = 12;
+export const SWITCH_HYSTERESIS = 8;
 /** A hand nearly on the shoulder has no direction to speak of: the side is left as it is. */
 export const HAND_AT_SHOULDER = 0.12;
 /** Seconds for the elbow to swing from one side to the other. */
@@ -50,16 +57,34 @@ const degreesFrom = (deg: number, mark: number): number =>
   ((((deg - mark + 180) % 360) + 360) % 360) - 180;
 
 /**
- * Which side the rule wants for a hand in direction `deg` (see above), or null within the
- * hysteresis of a switch. `front`: the arm on the side the actor faces.
+ * Where the elbow goes over for a hand held low. `spread` is the angle at the shoulder between the
+ * upper arm and the line to the hand: the closer the hand, the more the arm folds, and the sooner
+ * the elbow has to stick out to its own side instead of lying across the chest.
  */
-export function ruleAcross(deg: number, front: boolean): boolean | null {
-  const low = front ? LOW_SWITCH_FRONT : LOW_SWITCH_REAR;
-  const toLow = degreesFrom(deg, low);
-  const toHigh = degreesFrom(deg, ACROSS_FROM);
-  if (Math.min(Math.abs(toLow), Math.abs(toHigh)) <= SWITCH_HYSTERESIS) return null;
-  const d = ((deg % 360) + 360) % 360;
-  return low > ACROSS_FROM ? d > ACROSS_FROM && d < low : d > ACROSS_FROM || d < low;
+export const lowSwitch = (front: boolean, spread: number): number =>
+  Math.max(front ? LOW_SWITCH_FRONT : LOW_SWITCH_REAR, spread - FOLD_LIMIT);
+
+/**
+ * Where the elbow goes over for a hand held high. A hand on the forehead has its elbow out beside
+ * the head; one tucked in by the chin would point it straight up, so it drops sooner.
+ */
+export function highSwitch(spread: number): number {
+  const t = Math.min(1, Math.max(0, (spread - FOLD_OPEN) / (FOLD_CLOSE - FOLD_OPEN)));
+  return ACROSS_FROM + (ACROSS_FROM_CLOSE - ACROSS_FROM) * t;
+}
+
+/**
+ * Which side the rule wants for a hand in direction `deg` (see above), or null within the
+ * hysteresis of a switch. `front`: the arm on the side the actor faces; `spread`: see `lowSwitch`.
+ */
+export function ruleAcross(deg: number, front: boolean, spread = 0): boolean | null {
+  const low = lowSwitch(front, spread);
+  const pastLow = degreesFrom(deg, low);
+  const high = highSwitch(spread);
+  const pastHigh = degreesFrom(deg, high);
+  if (Math.min(Math.abs(pastLow), Math.abs(pastHigh)) <= SWITCH_HYSTERESIS) return null;
+  // Round from the low switch: hanging until the high one, across after it.
+  return (((deg - low) % 360) + 360) % 360 > high - low;
 }
 
 export interface ArmNow {
@@ -99,7 +124,8 @@ export function solveElbow(
   const out = off(r);
 
   const deg = (wrapAngle(Math.atan2(tx - sx, sy - ty) - tilt) * side * 180) / Math.PI;
-  let wanted = dist > HAND_AT_SHOULDER ? ruleAcross(deg, front) : null;
+  const spread = (Math.atan2(out, along) * 180) / Math.PI;
+  let wanted = dist > HAND_AT_SHOULDER ? ruleAcross(deg, front, spread) : null;
   if (elbow.across === null) {
     // Just picked up: start from the side the elbow is on now.
     const now = sideNow(arm, out);

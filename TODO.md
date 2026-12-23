@@ -86,6 +86,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 ## Done (recent)
 
 - Arm elbows (`elbow.ts`, DESIGN §15): the elbow hangs, swings out overhead, changes side only for a hand across the body, and swivels over instead of jumping; picking a hand up no longer twitches it. To check on a phone: raise the front hand from hanging to overhead, across the face and to the heart; reach forward; pick up each relaxed hand and the guard's spear hand; whether the swivel (0.18 s, arm pieces shortening) reads as paper.
+- Hands close to the shoulder (owner report): the elbow goes out to the side instead of folding across the chest, and the pink rings sit on the wrists from the zoomed camera too (DESIGN §15).
 - **Paper look** (DESIGN §15), all three steps, owner approved from mock-ups:
   - no outer outlines, a skin-toned face line, soft joint shadows, blended cut edges. To check on a phone (Firefox Android first): fps, load, a costume change, and that the set still reads without lines;
   - spotlight on zoom (`spotlight.ts`). Software GL, CPU throttle 4: zoomed fps about 7% lower (8.5 to 7.8). Owner checked it on a phone in Firefox: smooth, and the look is right. A light blur behind was tried and left out (zoomed fps 8.0 to 6.6); not needed;
