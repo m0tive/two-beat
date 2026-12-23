@@ -120,6 +120,9 @@ describe('scene review', () => {
       scene: [{ speaker: 'Wall', lines: [line('pp', 90, 30)] }],
     });
     expect(measured.total.bigBeats).toBe(30);
+    // 65% of 90 on time and 35% of 30; with no emphasis measured, timing alone.
+    expect(measured.total.trial).toBe(69);
+    expect(buildReview(two).byPart.Wall?.trial).toBe(100);
   });
 
   it('matches the performance for a single speech', () => {

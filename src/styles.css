@@ -2102,6 +2102,17 @@ textarea.mono {
   color: var(--bad-text);
 }
 
+.review p.review-trial {
+  margin-top: 4px;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.review-trial b {
+  font-size: 1.5em;
+  font-weight: 400;
+}
+
 .review p.review-verdict {
   margin-top: 3px;
   font-size: 1.1rem;

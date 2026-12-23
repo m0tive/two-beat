@@ -34,9 +34,15 @@ export interface SpokenTurn {
 
 export type ReviewTurn = SpokenTurn | { kind: 'direction'; text: string };
 
+/** A second way to score, shown beside the real one while the owner compares them: the share of the
+ *  score that the big syllables get (the real score gives them 20%). */
+export const TRIAL_BEATS_SHARE = 0.35;
+
 export interface ReviewScore {
   /** 0-100 over all the words; words never reached count as nothing. */
   score: number;
+  /** The same performance scored the trial way. */
+  trial: number;
   /** 0-100 over the words reached; null if none were. */
   onTime: number | null;
   /** 0-100 over the lines where emphasis was measured; null if it was not. */
@@ -104,6 +110,7 @@ interface Tally {
   said: number;
   attempted: number;
   points: number;
+  trial: number;
   timing: number;
   beats: number;
   beatWords: number;
@@ -114,6 +121,7 @@ const emptyTally = (): Tally => ({
   said: 0,
   attempted: 0,
   points: 0,
+  trial: 0,
   timing: 0,
   beats: 0,
   beatWords: 0,
@@ -129,17 +137,23 @@ function count(t: Tally, line: PerformedLine): void {
   const n = take.attempted ?? 0;
   t.attempted += n;
   t.points += take.score * n;
-  t.timing += (take.timingScore ?? take.score) * n;
-  if (take.emphasis?.used && take.emphasis.score !== null) {
-    t.beats += take.emphasis.score * n;
+  const timing = take.timingScore ?? take.score;
+  t.timing += timing * n;
+  const beats = take.emphasis?.used ? take.emphasis.score : null;
+  if (beats !== null) {
+    t.beats += beats * n;
     t.beatWords += n;
   }
+  // As in the real score, a line whose emphasis could not be measured goes by timing alone.
+  const share = beats === null ? 0 : TRIAL_BEATS_SHARE;
+  t.trial += ((1 - share) * timing + share * (beats ?? 0)) * n;
 }
 
 const over = (sum: number, n: number) => (n > 0 ? Math.round(sum / n) : null);
 
 const scoreOf = (t: Tally): ReviewScore => ({
   score: Math.round(t.points / Math.max(1, t.words)),
+  trial: Math.round(t.trial / Math.max(1, t.words)),
   onTime: over(t.timing, t.attempted),
   bigBeats: over(t.beats, t.beatWords),
   said: t.said,
