@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SceneReview } from './review.ts';
 import { ReviewNotes } from './ReviewNotes.tsx';
 import { ReviewScript } from './ReviewScript.tsx';
+import { useTapGuard } from './tapGuard.ts';
 
 /**
  * The end-of-scene review, over the stage's wide shot: first the notes, then the marked script. It
@@ -21,6 +22,7 @@ export function ReviewOverlay({
   const [still, setStill] = useState(false);
   const [wasScript, setWasScript] = useState(false);
   const scriptButton = useRef<HTMLButtonElement>(null);
+  const guard = useTapGuard();
   useEffect(() => {
     if (!script && wasScript) scriptButton.current?.focus({ preventScroll: true });
   }, [script, wasScript]);
@@ -44,7 +46,7 @@ export function ReviewOverlay({
       ) : (
         <>
           <ReviewNotes review={review} still={still} />
-          <div className="review-buttons">
+          <div className="review-buttons" {...guard}>
             <button
               type="button"
               className="review-btn primary"

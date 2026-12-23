@@ -4,13 +4,6 @@ import type { ChartWord, Grade } from '../m0/types.ts';
 import { GRADE_TEXT } from '../m0/ui/gradeColors.ts';
 import { splitWord } from '../m0/ui/stageLayout.ts';
 
-export type WordsPlacement = 'top' | 'bottom';
-
-/** `?words=top|bottom` (before the `#` or inside the hash route). */
-export function wordsPlacementFrom(href: string): WordsPlacement {
-  return /[?&]words=bottom(?:[&#]|$)/.test(href) ? 'bottom' : 'top';
-}
-
 export interface WordShown {
   /** Identifies the word on screen: a new key pops a new word. */
   key: string;

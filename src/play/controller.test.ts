@@ -4,7 +4,7 @@ import type { MicState } from '../audio/micState.ts';
 import { createStageSim, selectPuppet, setWide } from '../stage/stageSim.ts';
 import { PlayController, PROMPT_FIRST, PROMPT_LEFT } from './controller.ts';
 import { performanceSetup } from './piece.ts';
-import { wordsPlacementFrom, type WordsState, type WordView } from './wordView.ts';
+import { type WordsState, type WordView } from './wordView.ts';
 
 function rig() {
   let level: (f: LevelFrame) => void = () => undefined;
@@ -78,13 +78,6 @@ describe('play controller', () => {
     loud(10.6);
     expect(words()?.prompt).toBe(PROMPT_FIRST);
     expect(onResult).not.toHaveBeenCalled();
-  });
-
-  it('reads the word placement from the address', () => {
-    expect(wordsPlacementFrom('https://x.test/#/play')).toBe('top');
-    expect(wordsPlacementFrom('https://x.test/#/play?cast=bear&words=bottom')).toBe('bottom');
-    expect(wordsPlacementFrom('https://x.test/?words=bottom#/play')).toBe('bottom');
-    expect(wordsPlacementFrom('https://x.test/#/play?words=top')).toBe('top');
   });
 
   it('ends a speech unscored when the camera leaves it half way', () => {

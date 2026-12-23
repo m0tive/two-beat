@@ -62,7 +62,7 @@ import { performanceSetup } from '../play/piece.ts';
 import { ReviewOverlay } from '../play/ReviewOverlay.tsx';
 import { useReview } from '../play/useReview.ts';
 import { useGameMic } from '../play/useGameMic.ts';
-import { WordView, wordsPlacementFrom } from '../play/wordView.ts';
+import { WordView } from '../play/wordView.ts';
 
 function glRenderer(r: StageRenderer | null): string {
   try {
@@ -172,7 +172,6 @@ export default function Play() {
   /** The player has selected a puppet at least once this visit: the tap prompt is done. */
   const [picked, setPicked] = useState(false);
   const [debug, setDebug] = useState(false);
-  const [placement] = useState(() => wordsPlacementFrom(window.location.href));
   const {
     open: review,
     reviewing,
@@ -646,7 +645,7 @@ export default function Play() {
         )}
         {/* The words to say: written by the render loop, never React state. They take no taps. */}
         {ready && (
-          <div ref={wordsRef} className={`play-words words-${placement}`}>
+          <div ref={wordsRef} className="play-words">
             <p className="play-prompt" />
             <p className="play-say" aria-live="off">
               <span className="play-word" />

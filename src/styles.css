@@ -1283,6 +1283,8 @@ textarea.mono {
 
 /* ---- The stage and the game ---------------------------------------------------------------------- */
 .stage-page {
+  /* The Speak bar's height: a little slimmer on short screens. */
+  --speak-h: clamp(58px, 10vh, 76px);
   position: fixed;
   inset: 0;
   display: flex;
@@ -1785,24 +1787,26 @@ textarea.mono {
 }
 
 /* ---- Speak, the words and the score ---------------------------------------------------------- */
+/* A bar across the bottom, for either thumb. The extra right margin is for its shadow. */
 .play-speak {
   position: absolute;
+  right: calc(18px + env(safe-area-inset-right));
+  bottom: calc(24px + env(safe-area-inset-bottom));
   left: calc(14px + env(safe-area-inset-left));
-  bottom: calc(18px + env(safe-area-inset-bottom));
   z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 112px;
-  height: 112px;
-  padding: 4px;
+  height: var(--speak-h);
+  padding: 2px 4px;
+  line-height: 1.2;
   font-family: var(--font-marker);
   font-size: 1.35rem;
   color: var(--ink);
   background: var(--paper);
   border: 4px solid var(--ink);
-  border-radius: 48% 52% 50% 46%;
+  border-radius: 22px 14px 24px 16px;
   box-shadow: 4px 5px 0 var(--ink);
   touch-action: none;
   -webkit-touch-callout: none;
@@ -1811,7 +1815,6 @@ textarea.mono {
 }
 
 .play-speak.on {
-  font-size: 1.05rem;
   background: var(--hl);
   transform: translate(3px, 4px);
   box-shadow: 1px 1px 0 var(--ink);
@@ -1827,25 +1830,15 @@ textarea.mono {
   cursor: default;
 }
 
+/* Over the actor's head, under the chips. */
 .play-words {
   position: absolute;
-  z-index: 2;
-  height: 0;
-  pointer-events: none;
-}
-
-/* Over the actor's head, under the chips. */
-.words-top {
   top: calc(74px + env(safe-area-inset-top));
   right: 0;
   left: 0;
-}
-
-/* On the boards below the pool, beside Speak. */
-.words-bottom {
-  right: calc(6px + env(safe-area-inset-right));
-  bottom: calc(64px + env(safe-area-inset-bottom));
-  left: calc(132px + env(safe-area-inset-left));
+  z-index: 2;
+  height: 0;
+  pointer-events: none;
 }
 
 .play-words p {
@@ -1930,19 +1923,11 @@ textarea.mono {
   display: none;
 }
 
-.words-bottom .play-say {
-  font-size: 2.1rem;
-}
-
-.words-bottom .play-ghost {
-  top: -58px;
-  left: 75%;
-}
-
 .play-mic-error {
   position: absolute;
   right: calc(10px + env(safe-area-inset-right));
-  bottom: calc(146px + env(safe-area-inset-bottom));
+  /* Clear of the Speak bar. */
+  bottom: calc(var(--speak-h) + 40px + env(safe-area-inset-bottom));
   left: calc(10px + env(safe-area-inset-left));
   z-index: 4;
   /* The actor's face stays in view above it. */
