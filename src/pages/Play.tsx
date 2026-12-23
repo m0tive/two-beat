@@ -59,6 +59,7 @@ import { browserName } from '../mic/util.ts';
 import { SpeakButton } from '../m0/ui/SpeakButton.tsx';
 import { PlayController } from '../play/controller.ts';
 import { performanceSetup } from '../play/piece.ts';
+import { wantsRandom } from '../play/randomText.ts';
 import { ReviewOverlay } from '../play/ReviewOverlay.tsx';
 import { useReview } from '../play/useReview.ts';
 import { useGameMic } from '../play/useGameMic.ts';
@@ -186,7 +187,13 @@ export default function Play() {
   const play = useCallback(() => (playRef.current ??= new PlayController()), []);
   const wordsRef = useRef<HTMLDivElement>(null);
   const mic = useGameMic((engine, floorDb) =>
-    play().attach(engine, performanceSetup(browserName(navigator.userAgent), floorDb)),
+    play().attach(engine, () =>
+      performanceSetup(
+        browserName(navigator.userAgent),
+        floorDb,
+        wantsRandom(window.location.href),
+      ),
+    ),
   );
   const [look, setLook] = useState<HeadLook>('auto');
   const [error, setError] = useState<string | null>(null);

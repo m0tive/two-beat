@@ -21,7 +21,7 @@ function rig() {
   const play = new PlayController();
   const shown: { last: WordsState | null } = { last: null };
   play.words = { write: (s: WordsState) => (shown.last = { ...s }) } as unknown as WordView;
-  play.attach(engine, performanceSetup('test', -60));
+  play.attach(engine, () => performanceSetup('test', -60));
   play.notice = null;
   const sim = createStageSim();
   selectPuppet(sim, 1);

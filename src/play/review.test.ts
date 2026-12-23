@@ -127,7 +127,8 @@ describe('scene review', () => {
 
   it('matches the performance for a single speech', () => {
     const result = spoken();
-    const r = reviewOfSpeech(PIECE_TITLE, result);
+    const r = reviewOfSpeech(result);
+    expect(r.title).toBe(PIECE_TITLE);
     expect(result.score).toBeGreaterThan(0);
     expect(r.total.score).toBe(result.score);
     expect(r.byPart.Hamlet?.score).toBe(result.score);

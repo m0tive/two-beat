@@ -24,6 +24,7 @@ export class PlayController {
 
   private perf: Performance | null = null;
   private setup: PerformanceSetup | null = null;
+  private makeSetup: (() => PerformanceSetup) | null = null;
   private engine: AudioEngine | null = null;
   private off: (() => void)[] = [];
   private shownResult = false;
@@ -40,13 +41,12 @@ export class PlayController {
   private cards: Pick<WordsState, 'prev' | 'now' | 'next'> | null = null;
   private lengths: number[] = [];
 
-  /** The mic is ready and the room measured. */
-  attach(engine: AudioEngine, setup: PerformanceSetup): void {
+  /** The mic is ready and the room measured. `makeSetup` is asked anew for every speech. */
+  attach(engine: AudioEngine, makeSetup: () => PerformanceSetup): void {
     this.detach();
     this.engine = engine;
-    this.setup = setup;
-    this.lengths = setup.lines.map((l) => l.words.length);
-    this.cards = null;
+    this.makeSetup = makeSetup;
+    this.renew();
     this.off = [
       engine.onLevel((f) => this.perf?.level(f)),
       engine.onOnset((o) => this.perf?.onset(o)),
@@ -61,6 +61,14 @@ export class PlayController {
         }
       }),
     ];
+  }
+
+  /** The lines for the next speech (made-up ones are new every time). */
+  private renew(): void {
+    this.setup = this.makeSetup?.() ?? null;
+    this.lengths = this.setup?.lines.map((l) => l.words.length) ?? [];
+    this.cards = null;
+    this.perf = null;
   }
 
   detach(): void {
@@ -85,9 +93,8 @@ export class PlayController {
 
   /** Throw the speech away (zoomed out, another actor, "Again", leaving). */
   reset(): void {
-    this.perf?.reset();
     this.left = false;
-    this.cards = null;
+    this.renew();
     if (this.shownResult) {
       this.shownResult = false;
       this.onResult(null);
@@ -103,7 +110,6 @@ export class PlayController {
   select(slot: number): void {
     if (this.perf && this.perf.slot !== slot) {
       this.reset();
-      this.perf = null;
     }
   }
 

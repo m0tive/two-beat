@@ -10,6 +10,7 @@ import {
   timingFromBpm,
 } from '../m0/ui/settings.ts';
 import type { PerformanceSetup } from './performance.ts';
+import { RANDOM_TITLE, randomLines } from './randomText.ts';
 
 export const PIECE_LINES = 4;
 /** The scene's title, as the review names it. */
@@ -23,11 +24,19 @@ export const PIECE_TITLE = HAMLET.title;
  */
 export const DEFAULT_MIC_OFFSET_MS = 0;
 
-export function performanceSetup(browser: string, floorDb: number): PerformanceSetup {
+/** `random`: made-up lines, new at every call, in place of the soliloquy. */
+export function performanceSetup(
+  browser: string,
+  floorDb: number,
+  random = false,
+): PerformanceSetup {
   const s = DEFAULT_SETTINGS;
   const stored = loadCalibration(browser);
   return {
-    lines: HAMLET.lines.slice(0, PIECE_LINES).map((l) => buildLine(l, timingFromBpm(s.bpm))),
+    title: random ? RANDOM_TITLE : PIECE_TITLE,
+    lines: (random ? randomLines() : HAMLET.lines.slice(0, PIECE_LINES)).map((l) =>
+      buildLine(l, timingFromBpm(s.bpm)),
+    ),
     bpm: s.bpm,
     maxWaitBeats: maxWaitFromSettings(s),
     calibration: { micOffsetMs: stored?.micOffsetMs ?? DEFAULT_MIC_OFFSET_MS, floorDb },

@@ -19,6 +19,7 @@ import { TAIL_S } from '../m0/ui/stageLayout.ts';
 export type Phase = 'idle' | 'armed' | 'speaking' | 'done';
 
 export interface PerformanceSetup {
+  title: string;
   lines: readonly ChartLine[];
   bpm: number;
   /** Beats a word may hang before the prompter gives it. */
@@ -70,6 +71,7 @@ export interface ResultLine {
 }
 
 export interface PerformanceResult {
+  title: string;
   /** 0-100 over the whole speech: words never reached count as nothing. */
   score: number;
   lines: ResultLine[];
@@ -398,6 +400,7 @@ export class Performance {
     const total = lines.reduce((n, l) => n + l.words.length, 0);
     const got = done.reduce((n, s) => n + s.score * (s.attempted ?? 0), 0);
     this.outcome = {
+      title: this.setup.title,
       score: Math.round(got / Math.max(1, total)),
       lines: lines.map((l, i) => ({
         speaker: l.speaker,

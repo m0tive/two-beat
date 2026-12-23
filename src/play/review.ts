@@ -224,7 +224,7 @@ const titleCase = (s: string) =>
   s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
 
 /** The review of one finished speech: a turn for each run of lines by one speaker, all yours. */
-export function reviewOfSpeech(title: string, result: PerformanceResult): SceneReview {
+export function reviewOfSpeech(result: PerformanceResult): SceneReview {
   const scene: { speaker: string; lines: PerformedLine[] }[] = [];
   for (const line of result.lines) {
     const speaker = titleCase(line.speaker);
@@ -233,7 +233,7 @@ export function reviewOfSpeech(title: string, result: PerformanceResult): SceneR
     turn.lines.push({ words: line.words, take: line.take });
   }
   return buildReview({
-    title,
+    title: result.title,
     players: [SOLO],
     casting: Object.fromEntries(scene.map((t) => [t.speaker, SOLO.id])),
     scene,

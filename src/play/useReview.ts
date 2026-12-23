@@ -1,7 +1,6 @@
 // Whether the end-of-scene review is up, and what it shows.
 import { useCallback, useRef, useState } from 'react';
 import type { PerformanceResult } from './performance.ts';
-import { PIECE_TITLE } from './piece.ts';
 import { reviewOfSpeech, type SceneReview } from './review.ts';
 import { sampleReview, wantsSample } from './sampleScene.ts';
 
@@ -20,7 +19,7 @@ export function useReview() {
 
   const show = useCallback((result: PerformanceResult, slot: number) => {
     reviewing.current = true;
-    setOpen({ review: reviewOfSpeech(PIECE_TITLE, result), slot });
+    setOpen({ review: reviewOfSpeech(result), slot });
   }, []);
   const close = useCallback(() => {
     reviewing.current = false;
