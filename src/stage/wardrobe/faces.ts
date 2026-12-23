@@ -6,6 +6,7 @@ import { dab, ell, shade, type Ctx, type Pt, type Rng } from '../crayon.ts';
 import { cut, faceLine, line, lumpy, spot, LINE } from './ink.ts';
 import { beardTone, furTones, lipTone, mix, neckLineTone, type Ink } from './palette.ts';
 import { claw, fur, tufts } from './fur.ts';
+import { MOUTHS } from './mouths.ts';
 import type { Face, Paint } from './types.ts';
 
 /** Neck, profile head with a long nose, and the ear. */
@@ -286,8 +287,9 @@ const bear: Paint = (ctx, rng, c) => {
   tufts(ctx, rng, tone.dark, [-70, -70], [-48, -20], [-20, -150], [-10, 8]);
 };
 
-const human = (draw: Paint): Face => ({
+const human = (draw: Paint, talk: Face['talk'] = MOUTHS.human): Face => ({
   draw,
+  talk,
   size: { w: 0.96, len: 0.92 },
   top: 0.86,
   fit: { x: 0, y: 0, s: 1 },
@@ -299,9 +301,10 @@ export const FACES = {
   lady: human(lady),
   elder: human(elder),
   soldier: human(soldier),
-  jester: human(jester),
+  jester: human(jester, MOUTHS.grin),
   bear: {
     draw: bear,
+    talk: MOUTHS.bear,
     size: { w: 1.44, len: 1.2, over: 0.26 },
     top: 1.12,
     // A bigger head, and a mouth far out on the snout.

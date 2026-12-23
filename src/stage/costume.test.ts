@@ -60,6 +60,7 @@ describe('costumes', () => {
       [SLOTS.hairFront.layer],
       [SLOTS.hat.layer],
       [SLOTS.beard.layer],
+      [SLOTS.mouth.layer],
       [SLOTS.prop.layer],
       [at('handL'), at('handR')],
     ];

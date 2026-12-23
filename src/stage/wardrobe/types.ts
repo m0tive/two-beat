@@ -37,6 +37,8 @@ export interface Face {
   fit: Fit;
   /** For beards. */
   mouth: Fit;
+  /** The open mouth of the bare face, for talking (see mouths.ts). */
+  talk: Piece;
   /** Ears that stick out through hair and hats, where they are (not moved by `fit`). */
   ears?: { box: Box; draw: Paint };
 }

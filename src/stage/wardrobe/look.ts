@@ -10,6 +10,7 @@ import { BEARDS } from './beards.ts';
 import { FACES } from './faces.ts';
 import { HAIR } from './hair.ts';
 import { HATS } from './hats.ts';
+import { BEARD_MOUTH } from './mouths.ts';
 import { OUTFITS } from './outfits.ts';
 import { HAIRS, MAINS, SECONDS, SKINS, type Ink } from './palette.ts';
 import { PRESETS } from './presets.ts';
@@ -217,6 +218,8 @@ export function costumeFor(look: Look): Costume {
   if (front) wear('hairFront', `hair ${look.hair}`, front);
   if (crown) wear('hat', `hat ${look.hat}`, crown);
   if (beard) wear('beard', `beard ${look.beard}`, fitted(beard, face.mouth, MOUTH));
+  const talk = beard ? fitted(BEARD_MOUTH, face.mouth, MOUTH) : face.talk;
+  wear('mouth', `mouth ${look.face}`, talk);
   if (prop) wear('prop', `prop ${look.prop}`, prop.piece);
 
   /** A height above the neck after the head's fit. */
