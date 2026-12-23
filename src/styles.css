@@ -2003,6 +2003,11 @@ textarea.mono {
   z-index: 6;
 }
 
+/* The script has its own Back, to the notes. */
+.reviewing:has(.script-sheet) .stage-back {
+  visibility: hidden;
+}
+
 .review {
   position: absolute;
   inset: 0;

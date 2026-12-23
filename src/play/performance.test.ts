@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Grade } from '../m0/types.ts';
 import type { LevelFrame, Onset } from '../audio/api.ts';
 import { synth } from '../m0/synthTake.ts';
 import type { ChartLine } from '../m0/types.ts';
@@ -6,6 +7,7 @@ import { performanceSetup, PIECE_LINES } from './piece.ts';
 import {
   FORCE_FROM_DB,
   FORCE_RANGE_DB,
+  hintFor,
   Performance,
   voiceLevel,
   VOICE_FROM_DB,
@@ -264,5 +266,20 @@ describe('performance', () => {
     p.reset();
     p.press(end + 31);
     expect(p.view.phase).toBe('armed');
+  });
+});
+
+describe('the tip', () => {
+  const take = (...grades: Grade[]) => ({
+    attempted: grades.length,
+    words: grades.map((grade) => ({ grade })),
+    hold: { pressOffsetMs: 0, releaseOffsetMs: null },
+  });
+  const tip = (...grades: Grade[]) => hintFor([{ words: grades }], [take(...grades)]);
+
+  it('only calls it lovely when nothing was missed', () => {
+    expect(tip('perfect', 'good', 'perfect', 'perfect')).toMatch(/^Lovely/);
+    expect(tip('perfect', 'miss', 'perfect', 'perfect', 'perfect')).toMatch(/red words/);
+    expect(tip('perfect', 'miss', 'miss', 'perfect')).toMatch(/pops up/);
   });
 });

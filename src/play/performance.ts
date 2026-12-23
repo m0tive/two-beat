@@ -439,5 +439,6 @@ export function hintFor(
   const emphasis = done.flatMap((s) => (s.emphasis?.used ? [s.emphasis.score ?? 0] : []));
   if (emphasis.length > 0 && emphasis.reduce((a, b) => a + b, 0) / emphasis.length < 40)
     return 'Lean on the big syllables: da-DUM.';
+  if (missed > 0) return 'Nearly there. Catch the red words next time.';
   return 'Lovely. Now with even more drama.';
 }
