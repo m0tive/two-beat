@@ -66,6 +66,20 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
   - stumble attribution (a mid-word falter gets blamed on the next word);
   - calibration simplification.
 
+## Side thread: did they say the words?
+
+Separate from the milestones, and blocks none of them. Findings, sizes and licences: `notes/word-matching.md`.
+
+- **Now:** offline accuracy test of the smallest speech model (2.6 MB) against "la la la", wrong lines and gibberish, by accent.
+- **Then, only if it passes:**
+  1. private phone trial with ONNX Runtime (speed and stutter in Firefox for Android with the stage running);
+  2. our own small runtime (about 3 MB in all, against 6 to 7);
+  3. a silent trial in the Debug panel, with no effect on scores;
+  4. let a clear failure cost points or earn a heckle.
+- **If it fails on accents:** try the 6.7 MB model, then NVIDIA's 14 MB one (trained on more varied speech, but over the size limit).
+- Not tested yet: the no-model syllable pattern check, which could also shape the puppets' mouths.
+- Could ask the makers of sanoASR to settle the licence of their 0.11 MB runtime.
+
 ## Later / ideas
 
 - **Character creator screen:** the parts, colours and codes are built (DESIGN §15); it still needs its own UI, option names and pictures, saved looks and sending codes between phones.

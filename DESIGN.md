@@ -86,7 +86,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
   - A speaker-to-mic loopback test for output latency, used to schedule game audio early.
   - **Calibrate per device *and* per browser; never trust the browser's reported latency.** The same Android phone measured a 175 ms round trip in Chrome and 73 ms in Firefox, while Chrome reported 31 ms. On that phone the mic side was fast and most of the delay was speaker output.
 - **Projection meter:** driven by loudness.
-- **"La la la" cheating is accepted;** social pressure handles it.
+- **"La la la" cheating is accepted;** social pressure handles it. (A rough check of the words is being looked into as a side thread: `notes/word-matching.md`.)
 - **Emphasis (M0, on top of timing):** rewards iambic delivery and helps line-learners. A phone mic captures all three stress cues (real voice, stressed vs unstressed: about +8–9 semitones, +11–18 dB, +55–90% voiced length read with feeling; about 0 read flat).
   - **Pitch** is tracked on the raw mic, since the 300–3000 Hz band-pass removes the fundamental: low-pass and decimate to ~10 kHz, then YIN (70–400 Hz), every 10 ms, merged into the level frames as `f0`. Old take logs have no `f0`: emphasis is simply left out and their scores do not change.
   - **Per syllable said:** peak dB, median f0 (frames within 15 dB of the peak, octave-guarded), voiced length. A multi-syllable word is split at its onsets when their count matches its syllables, otherwise in proportion to the chart.
@@ -412,4 +412,4 @@ PYRAMUS: Thus die I, thus, thus, thus.
 - In-game group voice through a media server (LiveKit or similar).
 - Shared TV screen (couch co-op is not core).
 - Leaderboards.
-- Speech recognition.
+- Speech recognition (full transcription; for rough word matching see `notes/word-matching.md`).
