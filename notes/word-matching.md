@@ -14,7 +14,7 @@ Today "la la la" in time scores well: the game hears rhythm, loudness, pitch and
 
 ## Ways to do it
 
-- **A. Syllable pattern, no model.** Compare the sound of each syllable with the player's other syllables and with what the script predicts (hisses, repeats). Tiny, could be live, and could shape the puppets' mouths. Not tested.
+- **A. Syllable pattern, no model.** Compare the sound of each syllable with the player's other syllables and with what the script predicts (hisses, repeats). Tiny, could be live, and could shape the puppets' mouths. Tested below: catches repeats only.
 - **B. Score the known line with a small speech model.** Ask how well the audio fits the expected line against wrong lines and "la la la"; do not ask what was said. A simpler form transcribes blind and matches loosely.
 - **Online transcription**, as a yardstick or opt-in extra only. Cloudflare Workers AI after each line is very cheap, and its free plan stops rather than bills. The voice leaves the phone, so it needs consent, with care about children. Never send the script: hints make services "hear" words that were not said.
 - **Ruled out for now:** the browser's own recognition (not in Firefox for Android; sends audio away in Chrome for Android) and vosk-browser (about 42 MB, no release since 2022).
@@ -25,7 +25,7 @@ Errors are published word error rates for full transcription (clean / harder Lib
 
 | Model             | Size             | Errors                     | Licence    | Notes                                                                                 |
 | ----------------- | ---------------- | -------------------------- | ---------- | ------------------------------------------------------------------------------------- |
-| sanoASR 2M        | 2.6 MB           | 11% / 23%                  | Apache-2.0 | First to be tested. Trained on audiobooks only; its makers warn about accents, noise   |
+| sanoASR 2M        | 2.6 MB           | 11% / 23%                  | Apache-2.0 | Tested, see below. Trained on audiobooks only; its makers warn about accents, noise   |
 | sanoASR 5M        | 6.7 MB           | 7% / 16%                   | Apache-2.0 | Next size up                                                                          |
 | NVIDIA CTC small  | about 14 MB int8 | 3% / 7% (with extra help)  | CC BY 4.0  | Trained on much more varied speech, accents included; over the size limit             |
 | Whisper tiny (en) | about 66 MB      | 6% / 15%                   | Apache-2.0 | Too big                                                                               |
@@ -43,6 +43,25 @@ Links: [sanoASR](https://huggingface.co/ampixa/sanoasr), [NVIDIA small](https://
 
 Our own would be written from the Apache-2.0 model and its published recipe (icefall), never from the makers' runtime. The risk is quiet mistakes that only make results a little worse, so check it layer by layer against the original.
 
-## The test
+## First test: promising, on a computer
 
-Offline, on a computer; no voices or models go in the repo. Correct readings from at least 40 speakers with varied accents, then with noise, echo and simulated silly voices; nonsense made mostly from the same voices (wrong lines, "la la la", scrambled syllables, humming). The pass level is chosen on half the speakers and judged on the other half. The question that decides it: **is any accent rejected more often than others?** Made-up nonsense and calm reading flatter the result, so real silly voices on a phone come last.
+sanoASR 2M, offline, December 2026. 186 speakers; pass levels chosen on 93 and judged on the other 93 (442 correct lines, and 442 of each kind of nonsense). The set-up matched the published accuracy (11.2% streaming against 11.3%).
+
+| Method | Honest lines rejected | Wrong line caught | One syllable repeated | Synthetic "la la la" | Shuffled syllables | Humming |
+| --- | --- | --- | --- | --- | --- | --- |
+| Score the known line | 2.7% | 99% | 89% | 98% | 64% | 81% |
+| Transcribe blind, compare sounds | 1.6% | 99% | 91% | 98% | 69% | 87% |
+| **Transcribe blind, compare letters** | **2.0%** | 96% | 94% | 100% | 67% | 86% |
+| Syllable pattern, no model | 5.4% | 6% | 100% | 100% | 7% | 85% |
+
+- **Simplest good rule:** transcribe the whole line without telling the model the text; keep only letters and apostrophes; reject if `1 - edit distance / longer length` is under 0.294 (about 29% alike). It was added after the other results were seen, so confirm it on new voices. A lower level (0.174) rejects 0.5% but catches only about half.
+- So the line score is not needed, and our own runtime would only have to transcribe.
+- **Accents:** no read accent was clearly rejected more, but most groups had only 5 to 32 lines. Second-language speakers in natural, hesitant conversation did worse (11 to 18% rejected at the 3% level); accent and hesitation cannot be told apart there.
+- **Noise is the weak point:** comparing sounds, 3% rejected in light noise, 9% in moderate noise, 33% when the noise nearly matches the voice. Echo 7%; simulated silly voices and speeds 3 to 6%.
+- **Phone recordings from a playtest:** 1 of 22 lines rejected. **Sonnet 18:** 0 of 14.
+- **Whole lines only.** Half lines and three-word chunks catch much less.
+- **Speed, 4 s line, desktop Chromium slowed 6 times (not a phone):** the makers' runtime 1.1 s, 17 MB of its own memory; ONNX Runtime 0.8 s without preparing the audio, but 7.8 s to load, about 250 MB more browser memory (about 115 MB for the makers' runtime) and about 7 MB to download. That favours our own runtime.
+
+**Not shown yet:** a real person trying to cheat, real silly voices, a real party, any phone. The nonsense was made by machine, most audio was clean, and many variants were tried.
+
+Voices used, for testing only and not in the repo: VCTK (CC BY), UK and Ireland dialects and EdAcc (CC BY-SA), L2-ARCTIC and Expresso (CC BY-NC), CREMA-D (ODbL).

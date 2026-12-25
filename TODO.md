@@ -70,14 +70,14 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 
 Separate from the milestones, and blocks none of them. Findings, sizes and licences: `notes/word-matching.md`.
 
-- **Now:** offline accuracy test of the smallest speech model (2.6 MB) against "la la la", wrong lines and gibberish, by accent.
-- **Then, only if it passes:**
-  1. private phone trial with ONNX Runtime (speed and stutter in Firefox for Android with the stage running);
-  2. our own small runtime (about 3 MB in all, against 6 to 7);
+- **Done:** offline accuracy test of the smallest speech model (2.6 MB). Promising: about 2% of honest lines rejected, most nonsense caught, no read accent clearly worse. Weak in loud rooms.
+- **Next, when the owner says so:**
+  1. private phone trial: speed, memory and stutter in Firefox for Android with the stage running, with real silly voices, real "la la la" and room noise;
+  2. our own small runtime (about 3 MB in all), which only has to transcribe;
   3. a silent trial in the Debug panel, with no effect on scores;
-  4. let a clear failure cost points or earn a heckle.
-- **If it fails on accents:** try the 6.7 MB model, then NVIDIA's 14 MB one (trained on more varied speech, but over the size limit).
-- Not tested yet: the no-model syllable pattern check, which could also shape the puppets' mouths.
+  4. let a clear failure cost points or earn a heckle; ignore the check when the room is loud.
+- **If real voices fail it:** try the 6.7 MB model, then NVIDIA's 14 MB one (trained on more varied speech, but over the size limit).
+- The no-model syllable pattern check catches "la la la" but not wrong lines, and rejects more honest ones: not a judge, but still an idea for the puppets' mouths.
 - Could ask the makers of sanoASR to settle the licence of their 0.11 MB runtime.
 
 ## Later / ideas
