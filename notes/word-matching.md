@@ -64,7 +64,15 @@ sanoASR 2M, offline, December 2026. 186 speakers; pass levels chosen on 93 and j
 
 **Phone test page:** `#/words` (`src/words/`), linked from nowhere in the game. It runs the model in a worker with ONNX Runtime Web, and keeps no audio. On 126 clips it made the same pass or fail decisions as the Python test. Download 6.3 MB compressed: 3.4 MB of model and 2.9 MB of runtime.
 
-**First phone load (Firefox 162, Android 16):** it loads, with no errors. First visit 17.4 s: 14.8 s fetching and checking the files, 2.6 s starting the model. The runtime's own memory was 35 MB; the browser's total is not known. No lines spoken yet.
+**First phone load (Firefox 162, Android 16):** it loads, with no errors. First visit 17.4 s: 14.8 s fetching and checking the files, 2.6 s starting the model. The runtime's own memory was 35 MB; the browser's total is not known.
+
+**First spoken trial (same phone, one speaker, 11 goes, stage off):**
+
+- Second visit: ready in 3.0 s, nothing downloaded again. A check takes 0.33 to 0.72 s after release, for lines of 3.7 to 9.1 s. The runtime's memory grew to 105 MB.
+- All 8 normal goes passed (59 to 100% of letters alike), and so did the silly voice (70%). Nonsense was caught (21%). **A wrong line passed (32%).**
+- It mixes up words that sound alike (witch/which, knight/night, to/two), which costs honest players letters. **Comparing sounds instead of letters** separates the goes better: honest 65 to 100%, wrong line 19%, nonsense 4%.
+- On the offline test's 442 held-out honest lines: sounds with a pass level of 25% rejects 1.4% and catches 97% of wrong lines; letters at 29.4%, as now, 2.0% and 96%; letters at 35%, 3.4% and 99%. The 25% was picked after seeing these results, so it needs fresh voices to confirm. Nearly all rejections are hesitant second-language conversation.
+- That test used a pronunciation dictionary (3.5 MB unpacked), too big to ship. A few spelling-to-sound rules might do; untested.
 
 **Where the model lives:** in [two-beat-models](https://github.com/m0tive/two-beat-models), served by its own GitHub Pages site and fetched by the player's browser from there. It stays out of this repo's history; the page checks size and SHA-256.
 
