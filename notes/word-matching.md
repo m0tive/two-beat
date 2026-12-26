@@ -1,6 +1,6 @@
 # Side thread: did they say the words?
 
-_An investigation of its own, separate from the milestones in DESIGN §17. Nothing here is in the game or blocks a milestone. Status and next steps are in `TODO.md`; this note keeps the findings._
+_An investigation of its own, separate from the milestones in DESIGN §17. The check now decides the theatre mask at the end of each line in the game (DESIGN §5 and §6); it blocks no milestone. Status and next steps are in `TODO.md`; this note keeps the findings._
 
 ## The aim
 

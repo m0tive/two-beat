@@ -60,6 +60,8 @@ export function createAudioEngine(): AudioEngine {
     discard(): void;
   }
   let activeRecording: ActiveRecording | null = null;
+  /** Ends the sample stream, if one is on. */
+  let endStream: (() => void) | null = null;
   let clockTimer: ReturnType<typeof setInterval> | null = null;
   let lastRequested: MediaTrackConstraints = {};
   let stage: MicStage = 'audio-context';
@@ -132,6 +134,7 @@ export function createAudioEngine(): AudioEngine {
     nodes = [];
     // A recording cannot outlive its graph: close it out with what it has.
     void activeRecording?.stop();
+    endStream?.();
     recorderNode = null;
     meterNode = null;
     if (stream) for (const t of stream.getTracks()) t.stop();
@@ -482,7 +485,7 @@ export function createAudioEngine(): AudioEngine {
       const c = getCtx();
       const rec = recorderNode;
       if (!rec) throw new Error('Recorder not available');
-      if (activeRecording) throw new Error('A recording is already in progress');
+      if (activeRecording || endStream) throw new Error('A recording is already in progress');
       const collector = new ChunkCollector(c.sampleRate, clampMaxSeconds(opts?.maxSeconds));
       let discarded = false;
       let finished: Promise<Blob> | null = null;
@@ -531,6 +534,28 @@ export function createAudioEngine(): AudioEngine {
         // Resolves when the recording ends for any reason (stop, cap, discard).
         done: stopped.then(stop),
       };
+    },
+
+    streamSamples(cb) {
+      requireRunning();
+      const rec = recorderNode;
+      if (!rec) throw new Error('Recorder is not available');
+      if (activeRecording || endStream) throw new Error('A recording is already in progress');
+      let live = true;
+      const end = () => {
+        if (!live) return;
+        live = false;
+        rec.port.onmessage = null;
+        rec.port.postMessage({ type: 'endStream' });
+        if (endStream === end) endStream = null;
+      };
+      endStream = end;
+      rec.port.onmessage = (e: MessageEvent<{ type: string; data?: Float32Array; t?: number }>) => {
+        const m = e.data;
+        if (live && m.type === 'samples' && m.data) cb(m.data, m.t ?? 0);
+      };
+      rec.port.postMessage({ type: 'stream', size: 2048 });
+      return end;
     },
 
     async recordWav(seconds) {

@@ -138,6 +138,22 @@ describe('performance', () => {
     expect(p.view.gradedLine).toBe(0);
   });
 
+  it('reports each line said to its end with its stretch of audio, and every live grade', () => {
+    const p = new Performance(setup);
+    perform(p, all, { holds: [[9.6, null]], until: end + 20 });
+    expect(p.finished.map((f) => f.index)).toEqual([0, 1, 2, 3]);
+    expect(p.finished[0]?.from).toBe(9.6);
+    for (const [i, f] of p.finished.entries()) {
+      expect(f.to).toBeCloseTo(f.endAt + Math.min(0.8, 60 / setup.bpm));
+      if (i > 0) expect(f.from).toBe(p.finished[i - 1]?.to);
+    }
+    expect(p.graded).toHaveLength(wordCount);
+    const before = p.attempt;
+    p.reset();
+    expect(p.attempt).toBeGreaterThan(before);
+    expect(p.finished).toHaveLength(0);
+  });
+
   it('counts syllables for the head while Speak is held, each as loud as it gets', () => {
     const p = new Performance(setup);
     p.press(10);

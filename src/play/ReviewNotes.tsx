@@ -72,10 +72,10 @@ export function ReviewNotes({ review, still }: { review: SceneReview; still: boo
           </h2>
           {review.sample && <p className="review-sample">Sample</p>}
           <p className="review-total">
-            <b>{review.total.score}</b> out of 100
+            <b>{review.points.total}</b> of {review.points.max} points
           </p>
           <p className="review-trial">
-            Trial score <b>{review.total.trial}</b>
+            Score {review.total.score} · Trial score {review.total.trial}
           </p>
           <p className="review-verdict">{review.verdict}</p>
         </div>

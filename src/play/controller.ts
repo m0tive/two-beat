@@ -2,12 +2,15 @@
 // the word on screen and the puppet's voice come out, every frame, outside React.
 import type { AudioEngine } from '../audio/api.ts';
 import type { StageSim } from '../stage/stageSim.ts';
+import { LineChecker } from './lineCheck.ts';
 import {
   Performance,
   type PerformanceResult,
   type PerformanceSetup,
   type PerformanceView,
 } from './performance.ts';
+import type { SpeechPoints } from './points.ts';
+import { Scorekeeper } from './scorekeeper.ts';
 import type { WordCard, WordsState, WordView } from './wordView.ts';
 import { wordTrio, type WordPos } from './wordTrio.ts';
 
@@ -17,12 +20,18 @@ export const PROMPT_LEFT = 'You left the page, so that one did not count';
 export class PlayController {
   /** Where the words are written (set while the page shows them). */
   words: WordView | null = null;
-  /** Called when a speech is scored (and with null when it is thrown away). */
-  onResult: (r: PerformanceResult | null) => void = () => undefined;
+  /** Called when a speech is scored and its last mask seen (and with null when it is thrown away),
+   * with its points and the slot that performed. */
+  onResult: (r: PerformanceResult | null, points?: SpeechPoints, slot?: number) => void = () =>
+    undefined;
   /** A prompt from outside (the mic's steps); wins over the speech's own. '' shows nothing. */
   notice: string | null = 'Tap Speak to turn on the mic';
 
+  /** The points, masks and word check of the speech. */
+  readonly score: Scorekeeper;
   private perf: Performance | null = null;
+  /** The review is wanted now, without waiting for masks. */
+  private hurry = false;
   private setup: PerformanceSetup | null = null;
   private makeSetup: (() => PerformanceSetup) | null = null;
   private engine: AudioEngine | null = null;
@@ -41,6 +50,10 @@ export class PlayController {
   private cards: Pick<WordsState, 'prev' | 'now' | 'next'> | null = null;
   private lengths: number[] = [];
 
+  constructor(readonly checker: LineChecker = new LineChecker(false)) {
+    this.score = new Scorekeeper(checker);
+  }
+
   /** The mic is ready and the room measured. `makeSetup` is asked anew for every speech. */
   attach(engine: AudioEngine, makeSetup: () => PerformanceSetup): void {
     this.detach();
@@ -53,6 +66,8 @@ export class PlayController {
       // Hidden page: the mic is gone and the speech with it, unscored.
       engine.onStateChange((s) => {
         if (s !== 'released') return;
+        // A finished speech still waiting for its review gets it at once.
+        if (this.waitingForReview()) return this.deliver();
         const speaking = this.perf !== null && this.perf.view.phase !== 'idle';
         const done = this.perf?.view.done ?? false;
         if (speaking && !done) {
@@ -72,6 +87,7 @@ export class PlayController {
   }
 
   detach(): void {
+    this.score.clear();
     for (const f of this.off) f();
     this.off = [];
   }
@@ -94,6 +110,8 @@ export class PlayController {
   /** Throw the speech away (zoomed out, another actor, "Again", leaving). */
   reset(): void {
     this.left = false;
+    this.hurry = false;
+    this.score.clear();
     this.renew();
     if (this.shownResult) {
       this.shownResult = false;
@@ -104,13 +122,14 @@ export class PlayController {
   /** The camera left the actor: mid-speech that ends it unscored; a finished speech keeps its score. */
   leaveZoom(): void {
     if (!this.perf?.view.done) this.reset();
+    else if (this.waitingForReview()) this.hurry = true;
   }
 
   /** The camera is on `slot` now: a speech by someone else ends here. */
   select(slot: number): void {
-    if (this.perf && this.perf.slot !== slot) {
-      this.reset();
-    }
+    if (!this.perf || this.perf.slot === slot) return;
+    if (this.waitingForReview()) this.hurry = true;
+    else this.reset();
   }
 
   /** Every frame, before the simulation steps. */
@@ -128,11 +147,29 @@ export class PlayController {
         p.speech.force = mine.force;
       }
     }
-    if (view?.done && !this.shownResult) {
-      this.shownResult = true;
-      this.onResult(perf?.result ?? null);
-    }
-    if (this.words) this.words.write(this.wordsState(view, sim.camera.mode === 'zoom'));
+    const zoomed = sim.camera.mode === 'zoom';
+    const now = this.engine?.context.currentTime ?? 0;
+    this.score.follow(this.shownResult ? null : perf, this.engine, now, zoomed);
+    if (view?.done && !this.shownResult && (this.score.reviewDue(now) || this.hurry))
+      this.deliver();
+    if (this.words) this.words.write(this.wordsState(view, zoomed));
+  }
+
+  /** The speech has ended (its review may still be waiting for a mask). */
+  get speechDone(): boolean {
+    return this.perf?.view.done === true;
+  }
+
+  private waitingForReview(): boolean {
+    return this.speechDone && !this.shownResult;
+  }
+
+  private deliver(): void {
+    const result = this.perf?.result;
+    if (!this.perf || !result) return;
+    this.shownResult = true;
+    this.hurry = false;
+    this.onResult(result, this.score.settle(result), this.perf.slot);
   }
 
   private wordsState(view: PerformanceView | null, zoomed: boolean): WordsState {

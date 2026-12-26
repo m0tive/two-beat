@@ -26,6 +26,10 @@ export class Recogniser {
 
   constructor(private create: () => WorkerLike = newWorker) {}
 
+  get isReady(): boolean {
+    return this.ready;
+  }
+
   get busy(): boolean {
     return this.check !== null;
   }
@@ -38,6 +42,7 @@ export class Recogniser {
     worker.onmessage = (e) => this.receive(e.data);
     // A worker that dies (out of memory, a script that will not load) says little: say what we can.
     worker.onerror = (e) => {
+      e.preventDefault?.(); // handled here: the page's own error handlers must not see it
       this.fail(new Error(`The recognition worker stopped: ${e.message || 'no reason given'}`));
     };
     return new Promise((resolve, reject) => {

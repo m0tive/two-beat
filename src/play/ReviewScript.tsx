@@ -144,8 +144,8 @@ export function ReviewScript({
             <svg viewBox="0 0 96 78" preserveAspectRatio="none" aria-hidden="true">
               <path d="M70 9C38 -2 6 12 5 38s34 38 60 32 32-38 16-54S40 4 26 12" />
             </svg>
-            <span className="visually-hidden">Total </span>
-            <b>{review.total.score}</b>
+            <span className="visually-hidden">Total points </span>
+            <b>{review.points.total}</b>
           </p>
         </header>
         <div className="script-body">

@@ -156,6 +156,12 @@ export interface AudioEngine {
    * maxSeconds (default and hard cap 600) ends it early on its own.
    */
   startRecording(opts?: { maxSeconds?: number }): Promise<WavRecording>;
+  /**
+   * Streams the raw mic (pre-filter) in chunks of about 2048 samples, each with the AudioContext
+   * time of its first one, until the returned function is called or the mic closes. It shares the
+   * recorder: throws if a recording or another stream is active, or the mic is not running.
+   */
+  streamSamples(cb: (samples: Float32Array, t: number) => void): () => void;
   /** Fixed-length convenience over startRecording. */
   recordWav(seconds: number): Promise<Blob>;
   /** Map performance.now()/event.timeStamp (ms) to AudioContext time (s). */

@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AudioEngine, LevelFrame, Onset } from '../audio/api.ts';
 import type { MicState } from '../audio/micState.ts';
 import { createStageSim, selectPuppet, setWide } from '../stage/stageSim.ts';
+import type { LineChecker } from './lineCheck.ts';
 import { PlayController, PROMPT_FIRST, PROMPT_LEFT } from './controller.ts';
 import { performanceSetup } from './piece.ts';
+import type { SpeechPoints } from './points.ts';
 import { type WordsState, type WordView } from './wordView.ts';
 
-function rig() {
+function rig(checker?: LineChecker) {
   let level: (f: LevelFrame) => void = () => undefined;
   let state: (s: MicState) => void = () => undefined;
   let onset: (o: Onset) => void = () => undefined;
@@ -18,7 +20,7 @@ function rig() {
     onOnset: (cb: typeof onset) => ((onset = cb), () => undefined),
     onStateChange: (cb: typeof state) => ((state = cb), () => undefined),
   } as unknown as AudioEngine;
-  const play = new PlayController();
+  const play = new PlayController(checker);
   const shown: { last: WordsState | null } = { last: null };
   play.words = { write: (s: WordsState) => (shown.last = { ...s }) } as unknown as WordView;
   play.attach(engine, () => performanceSetup('test', -60));
@@ -96,6 +98,55 @@ describe('play controller', () => {
     expect(words()?.prompt).toBe(PROMPT_FIRST);
     for (let t = 11; t < 60; t += 0.5) loud(t);
     expect(onResult).not.toHaveBeenCalled();
+  });
+
+  it('hands over a finished speech with its points', () => {
+    const { play, loud, syllable } = rig();
+    const onResult = vi.fn();
+    play.onResult = onResult;
+    play.press(1, 10_100);
+    for (let t = 10.1; t < 11; t += 0.01) loud(t);
+    syllable(10.99);
+    play.release(11_000);
+    for (let t = 11; t < 30; t += 0.25) loud(t);
+    const [, points, slot] = (onResult.mock.calls[0] ?? []) as [unknown, SpeechPoints, number];
+    expect(slot).toBe(1);
+    expect(points.total).toBeGreaterThanOrEqual(0);
+    expect(points.max).toBeGreaterThan(points.total);
+  });
+
+  it('waits for a pending line check, but not once the page is hidden or the actor left', () => {
+    // A check that never answers.
+    const checker = {
+      ready: true,
+      status: { state: 'ready' },
+      check: () => undefined,
+      tick: () => undefined,
+      cancel: () => undefined,
+    } as unknown as LineChecker;
+    for (const way of ['hidden', 'left'] as const) {
+      const { play, sim, loud, syllable, hide } = rig(checker);
+      const onResult = vi.fn();
+      play.onResult = onResult;
+      play.press(1, 10_100);
+      // The whole first line, then Speak is let go.
+      let t = 10.1;
+      for (let i = 0; i < 40; i++) {
+        for (const end = t + 0.3; t < end; t += 0.01) loud(t);
+        syllable(t);
+      }
+      play.release(t * 1000);
+      while (t < 40 && !play.speechDone) loud((t += 0.05));
+      expect(play.speechDone).toBe(true);
+      expect(onResult).not.toHaveBeenCalled();
+      if (way === 'hidden') hide();
+      else {
+        setWide(sim);
+        play.leaveZoom();
+        loud(t + 0.02);
+      }
+      expect(onResult).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('keeps the score of a finished speech when the camera leaves, until it is reset', () => {

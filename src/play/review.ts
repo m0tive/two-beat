@@ -4,6 +4,7 @@
 // play several. Every measure is weighted by words.
 import type { Grade, TakeScore } from '../m0/types.ts';
 import type { PerformanceResult } from './performance.ts';
+import { LINE_POINTS, PERFECT_POINTS, wordPoints, type SpeechPoints } from './points.ts';
 
 export interface ReviewPlayer {
   id: string;
@@ -61,6 +62,8 @@ export interface SceneReview {
   parts: ReviewPart[];
   turns: ReviewTurn[];
   total: ReviewScore;
+  /** The headline: what the ticket showed at the end. */
+  points: SpeechPoints;
   /** By player id. */
   byPlayer: Record<string, ReviewScore>;
   /** By character, for the characters players played. */
@@ -91,9 +94,11 @@ export interface SceneInput {
   /** Character to player id. A character not listed is the robot's. */
   casting: Record<string, string>;
   scene: SceneEntry[];
+  /** The points as they were counted live; without them they are worked out from the grades. */
+  points?: SpeechPoints;
 }
 
-/** By total, the first that fits. */
+/** By share of the points (%), the first that fits. */
 const VERDICTS: readonly (readonly [number, string])[] = [
   [90, 'Put this one on the posters.'],
   [70, 'They’d pay to see it again.'],
@@ -160,6 +165,20 @@ const scoreOf = (t: Tally): ReviewScore => ({
   words: t.words,
 });
 
+/** For made-up results: a line with no missed word counts as said. */
+function pointsOf(turns: readonly ReviewTurn[]): SpeechPoints {
+  const sum = { total: 0, max: 0 };
+  for (const turn of turns) {
+    if (turn.kind !== 'line' || turn.player === null) continue;
+    for (const line of turn.lines) {
+      for (const w of line) sum.total += wordPoints(w.grade);
+      if (line.every((w) => w.grade && w.grade !== 'miss')) sum.total += LINE_POINTS;
+      sum.max += line.length * PERFECT_POINTS + LINE_POINTS;
+    }
+  }
+  return sum;
+}
+
 /** A line with no result: nothing reached, nothing scored. */
 const unperformed = (text: string): PerformedLine => ({
   words: text
@@ -205,6 +224,7 @@ export function buildReview(input: SceneInput): SceneReview {
   const scores = (m: Map<string, Tally>) =>
     Object.fromEntries([...m].map(([k, t]) => [k, scoreOf(t)]));
   const score = scoreOf(total);
+  const points = input.points ?? pointsOf(turns);
   return {
     title: input.title,
     sample: input.sample ?? false,
@@ -212,9 +232,10 @@ export function buildReview(input: SceneInput): SceneReview {
     parts: [...parts].map(([character, player]) => ({ character, player })),
     turns,
     total: score,
+    points,
     byPlayer: scores(players),
     byPart: scores(characters),
-    verdict: verdictFor(score.score),
+    verdict: verdictFor(Math.round((100 * points.total) / Math.max(1, points.max))),
   };
 }
 
@@ -224,7 +245,7 @@ const titleCase = (s: string) =>
   s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
 
 /** The review of one finished speech: a turn for each run of lines by one speaker, all yours. */
-export function reviewOfSpeech(result: PerformanceResult): SceneReview {
+export function reviewOfSpeech(result: PerformanceResult, points?: SpeechPoints): SceneReview {
   const scene: { speaker: string; lines: PerformedLine[] }[] = [];
   for (const line of result.lines) {
     const speaker = titleCase(line.speaker);
@@ -237,6 +258,7 @@ export function reviewOfSpeech(result: PerformanceResult): SceneReview {
     players: [SOLO],
     casting: Object.fromEntries(scene.map((t) => [t.speaker, SOLO.id])),
     scene,
+    points,
   });
 }
 

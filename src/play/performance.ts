@@ -126,7 +126,26 @@ interface Seg {
   sliceTo: number | null;
 }
 
+/** A line said to its end, and the stretch of audio that holds it. */
+export interface FinishedLine {
+  index: number;
+  from: number;
+  to: number;
+  endAt: number;
+}
+
+export interface GradedWord {
+  line: number;
+  word: number;
+  grade: Grade;
+}
+
 export class Performance {
+  /** Counts the speeches thrown away: the lists below start again with each. */
+  attempt = 0;
+  /** In the order they came: lines said to their end, and live grades. */
+  finished: FinishedLine[] = [];
+  graded: GradedWord[] = [];
   readonly view: PerformanceView = {
     phase: 'idle',
     line: 0,
@@ -173,8 +192,16 @@ export class Performance {
     return this.grades[line]?.[word] ?? null;
   }
 
+  /** Where the current line's frames (and audio) begin. */
+  get lineFrom(): number {
+    return this.current()?.sliceFrom ?? 0;
+  }
+
   /** Throw the speech away, unscored, and go back to idle. */
   reset(): void {
+    this.attempt++;
+    this.finished = [];
+    this.graded = [];
     this.segs = [];
     this.frames = [];
     this.onsets = [];
@@ -311,12 +338,20 @@ export class Performance {
     const v = this.view;
     let seg = this.current();
     let pv = seg.pacer.update(now);
-    if (seg.endAt === null && pv.done && pv.endAt !== null) seg.endAt = pv.endAt;
+    const beat = 60 / this.setup.bpm;
+    if (seg.endAt === null && pv.done && pv.endAt !== null) {
+      seg.endAt = pv.endAt;
+      this.finished.push({
+        index: seg.index,
+        from: seg.sliceFrom,
+        to: pv.endAt + Math.min(TAIL_S, beat),
+        endAt: pv.endAt,
+      });
+    }
     if (pv.started) v.phase = 'speaking';
     this.grade(now);
 
     // The next line, after a breath; or the end.
-    const beat = 60 / this.setup.bpm;
     const last = seg.index === this.setup.lines.length - 1;
     if (seg.endAt !== null) {
       if (!last && now >= seg.endAt + 0.25) {
@@ -365,6 +400,7 @@ export class Performance {
       });
       for (const g of fresh) {
         (this.grades[seg.index] ??= [])[g.word] = g.grade;
+        this.graded.push({ line: seg.index, word: g.word, grade: g.grade });
         this.view.gradedLine = seg.index;
         this.view.gradedWord = g.word;
         this.view.graded = g.grade;

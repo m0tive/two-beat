@@ -1965,6 +1965,82 @@ textarea.mono {
   visibility: hidden;
 }
 
+/* What the player wins (rewards.ts, from the owner's mock-up): confetti under the word cards, the
+   masks and numbers over them and the ticket above the Speak bar. None of it takes a touch. */
+.play-rewards {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.play-confetti {
+  position: absolute;
+  top: 0;
+  left: env(safe-area-inset-left);
+  z-index: 1;
+  width: 150px;
+  height: 100%;
+  visibility: hidden;
+}
+
+/* The words' line, at the left edge: masks and numbers are placed from here. */
+.play-prizes {
+  position: absolute;
+  top: calc(74px + env(safe-area-inset-top));
+  left: env(safe-area-inset-left);
+  z-index: 2;
+}
+
+.play-mask,
+.play-pop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.play-mask svg {
+  display: block;
+}
+
+.play-pop {
+  z-index: 1;
+  font: 400 20px/1 var(--font-marker);
+  color: #fff6d0;
+  text-shadow:
+    0 2px 0 #1d1a16,
+    1.5px 0 0 #1d1a16,
+    -1.5px 0 0 #1d1a16,
+    0 -1.5px 0 #1d1a16;
+}
+
+.play-pop.big {
+  font-size: 28px;
+}
+
+.play-ticket {
+  position: absolute;
+  bottom: calc(var(--speak-h) + 34px + env(safe-area-inset-bottom));
+  left: calc(10px + env(safe-area-inset-left));
+  z-index: 3;
+  font-family: var(--font-marker);
+  opacity: 0;
+  visibility: hidden;
+  transform: rotate(-3deg);
+}
+
+.play-ticket svg {
+  display: block;
+}
+
+.play-ticket.on {
+  opacity: 1;
+  visibility: visible;
+}
+
 .play-mic-error {
   position: absolute;
   right: calc(10px + env(safe-area-inset-right));
@@ -2020,6 +2096,7 @@ textarea.mono {
 /* While it is up the stage shows no game UI but Back. */
 .reviewing .pins,
 .reviewing .play-words,
+.reviewing .play-rewards,
 .reviewing .stage-hint,
 .reviewing .stage-debug,
 .reviewing .stage-chip:not(.stage-back) {
@@ -2104,13 +2181,8 @@ textarea.mono {
 
 .review p.review-trial {
   margin-top: 4px;
-  font-size: 1rem;
+  font-size: 0.9rem;
   line-height: 1.2;
-}
-
-.review-trial b {
-  font-size: 1.5em;
-  font-weight: 400;
 }
 
 .review p.review-verdict {

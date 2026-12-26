@@ -58,6 +58,8 @@ import { MicResumePrompt } from '../mic/MicResumePrompt.tsx';
 import { browserName } from '../mic/util.ts';
 import { SpeakButton } from '../m0/ui/SpeakButton.tsx';
 import { PlayController } from '../play/controller.ts';
+import { checkText, LineChecker, wordsWanted } from '../play/lineCheck.ts';
+import { RewardsView } from '../play/rewards.ts';
 import { performanceSetup } from '../play/piece.ts';
 import { wantsRandom } from '../play/randomText.ts';
 import { ReviewOverlay } from '../play/ReviewOverlay.tsx';
@@ -145,6 +147,10 @@ function placePins(sim: StageSim, els: (HTMLDivElement | null)[]) {
   });
 }
 
+/** The browser has been asked to save data: don't fetch the speech model. */
+const savingData = () =>
+  (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
+
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
@@ -184,8 +190,17 @@ export default function Play() {
   const [held, setHeld] = useState(false);
   /** The speech and its words, outside React. Only effects and event handlers call this. */
   const playRef = useRef<PlayController | null>(null);
-  const play = useCallback(() => (playRef.current ??= new PlayController()), []);
+  const play = useCallback(
+    () =>
+      (playRef.current ??= new PlayController(
+        new LineChecker(wordsWanted(window.location.href, savingData())),
+      )),
+    [],
+  );
   const wordsRef = useRef<HTMLDivElement>(null);
+  const rewardsRef = useRef<HTMLDivElement>(null);
+  /** The word check's state, for the Debug panel. */
+  const [checkLine, setCheckLine] = useState('Word check: off');
   const mic = useGameMic((engine, floorDb) =>
     play().attach(engine, () =>
       performanceSetup(
@@ -215,11 +230,11 @@ export default function Play() {
   useEffect(() => {
     // A finished speech: pull back to the wide shot and show the review. A finger may still be on
     // Speak; the button goes away and releases it.
-    play().onResult = (result) => {
+    play().onResult = (result, points, slot) => {
       if (!result) return discardReview();
       const sim = simRef.current;
       if (!sim) return;
-      showReview(result, sim.selected);
+      showReview(result, slot ?? sim.selected, points);
       sim.keyX = sim.keyY = 0;
       setSpeaking(sim, false);
       setHeld(false);
@@ -251,6 +266,26 @@ export default function Play() {
       play().words = null;
       words.dispose();
     };
+  }, [play, ready]);
+
+  useEffect(() => {
+    const root = rewardsRef.current;
+    if (!ready || !root) return;
+    const rewards = new RewardsView(root, reducedMotion);
+    play().score.show = rewards;
+    return () => {
+      play().score.show = null;
+      rewards.dispose();
+    };
+  }, [play, ready]);
+
+  // The word check loads once the stage is up, so that it cannot slow the stage.
+  useEffect(() => {
+    if (!ready) return;
+    const { checker } = play();
+    checker.onChange = () => setCheckLine(checkText(checker));
+    checker.load();
+    return () => checker.dispose();
   }, [play, ready]);
 
   // Space turns the mic on while zoomed in; once it is on, the Speak button has the key.
@@ -452,6 +487,8 @@ export default function Play() {
       torn = true;
       dead = true;
       play().words = null;
+      play().score.clear();
+      play().score.show = null;
       abort.abort();
       window.clearTimeout(slowTimer);
       stopLoop();
@@ -650,6 +687,7 @@ export default function Play() {
         )}
         {/* The words to say: written by the render loop, never React state. They take no taps. */}
         {ready && <div ref={wordsRef} className="play-words" />}
+        {ready && <div ref={rewardsRef} className="play-rewards" aria-hidden="true" />}
         {ready && debug && (
           <div className="stage-debug" data-touch-scroll onPointerDown={stop}>
             <div className="stage-debug-row">
@@ -734,6 +772,9 @@ export default function Play() {
               <button type="button" onClick={() => simRef.current && resetPoses(simRef.current)}>
                 Reset poses and holds
               </button>
+            </div>
+            <div className="stage-debug-row">
+              <span>{checkLine}</span>
             </div>
             <div className="stage-debug-row">
               <span>{groupLine}</span>

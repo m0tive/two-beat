@@ -94,7 +94,9 @@ describe('scene review', () => {
     expect(r.byPart.Moon).toMatchObject({ score: 40, onTime: 80 });
     expect(r.byPart.Duke).toBeUndefined();
     expect(r.total).toMatchObject({ words: 14, said: 7, score: Math.round(660 / 14) });
-    expect(r.verdict).toBe(verdictFor(r.total.score));
+    // Ann and Bo, from the grades: 4 perfect (+10), 1 perfect, 1 perfect and 1 nearly.
+    expect(r.points).toEqual({ total: 30, max: 82 });
+    expect(r.verdict).toBe(verdictFor(37));
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
   });
 
@@ -137,6 +139,12 @@ describe('scene review', () => {
     expect(r.total.words).toBe(result.lines.flatMap((l) => l.words).length);
   });
 
+  it('takes the points counted live, and gives the verdict by their share', () => {
+    const r = reviewOfSpeech(spoken(), { total: 46, max: 50 });
+    expect(r.points).toEqual({ total: 46, max: 50 });
+    expect(r.verdict).toBe(verdictFor(92));
+  });
+
   it('has a long, mixed and valid sample', () => {
     const r = sampleReview();
     expect(r.sample).toBe(true);
@@ -154,6 +162,8 @@ describe('scene review', () => {
     expect(words.every((w) => w.text !== '' && !/[~_{}]/.test(w.text))).toBe(true);
     expect(r.total.bigBeats).not.toBeNull();
     expect(r.total.score).toBeGreaterThan(50);
+    expect(r.points.total).toBeGreaterThan(r.points.max / 2);
+    expect(r.points.total).toBeLessThan(r.points.max);
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
   });
 
