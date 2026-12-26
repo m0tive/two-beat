@@ -71,7 +71,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 Separate from the milestones, and blocks none of them. Findings, sizes and licences: `notes/word-matching.md`.
 
 - **Done:** offline accuracy test of the smallest speech model (2.6 MB). Promising: about 2% of honest lines rejected, most nonsense caught, no read accent clearly worse.
-- **Phone trial, first goes done** (`#/words`, Firefox for Android): checks take under 0.8 s; 9 of 9 honest goes passed, nonsense was caught, one wrong line got through. Still to test: with the stage running (stutter, memory), more silly voices, more cheating, more people.
+- **Phone trial, first goes done** (`#/words`, Firefox for Android): checks take under 0.8 s, with no stutter in one go with the stage on; 10 of 10 honest goes passed, nonsense was caught, one wrong line got through. Still to test: a whole scene with the full-size stage, more silly voices, more cheating, more people.
 - **Next, if the owner agrees:** compare by sound rather than spelling, with small spelling-to-sound rules, not a dictionary. Check offline first, then on the test page.
 - **Then:**
   1. our own small runtime (about 3 MB in all), which only has to transcribe;
