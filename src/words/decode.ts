@@ -17,23 +17,34 @@ export function argmax(v: ArrayLike<number>): number {
   return best;
 }
 
-/** `encoded` is `frames` rows of `width` values. Returns the token ids. */
+export interface Decoded {
+  ids: number[];
+  /** By token: the encoder frame it came out at. */
+  at: number[];
+}
+
+/** One encoder frame is this long (s): the encoder takes four 10 ms feature frames to one. */
+export const ENCODER_FRAME_S = 0.04;
+
+/** `encoded` is `frames` rows of `width` values. */
 export async function greedyDecode(
   encoded: Float32Array,
   frames: number,
   width: number,
   net: Networks,
-): Promise<number[]> {
+): Promise<Decoded> {
   const tokens = [BLANK, BLANK];
+  const at: number[] = [];
   let decoded = await net.decode(tokens.slice(-CONTEXT));
   for (let f = 0; f < frames; f++) {
     const token = argmax(await net.join(encoded.slice(f * width, (f + 1) * width), decoded));
     if (token !== BLANK) {
       tokens.push(token);
+      at.push(f);
       decoded = await net.decode(tokens.slice(-CONTEXT));
     }
   }
-  return tokens.slice(CONTEXT);
+  return { ids: tokens.slice(CONTEXT), at };
 }
 
 /** `tokens.txt`: one "piece id" per line. */
@@ -46,14 +57,32 @@ export function parseTokens(file: string): string[] {
   return pieces;
 }
 
-/** Sentence pieces back into words; "▁" starts a word, "<...>" are not said. */
-export function tokensToText(ids: readonly number[], pieces: readonly string[]): string {
-  return ids
-    .map((i) => pieces[i] ?? '')
-    .filter((p) => !/^<.*>$/.test(p))
-    .join('')
-    .replace(/\u2581/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
+export interface HeardWord {
+  text: string;
+  /** Where its first token came out, in seconds from the start of the audio. */
+  t: number;
 }
+
+/** Sentence pieces back into words; "▁" starts a word, "<...>" are not said. */
+export function tokensToWords(
+  ids: readonly number[],
+  at: readonly number[],
+  pieces: readonly string[],
+): HeardWord[] {
+  const words: HeardWord[] = [];
+  let fresh = true;
+  ids.forEach((id, k) => {
+    const piece = pieces[id] ?? '';
+    if (/^<.*>$/.test(piece)) return;
+    if (piece.startsWith('\u2581')) fresh = true;
+    const text = piece.replace(/\u2581/g, '').toLowerCase();
+    if (!text) return;
+    if (fresh) words.push({ text, t: (at[k] ?? 0) * ENCODER_FRAME_S });
+    else (words[words.length - 1] as HeardWord).text += text;
+    fresh = false;
+  });
+  return words;
+}
+
+export const wordsToText = (words: readonly HeardWord[]): string =>
+  words.map((w) => w.text).join(' ');

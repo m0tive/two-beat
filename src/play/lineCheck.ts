@@ -2,6 +2,7 @@
 // stage is up and checks one line at a time, in order. Anything that fails leaves the line
 // unchecked; nothing here ever holds the game up. Verdicts are handed out by `tick`, from the
 // game's frame loop.
+import type { HeardWord } from '../words/decode.ts';
 import { Recogniser } from '../words/recogniser.ts';
 import { compare } from '../words/textRule.ts';
 import type { LineVerdict } from './points.ts';
@@ -24,11 +25,13 @@ interface Job {
   deadline: number;
   verdict: LineVerdict | null;
   heard: string;
+  words: HeardWord[];
   done: Done;
 }
 
-/** `heard`: what the model heard, with a verdict of said or not said. In memory only. */
-type Done = (verdict: LineVerdict, heard?: string) => void;
+/** `heard`: what the model heard, with a verdict of said or not said, and `words`, the same with
+ *  their times. In memory only. */
+type Done = (verdict: LineVerdict, heard?: string, words?: HeardWord[]) => void;
 
 /** Not with `?words=off` (before the `#` or inside the hash route), or when saving data. */
 export const wordsWanted = (href: string, saveData: boolean): boolean =>
@@ -86,7 +89,7 @@ export class LineChecker {
   /** `samples` is handed over. `done` is called by a later `tick`, unless cancelled. */
   check(expected: string, samples: Float32Array, rate: number, deadline: number, done: Done): void {
     const verdict = this.ready && samples.length > 0 ? null : 'unchecked';
-    this.queue.push({ expected, samples, rate, deadline, verdict, heard: '', done });
+    this.queue.push({ expected, samples, rate, deadline, verdict, heard: '', words: [], done });
     this.pump();
   }
 
@@ -99,7 +102,7 @@ export class LineChecker {
     for (const j of due) {
       const verdict = now > j.deadline ? 'unchecked' : (j.verdict ?? 'unchecked');
       if (verdict === 'unchecked') j.done(verdict);
-      else j.done(verdict, j.heard);
+      else j.done(verdict, j.heard, j.words);
     }
   }
 
@@ -128,10 +131,11 @@ export class LineChecker {
     model
       .recognise(samples, job.rate)
       .then(
-        ({ text }) => {
+        ({ text, words }) => {
           const { alike, pass } = compare(job.expected, text);
           job.verdict = pass ? 'said' : 'not said';
           job.heard = text;
+          job.words = words;
           if (this.model !== model) return;
           this.last = { percent: Math.round(alike * 100), heard: text };
           this.onChange();

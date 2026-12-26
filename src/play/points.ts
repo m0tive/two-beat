@@ -22,8 +22,9 @@ export const wordPoints = (grade: Grade | null): number =>
 
 export class Points {
   total = 0;
-  /** By "line.word", each graded word: an impact word's emphasis, null if unknown or not one. */
-  private readonly counted = new Map<string, boolean | null>();
+  /** By "line.word": the graded words, and the judged impact words' emphasis (null if unknown). */
+  private readonly counted = new Set<string>();
+  private readonly emphasis = new Map<string, boolean | null>();
   private readonly thumped = new Set<string>();
   private readonly verdicts: (LineVerdict | undefined)[] = [];
   private checker = false;
@@ -32,14 +33,23 @@ export class Points {
   constructor(private readonly lines: readonly (readonly boolean[])[]) {}
 
   /** A word's live grade; only the first one counts. Returns the points it gave. */
-  word(line: number, word: number, grade: Grade, impactful: boolean | null = null) {
+  word(line: number, word: number, grade: Grade): number {
     const key = `${line}.${word}`;
-    if (this.counted.has(key)) return { hit: 0, impact: 0 };
-    this.counted.set(key, impactful);
+    if (this.counted.has(key)) return 0;
+    this.counted.add(key);
     const hit = wordPoints(grade);
-    const impact = impactful === true && this.lines[line]?.[word] ? IMPACT_POINTS : 0;
-    this.total += hit + impact;
-    return { hit, impact };
+    this.total += hit;
+    return hit;
+  }
+
+  /** How an impact word was said, which comes after its grade; likewise. */
+  impact(line: number, word: number, earned: boolean | null): number {
+    const key = `${line}.${word}`;
+    if (!this.lines[line]?.[word] || this.emphasis.has(key)) return 0;
+    this.emphasis.set(key, earned);
+    const got = earned === true ? IMPACT_POINTS : 0;
+    this.total += got;
+    return got;
   }
 
   /** A soft word was thumped; only the first time counts, and returns true. */
@@ -69,14 +79,14 @@ export class Points {
   sum(performed: readonly boolean[]): SpeechPoints {
     let max = 0;
     // An impact word never reached could have had impact only if emphasis was being measured.
-    const measured = [...this.counted.values()].some((got) => got !== null);
+    const measured = [...this.emphasis.values()].some((got) => got !== null);
     this.lines.forEach((words, i) => {
       const v = this.verdicts[i];
       const counts = v === 'said' || v === 'not said' || (!v && !performed[i] && this.checker);
       max += words.length * PERFECT_POINTS + (counts ? LINE_POINTS : 0);
       words.forEach((chosen, k) => {
         if (!chosen) return;
-        const got = this.counted.get(`${i}.${k}`);
+        const got = this.emphasis.get(`${i}.${k}`);
         if (got === undefined ? measured : got !== null) max += IMPACT_POINTS;
       });
     });

@@ -42,6 +42,7 @@ export class PlayController {
     next: null,
     waiting: false,
     prompt: null,
+    refresh: (card) => void this.graded(card),
   };
   /** The position the cards were made for, and the cards: remade only when it changes. */
   private at = { line: -1, word: -1, lineOver: false };
@@ -205,7 +206,7 @@ export class PlayController {
 
   private card(pos: WordPos | null): WordCard | null {
     const word = pos && this.setup?.lines[pos.line]?.words[pos.word];
-    const flags = { leaned: false, thumped: false, missed: false };
+    const flags = { leaned: false, thumped: false, missed: false, pending: false };
     return word ? { key: `${pos.line}.${pos.word}`, pos, word, ...flags } : null;
   }
 
@@ -214,8 +215,10 @@ export class PlayController {
     if (!card) return card;
     card.leaned = this.perf?.impactOf(card.pos.line, card.pos.word) ?? false;
     card.thumped = this.perf?.thumpedOf(card.pos.line, card.pos.word) ?? false;
-    const graded = (this.perf?.gradeOf(card.pos.line, card.pos.word) ?? null) !== null;
-    card.missed = impactMissed(card.word.impact === true, graded, card.leaned);
+    const judged = this.perf?.judgedOf(card.pos.line, card.pos.word) ?? false;
+    card.missed = impactMissed(card.word.impact === true, judged, card.leaned);
+    // Only a word that may yet give its card something to show is waited for.
+    card.pending = (card.word.impact === true || card.word.soft === true) && !judged;
     return card;
   }
 }

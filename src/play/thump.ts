@@ -92,11 +92,34 @@ export function lastSoftText(notes: readonly VoiceNote[]): string {
 }
 
 /** Every impact and soft word of a speech with its numbers, for setting the level. */
-export function voicesText(notes: readonly VoiceNote[]): string {
+export function voicesText(
+  notes: readonly VoiceNote[],
+  lag: { value: number; learned: boolean },
+): string {
   const words = notes.map((n) => {
     const level = `${n.line + 1} ${n.soft ? '_' : '*'}${bare(n.text)} ${num(n.level.db)} dB ${num(n.level.st)} st`;
     if (n.soft) return `${level} (${against(n.soft)})`;
     return `${level} ${n.earned ? 'IMPACT' : n.earned === false ? 'no impact' : 'not judged'}`;
   });
-  return `Speech: ${words.join('; ') || 'none yet'}`;
+  const from = lag.learned ? 'learned' : 'default';
+  return `Speech: lag ${lag.value.toFixed(2)} s ${from}; ${words.join('; ') || 'none yet'}`;
+}
+
+/** A card waiting longer than this is worth a mention (s). */
+const HUNG_S = 0.15;
+
+/** The debug panel's line for the cards that waited for their word, line by line. */
+export function paceText(
+  hangs: readonly { line: number; word: number; s: number; given: boolean }[],
+  text: (line: number, word: number) => string,
+): string {
+  const lines = new Map<number, string[]>();
+  for (const h of hangs) {
+    if (h.s <= HUNG_S) continue;
+    const words = lines.get(h.line) ?? [];
+    lines.set(h.line, words);
+    words.push(`${bare(text(h.line, h.word))} ${h.s.toFixed(2)}${h.given ? ' (given)' : ''}`);
+  }
+  const all = [...lines].map(([line, words]) => `${line + 1}: ${words.join(', ')}`);
+  return `Pace: ${all.join('; ') || 'nothing hung'}`;
 }

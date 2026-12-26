@@ -41,6 +41,10 @@ export const DEFAULT_SCORE_PARAMS: ScoreParams = {
   emphasisWeight: EMPHASIS.defaultWeight,
 };
 
+/** With a voice lag, the last word's voice gets this long past its lagged end: no card follows to
+ *  close it, and a last word is often drawn out. */
+export const LAG_TAIL_S = 0.15;
+
 const WORD_WEIGHT = 0.85;
 const GRADE_VALUE: Record<Grade, number> = { perfect: 1, good: 0.6, miss: 0 };
 const FALLBACK_TICK_S = 60 / 90 / 2;
@@ -182,6 +186,24 @@ interface WordGeo {
   from: number;
   to: number;
   voicedFrom: number;
+}
+
+/**
+ * Where each word's voice is looked for, for emphasis: every boundary between words is `lag` later
+ * than its card's, because readers say a word that long after seeing it. The first word starts with
+ * its card (which its own voice timed). A card that hung still counts from its own last stretch:
+ * the voice may have come with no lag, as the word that ended the wait.
+ */
+function lagged(geos: readonly (WordGeo | null)[], line: ChartLine, lag: number) {
+  if (!lag) return geos;
+  return geos.map((g, i): WordGeo | null => {
+    const word = line.words[i];
+    if (!g || !word) return g;
+    const from = g.from + (i > 0 ? lag : 0);
+    const to = g.to + lag + (i === line.words.length - 1 ? LAG_TAIL_S : 0);
+    const voicedFrom = Math.max(from, g.to - (word.end - word.start));
+    return { shift: g.shift, from, to, voicedFrom };
+  });
 }
 
 function syllableCheck(heard: number, expected: number): SyllableCheck {
@@ -362,7 +384,7 @@ export function scoreTake(
   const emphasis = scoreEmphasis(
     {
       line,
-      spans: geos,
+      spans: lagged(geos, line, input.voiceLagS ?? 0),
       said,
       frames,
       onsets,

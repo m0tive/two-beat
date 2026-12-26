@@ -66,7 +66,8 @@ import { ReviewOverlay } from '../play/ReviewOverlay.tsx';
 import { useReview } from '../play/useReview.ts';
 import { useGameMic } from '../play/useGameMic.ts';
 import { WordView } from '../play/wordView.ts';
-import { lastSoftText, voicesText } from '../play/thump.ts';
+import { lastSoftText, paceText, voicesText } from '../play/thump.ts';
+import { pageLag } from '../play/voiceLag.ts';
 
 function glRenderer(r: StageRenderer | null): string {
   try {
@@ -202,8 +203,12 @@ export default function Play() {
   const rewardsRef = useRef<HTMLDivElement>(null);
   /** The word check's state, for the Debug panel. */
   const [checkLine, setCheckLine] = useState('Word check: off');
-  /** The debug panel's soft word lines: new with each impact or soft word judged, never stored. */
-  const [voiceLines, setVoiceLines] = useState(() => [lastSoftText([]), voicesText([])]);
+  /** The debug panel's voice lines: new as words are judged and lines end, never stored. */
+  const [voiceLines, setVoiceLines] = useState(() => [
+    lastSoftText([]),
+    voicesText([], pageLag),
+    paceText([], () => ''),
+  ]);
   const mic = useGameMic((engine, floorDb) =>
     play().attach(engine, () =>
       performanceSetup(
@@ -277,7 +282,12 @@ export default function Play() {
     const rewards = new RewardsView(root, reducedMotion);
     const { score } = play();
     score.show = rewards;
-    score.onVoice = () => setVoiceLines([lastSoftText(score.voices), voicesText(score.voices)]);
+    score.onVoice = () =>
+      setVoiceLines([
+        lastSoftText(score.voices),
+        voicesText(score.voices, score.lag),
+        paceText(score.pace, (line, word) => score.texts[line]?.[word] ?? ''),
+      ]);
     return () => {
       score.show = null;
       score.onVoice = () => undefined;

@@ -42,6 +42,11 @@ export interface PacerParams {
   anticipationMs: number;
   /** Continuation window in beats. Default 1. */
   continueWithinBeats: number;
+  /**
+   * The voice a continuation needs may be this long before the boundary (s): the closure of a "t"
+   * or "k" falls silent right on it. Default 0: voiced at the boundary itself.
+   */
+  boundaryVoiceS?: number;
   /** Visual time before which events are ignored (when the line was armed). Default -Infinity. */
   armedAt?: number;
   /** Open mic: events count whether or not Speak is held. */
@@ -58,6 +63,15 @@ export const DEFAULT_PACER: Omit<PacerParams, 'bpm' | 'micOffsetMs'> = {
   anticipationMs: 150,
   continueWithinBeats: 1,
 };
+
+/** A card that waited past its time for its word. */
+export interface Hang {
+  word: number;
+  /** How long it waited (s). */
+  s: number;
+  /** The prompter gave the word. */
+  given: boolean;
+}
 
 export interface PacerView {
   /** The word being shown (0 before the start). */
@@ -92,6 +106,8 @@ interface Sim {
   /** Has the current word got its hit (onset or continuation) yet? */
   curHit: boolean;
   frozenSince: number | null;
+  /** The waits that are over. */
+  hangs: Hang[];
   chartT: number | null;
   done: boolean;
 }
@@ -166,10 +182,11 @@ export class Pacer {
     return this.held.some((h) => t >= h.from && t <= h.to);
   }
 
-  private voicedAt(t: number): boolean {
+  /** Voiced at `t`, or within `slack` before it, with Speak held at `t`. */
+  private voicedAt(t: number, slack = 0): boolean {
     if (!this.heldAt(t)) return false;
     if (this.voicedOpen !== null && t >= this.voicedOpen) return true;
-    return this.voicedIv.some((v) => t >= v.from && t <= v.to);
+    return this.voicedIv.some((v) => t >= v.from && t - slack <= v.to);
   }
 
   update(now: number): PacerView {
@@ -185,6 +202,13 @@ export class Pacer {
       prompted: [...s.prompted],
       endAt: s.done ? s.endAt : null,
     };
+  }
+
+  /** Every wait as of the last update(), the one still going at `now` included. */
+  hangs(now: number): Hang[] {
+    const { hangs, frozenSince, cur, done } = this.sim;
+    if (done || frozenSince === null) return hangs;
+    return [...hangs, { word: cur, s: now - frozenSince, given: false }];
   }
 
   /**
@@ -251,6 +275,7 @@ export class Pacer {
       cur: 0,
       curHit: false,
       frozenSince: null,
+      hangs: [],
       chartT: null,
       done: false,
     };
@@ -300,7 +325,7 @@ export class Pacer {
         p = hitIdx + 1;
         next = tb;
       } else if (
-        this.voicedAt(tb) &&
+        this.voicedAt(tb, this.p.boundaryVoiceS) &&
         ons.some((o) => o <= tb && tb - o <= contS + 1e-9) // any recent onset, used or not
       ) {
         out.curHit = true;
@@ -308,11 +333,13 @@ export class Pacer {
       } else {
         const deadline = tb + waitS;
         if (hitT !== undefined && hitT <= deadline) {
+          out.hangs.push({ word: i, s: hitT - tb, given: false });
           p = hitIdx + 1;
           v0 = hitT;
           c0 = anchorChart(i);
           next = v0 + (nextStart - c0);
         } else if (deadline <= now) {
+          out.hangs.push({ word: i, s: waitS, given: true });
           prompted[i] = true;
           promptAt[i] = deadline;
           out.curHit = false;

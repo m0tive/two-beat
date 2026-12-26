@@ -2,10 +2,12 @@
 // the DOM is touched only when something changes. A few cards are made once and reused; moving them
 // is left to CSS transitions, which carry on from wherever a card is if the next word comes early.
 // Each card has a burst of rays of its own, on a layer behind all the cards, that moves with it.
+// A word is judged after its card has moved left, so a card there may stay past its time until it
+// has been judged and seen; the newer ones wait behind it, unseen, and take their turns.
 import type { ChartWord } from '../m0/types.ts';
 import { splitWord } from '../m0/ui/stageLayout.ts';
 import { Burst } from './rays.ts';
-import { goldGoes, SIDE_SCALE, slotPose, type Slot, type WordPos } from './wordTrio.ts';
+import { goldGoes, holdOver, SIDE_SCALE, slotPose, type Slot, type WordPos } from './wordTrio.ts';
 
 export interface WordCard {
   /** The word's place in the script: the same key is the same card, wherever it has moved. */
@@ -16,8 +18,10 @@ export interface WordCard {
   leaned: boolean;
   /** A soft word that was thumped. */
   thumped: boolean;
-  /** An impact word graded without impact. */
+  /** An impact word judged without impact. */
   missed: boolean;
+  /** An impact or soft word not judged yet. */
+  pending: boolean;
 }
 
 /** What to draw: the cards, or a small prompt, or (all null) nothing. */
@@ -28,11 +32,13 @@ export interface WordsState {
   /** The word to say is waiting to be said. */
   waiting: boolean;
   prompt: string | null;
+  /** Brings a card that has left the three up to date. */
+  refresh: (card: WordCard) => void;
 }
 
 const SLOTS = ['prev', 'now', 'next'] as const;
-/** Three on screen, one leaving, and spares for words that come faster than the slide. */
-export const POOL = 6;
+/** Three on screen, some held on the left, and spares for words that come faster than the slide. */
+export const POOL = 8;
 
 /** A short sharp shake, dying away. */
 const SHAKE: Keyframe[] = [0, -16, 15, -13, 11, -8, 5, -2, 0].map((x) => ({
@@ -46,7 +52,16 @@ interface Card {
   word: HTMLElement;
   burst: Burst;
   key: string | null;
+  /** What it was last asked to show. */
+  want: WordCard | null;
   slot: Slot;
+  /** The order it came to the left in: the oldest there is in front. */
+  arrived: number;
+  /** While held: when it was due to leave (s). */
+  due: number | null;
+  /** When its result was put on it (s). */
+  seen: number | null;
+  behind: boolean;
   leaned: boolean;
   thumped: boolean;
   shaking: Animation | null;
@@ -64,6 +79,7 @@ export class WordView {
   private waiting: Card | null = null;
   private up = false;
   private leavings = 0;
+  private arrivals = 0;
 
   constructor(
     private readonly root: HTMLElement,
@@ -85,8 +101,21 @@ export class WordView {
       el.dataset.slot = 'past';
       const burst = new Burst(root.ownerDocument);
       root.append(burst.el, el);
-      const flags = { leaned: false, thumped: false, shaking: null };
-      return { el, say, word, burst, key: null, slot: 'past', ...flags, w: 0, h: 0, left: 0 };
+      const flags = { leaned: false, thumped: false, shaking: null, behind: false };
+      const times = { arrived: 0, due: null, seen: null, left: 0 };
+      const size = { w: 0, h: 0 };
+      return {
+        el,
+        say,
+        word,
+        burst,
+        key: null,
+        want: null,
+        slot: 'past',
+        ...flags,
+        ...times,
+        ...size,
+      };
     });
   }
 
@@ -110,9 +139,15 @@ export class WordView {
       this.up = true;
       this.root.classList.add('up');
     }
+    const now = performance.now() / 1000;
     for (const c of this.cards) {
       if (c.key === null || c.key === s.prev?.key) continue;
-      if (c.key !== s.now?.key && c.key !== s.next?.key) this.leave(c);
+      if (c.key === s.now?.key || c.key === s.next?.key) continue;
+      if (c.slot !== 'prev') this.leave(c);
+      else {
+        c.due ??= now;
+        s.refresh(c.want as WordCard);
+      }
     }
     let current: Card | null = null;
     for (const slot of SLOTS) {
@@ -120,24 +155,57 @@ export class WordView {
       if (!want) continue;
       const c = this.cards.find((x) => x.key === want.key) ?? this.enter(want, slot);
       if (c.slot !== slot) this.move(c, slot);
-      if (c.leaned !== want.leaned) {
-        c.leaned = want.leaned;
-        if (c.leaned) this.shine(c, want.word.text);
-      }
-      if (c.thumped !== want.thumped) {
-        c.thumped = want.thumped;
-        if (c.thumped && !this.stillness()) this.shake(c);
-      }
-      // Never taken off here: it stays off as the card slides away.
-      if (goldGoes(slot, want.missed)) c.el.classList.add('missed');
+      c.want = want;
+      c.due = null;
       if (slot === 'now') current = c;
     }
+    this.turns(now);
     const waiting = s.waiting ? current : null;
     if (waiting !== this.waiting) {
       this.waiting?.el.classList.remove('waiting');
       waiting?.el.classList.add('waiting');
       this.waiting = waiting;
     }
+  }
+
+  /** Lets the held cards go when they may, and puts what is known on the card in front. */
+  private turns(now: number): void {
+    let front: Card | null = null;
+    for (const c of this.cards) {
+      if (c.key === null) continue;
+      if (c.due !== null) {
+        const { pending, missed, leaned, thumped } = c.want as WordCard;
+        const seen = c.seen === null ? null : now - c.seen;
+        if (holdOver(now - c.due, pending, missed || leaned || thumped, seen)) {
+          this.leave(c);
+          continue;
+        }
+      }
+      if (c.slot === 'prev' && (!front || c.arrived < front.arrived)) front = c;
+    }
+    for (const c of this.cards) {
+      if (c.key === null) continue;
+      const behind = c.slot === 'prev' && c !== front;
+      if (behind !== c.behind) {
+        c.behind = behind;
+        c.el.classList.toggle('behind', behind);
+      }
+      if (!behind) this.show(c, c.want as WordCard, now);
+    }
+  }
+
+  private show(c: Card, want: WordCard, now: number): void {
+    if (c.leaned !== want.leaned) {
+      c.leaned = want.leaned;
+      if (c.leaned) this.shine(c, want.word.text);
+    }
+    if (c.thumped !== want.thumped) {
+      c.thumped = want.thumped;
+      if (c.thumped && !this.stillness()) this.shake(c);
+    }
+    // Never taken off here: it stays off as the card slides away.
+    if (goldGoes(c.slot, want.missed)) c.el.classList.add('missed');
+    if (c.slot === 'prev' && (want.leaned || want.thumped || want.missed)) c.seen ??= now;
   }
 
   private shine(c: Card, text: string): void {
@@ -164,10 +232,11 @@ export class WordView {
       if (x.key === null && (c.key !== null || x.left < c.left)) c = x;
     }
     c.key = want.key;
-    c.leaned = c.thumped = false;
+    c.leaned = c.thumped = c.behind = false;
+    c.due = c.seen = null;
     c.shaking?.cancel();
     // A reused card has its gold back at once: only the going is a transition.
-    c.el.classList.remove('shaking', 'missed');
+    c.el.classList.remove('shaking', 'missed', 'behind');
     // A soft word is small and light, so it is seen coming too.
     c.el.classList.toggle('soft', want.word.soft === true);
     // An impact word's card has a gold edge, so it is seen coming.
@@ -190,6 +259,7 @@ export class WordView {
   }
 
   private move(c: Card, slot: Slot): void {
+    if (slot === 'prev' && c.slot !== 'prev') c.arrived = ++this.arrivals;
     c.slot = slot;
     c.el.dataset.slot = slot;
     c.el.setAttribute('aria-hidden', String(slot !== 'now'));
@@ -203,12 +273,13 @@ export class WordView {
 
   /** Off the screen on its own side, and free to be used again. */
   private leave(c: Card): void {
-    // A card still shaking is seen to the end of it before it slides off: the grade often comes just
-    // before the next word does.
-    const at = c.shaking?.playState === 'running' ? Number(c.shaking.currentTime) : SHAKE_MS;
-    c.el.style.transitionDelay = `${Math.max(0, SHAKE_MS - at)}ms`;
     this.move(c, c.slot === 'next' ? 'ahead' : 'past');
     c.key = null;
+    c.due = null;
+    if (c.behind) {
+      c.behind = false;
+      c.el.classList.remove('behind');
+    }
     c.left = ++this.leavings;
   }
 
@@ -222,8 +293,9 @@ export class WordView {
       c.burst.stop();
       c.shaking?.cancel();
       c.key = null;
-      c.el.classList.remove('shaking');
-      c.el.classList.remove('waiting');
+      c.due = null;
+      c.behind = false;
+      c.el.classList.remove('shaking', 'behind', 'waiting');
     }
     this.waiting = null;
   }

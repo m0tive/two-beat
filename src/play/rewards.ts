@@ -3,7 +3,7 @@
 // ends, and the total on a paper ticket. Made once and written from the
 // render loop, never through React; only transform and opacity move. It takes no touches.
 import { Confetti, MASK_SCRAPS, wordScraps } from './confetti.ts';
-import { IMPACT_POINTS, LINE_POINTS, SOFT_PENALTY } from './points.ts';
+import { GOOD_POINTS, IMPACT_POINTS, LINE_POINTS, PERFECT_POINTS, SOFT_PENALTY } from './points.ts';
 
 /** Where things are, from the left edge and the words' line (px): the word just said... */
 const WORD_X = 64;
@@ -237,6 +237,9 @@ export class RewardsView implements Rewards {
   word(points: number): void {
     const pop = this.pops[points];
     if (!pop) return;
+    // The word before's is over: two numbers at once cannot be read.
+    for (const k of [GOOD_POINTS, PERFECT_POINTS])
+      this.pops[k]?.actors.forEach((a) => this.stop(a));
     this.play(pop);
     this.throw(WORD_X, WORD_Y, wordScraps(points));
   }
@@ -247,6 +250,8 @@ export class RewardsView implements Rewards {
 
   thump(): void {
     this.sank = true;
+    // The impact word before's, if still up, would seem to be this word's.
+    this.impactPop.actors.forEach((a) => this.stop(a));
     this.play(this.thumpPop);
   }
 

@@ -1879,13 +1879,13 @@ textarea.mono {
   z-index: 3;
 }
 
-/* A thumped word that is due to leave stays to finish its shake; the word coming into its place
-   fades in once it has gone. */
+/* A thumped word shakes over its neighbours. */
 .play-card.shaking {
   z-index: 4;
 }
 
-.play-words:has(.play-card.shaking[data-slot='past']) .play-card[data-slot='prev'] {
+/* The word just said, waiting for the left place while an older one is held there (wordView.ts). */
+.play-card.behind {
   opacity: 0 !important;
 }
 

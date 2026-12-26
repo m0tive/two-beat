@@ -23,18 +23,14 @@ function swap(x: string, y: string): number {
   return vx ? 0.6 : 1;
 }
 
-/** The sounds of a list of words, each with the word it came from. */
+/** The sounds of a list of words, each with the word it came from and its place in them all. */
 const spread = (words: readonly string[]) =>
-  words.flatMap((w, word) => [...soundsOf(w)].map((sound) => ({ sound, word })));
+  words
+    .flatMap((w, word) => [...soundsOf(w)].map((sound) => ({ sound, word })))
+    .map((s, at) => ({ ...s, at }));
 
-/** `words` is the script's line, `heard` what the model heard; `said` is the line's verdict. */
-export function misheard(
-  words: readonly string[],
-  heard: string,
-  said: boolean,
-  share: number = said ? HEARD_SHARE : STRICT_SHARE,
-): Misheard[] {
-  const others = heard.split(/\s+/).filter((w) => /\p{L}/u.test(w));
+/** The cheapest way of lining up the two lines' sounds: the pairs on it, last first. */
+function lineUp(words: readonly string[], others: readonly string[]) {
   const a = spread(words);
   const b = spread(others);
   const cost = Array.from({ length: a.length + 1 }, (_, i) =>
@@ -47,22 +43,57 @@ export function misheard(
       cost[i]![j] = Math.min(at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + step(i, j));
     }
   }
-
-  // Back along the cheapest path: what each script word matched, and which heard words lie over it.
-  const matched = words.map(() => 0);
-  const over = others.map(() => new Map<number, { pairs: number; matched: number }>());
+  const pairs: { a: (typeof a)[number]; b: (typeof b)[number]; cost: number }[] = [];
   for (let i = a.length, j = b.length; i > 0 && j > 0;) {
     if (Math.abs(at(i, j) - at(i - 1, j - 1) - step(i, j)) < 1e-9) {
-      const { word } = a[i - 1]!;
-      const good = 1 - Math.min(1, step(i, j));
-      matched[word]! += good;
-      const map = over[b[j - 1]!.word]!;
-      const o = map.get(word) ?? { pairs: 0, matched: 0 };
-      map.set(word, { pairs: o.pairs + 1, matched: o.matched + good });
+      pairs.push({ a: a[i - 1]!, b: b[j - 1]!, cost: step(i, j) });
       i--;
       j--;
     } else if (Math.abs(at(i, j) - at(i - 1, j) - 1) < 1e-9) i--;
     else j--;
+  }
+  return pairs;
+}
+
+/** By script word: the heard word that starts where it starts (their first sounds are lined up and
+ *  much alike), or null. This is where a word can be timed from. */
+export function startsAt(words: readonly string[], heard: readonly string[]): (number | null)[] {
+  const out: (number | null)[] = words.map(() => null);
+  const firsts = (list: readonly string[]) => {
+    let n = 0;
+    return list.map((w) => {
+      const at = n;
+      n += soundsOf(w).length;
+      return at;
+    });
+  };
+  const mine = firsts(words);
+  const theirs = firsts(heard);
+  for (const p of lineUp(words, heard)) {
+    if (p.cost < 1 && p.a.at === mine[p.a.word] && p.b.at === theirs[p.b.word])
+      out[p.a.word] = p.b.word;
+  }
+  return out;
+}
+
+/** `words` is the script's line, `heard` what the model heard; `said` is the line's verdict. */
+export function misheard(
+  words: readonly string[],
+  heard: string,
+  said: boolean,
+  share: number = said ? HEARD_SHARE : STRICT_SHARE,
+): Misheard[] {
+  const others = heard.split(/\s+/).filter((w) => /\p{L}/u.test(w));
+  // What each script word matched, and which heard words lie over it.
+  const matched = words.map(() => 0);
+  const over = others.map(() => new Map<number, { pairs: number; matched: number }>());
+  for (const p of lineUp(words, others)) {
+    const { word } = p.a;
+    const good = 1 - Math.min(1, p.cost);
+    matched[word]! += good;
+    const map = over[p.b.word]!;
+    const o = map.get(word) ?? { pairs: 0, matched: 0 };
+    map.set(word, { pairs: o.pairs + 1, matched: o.matched + good });
   }
 
   const wrong = words.map((w, i) => {

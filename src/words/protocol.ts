@@ -1,4 +1,5 @@
 // Messages between the page and the recognition worker.
+import type { HeardWord } from './decode.ts';
 
 export interface LoadTimes {
   /** Getting the files (network or cache), ms. */
@@ -16,6 +17,8 @@ export interface LoadTimes {
 
 export interface Recognised {
   text: string;
+  /** The same words, each with when it was heard. */
+  words: HeardWord[];
   featuresMs: number;
   modelMs: number;
   encoderFrames: number;

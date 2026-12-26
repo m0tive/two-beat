@@ -67,6 +67,28 @@ export const impactMissed = (chosen: boolean, graded: boolean, earned: boolean):
 /** Its card loses the gold edge once it is on the left, not before. */
 export const goldGoes = (slot: Slot, missed: boolean): boolean => missed && slot === 'prev';
 
+/** A card whose word is still to be judged stays on the left at most this long past its time (s)... */
+export const HOLD_MAX_S = 0.8;
+/** ...and one with something to show (rays, a shake, its gold going) is seen with it this long. */
+export const SEEN_S = 0.4;
+
+/**
+ * May a card on the left that is due to leave go now? `waited`: how long it has been due;
+ * `pending`: its word is still to be judged; `result`: there is something to show on it; `seen`:
+ * how long that has been on it, null if it has not had its turn at the front (s).
+ */
+export function holdOver(
+  waited: number,
+  pending: boolean,
+  result: boolean,
+  seen: number | null,
+): boolean {
+  if (pending) return waited >= HOLD_MAX_S;
+  if (!result) return true;
+  if (seen === null) return waited >= HOLD_MAX_S;
+  return seen >= SEEN_S || waited >= HOLD_MAX_S + SEEN_S;
+}
+
 export const SIDE_SCALE = { prev: 0.46, next: 0.42 };
 /** A small card sits about this far from the screen's edge (to its centre, px)... */
 const SIDE_INSET = 66;

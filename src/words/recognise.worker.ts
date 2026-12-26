@@ -4,7 +4,7 @@
 import * as ort from 'onnxruntime-web/wasm';
 import glueUrl from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs?url';
 import runtimeUrl from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm?url';
-import { greedyDecode, parseTokens, tokensToText } from './decode.ts';
+import { greedyDecode, parseTokens, tokensToWords, wordsToText } from './decode.ts';
 import { download } from './download.ts';
 import { BINS } from './fbank.ts';
 import { MODEL_BASE, MODEL_FILES, RUNTIME_FILE } from './manifest.ts';
@@ -100,21 +100,28 @@ async function recognise(samples: Float32Array, rate: number): Promise<Recognise
     x_lens: new ort.Tensor('int64', BigInt64Array.of(BigInt(input.frames)), [1]),
   });
   const frames = Number((out['enc_lens'] as ort.Tensor).data[0]);
-  const ids = await greedyDecode((out['enc'] as ort.Tensor).data as Float32Array, frames, WIDTH, {
-    async decode(context) {
-      const y = new ort.Tensor('int64', BigInt64Array.from(context, BigInt), [1, context.length]);
-      return (await decoder.run({ y }))['d']!.data as Float32Array;
+  const { ids, at } = await greedyDecode(
+    (out['enc'] as ort.Tensor).data as Float32Array,
+    frames,
+    WIDTH,
+    {
+      async decode(context) {
+        const y = new ort.Tensor('int64', BigInt64Array.from(context, BigInt), [1, context.length]);
+        return (await decoder.run({ y }))['d']!.data as Float32Array;
+      },
+      async join(frame, decoded) {
+        const r = await joiner.run({
+          e: new ort.Tensor('float32', frame, [1, WIDTH]),
+          d: new ort.Tensor('float32', decoded, [1, WIDTH]),
+        });
+        return r['logit']!.data as Float32Array;
+      },
     },
-    async join(frame, decoded) {
-      const r = await joiner.run({
-        e: new ort.Tensor('float32', frame, [1, WIDTH]),
-        d: new ort.Tensor('float32', decoded, [1, WIDTH]),
-      });
-      return r['logit']!.data as Float32Array;
-    },
-  });
+  );
+  const words = tokensToWords(ids, at, pieces);
   return {
-    text: tokensToText(ids, pieces),
+    text: wordsToText(words),
+    words,
     featuresMs: t1 - t0,
     modelMs: performance.now() - t1,
     encoderFrames: frames,

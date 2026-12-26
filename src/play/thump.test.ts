@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildLine, DEFAULT_TIMING } from '../m0/chart.ts';
 import type { SyllableMeasure } from '../m0/emphasis.ts';
-import { judgeSoft, lastSoftText, noteVoice, voicesText, wordLevel } from './thump.ts';
+import { judgeSoft, lastSoftText, noteVoice, paceText, voicesText, wordLevel } from './thump.ts';
 
 const { words } = buildLine(
   { speaker: 'X', text: 'or not, to be', syllables: '*OR *NOT _to BE' },
@@ -62,12 +62,26 @@ describe('soft words', () => {
     expect(level.st).toBeCloseTo(8);
   });
 
+  it('writes out the cards that waited, line by line', () => {
+    const hang = (line: number, word: number, s: number, given = false) => ({
+      line,
+      word,
+      s,
+      given,
+    });
+    const text = (_line: number, word: number) => words[word]!.text;
+    expect(paceText([hang(3, 2, 0.21), hang(3, 3, 1.33, true), hang(4, 0, 0.1)], text)).toBe(
+      `Pace: 4: to 0.21, ${words[3]!.text} 1.33 (given)`,
+    );
+    expect(paceText([], text)).toBe('Pace: nothing hung');
+  });
+
   it('writes the numbers out for impact and soft words only', () => {
     const ms = [at(1, -20, 5), at(2, -16, 7)];
     const notes = [1, 2, 3].flatMap((i) => noteVoice(words, ms, 0, i, onTime) ?? []);
     expect(lastSoftText(notes)).toBe('Soft word: to +4.0 dB +2.0 st vs not: THUMPED');
-    expect(voicesText(notes)).toBe(
-      'Speech: 1 *not -20.0 dB 5.0 st not judged; 1 _to -16.0 dB 7.0 st (+4.0 dB +2.0 st vs not: THUMPED)',
+    expect(voicesText(notes, { value: 0.45, learned: false })).toBe(
+      'Speech: lag 0.45 s default; 1 *not -20.0 dB 5.0 st not judged; 1 _to -16.0 dB 7.0 st (+4.0 dB +2.0 st vs not: THUMPED)',
     );
   });
 });

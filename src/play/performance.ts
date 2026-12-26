@@ -9,13 +9,14 @@
 //
 // Phases: idle (Speak not pressed yet) -> armed (waiting for the first word) -> speaking -> done.
 import type { LevelFrame, Onset } from '../audio/api.ts';
-import { LiveGrader } from '../m0/liveGrade.ts';
-import { DEFAULT_PACER, Pacer } from '../m0/pacer.ts';
-import { scoreTake } from '../m0/score.ts';
+import { LiveGrader, voiceDueAt } from '../m0/liveGrade.ts';
+import { DEFAULT_PACER, Pacer, type Hang } from '../m0/pacer.ts';
+import { LAG_TAIL_S, scoreTake } from '../m0/score.ts';
 import type { Calibration, ChartLine, Grade, ScoreParams, TakeScore } from '../m0/types.ts';
 import { holdForWindow, type HoldInterval } from '../m0/ui/runLogic.ts';
 import { TAIL_S } from '../m0/ui/stageLayout.ts';
 import { noteVoice, type VoiceNote } from './thump.ts';
+import { VOICE_LAG_S } from './voiceLag.ts';
 
 export type Phase = 'idle' | 'armed' | 'speaking' | 'done';
 
@@ -99,6 +100,15 @@ const VOICE_FALL = 0.2;
 /** With no level frame for this long, the voice is silent (s). */
 const VOICE_STALE_S = 0.25;
 
+/** A word continues another if the voice was on this shortly before its boundary (s): long enough
+ *  for the closure of a "t" or "k" (as in "to take"), too short to carry a real pause. */
+export const CONTINUE_VOICE_S = 0.15;
+
+/** The speech ends this long after its last word was judged, so that it is seen (s)... */
+const JUDGED_SEEN_S = 0.4;
+/** ...and never later than this after its last line (s). */
+const JUDGE_CAP_S = 3;
+
 /** How often the pacer and the live grades are stepped (s): their answers allocate. */
 const STEP_S = 0.03;
 /** A speech that never got a first word goes back to idle this long after letting go. */
@@ -129,6 +139,10 @@ interface Seg {
   grader: LiveGrader;
   endAt: number | null;
   sliceTo: number | null;
+  /** Impact and soft words graded, whose voice is still to be judged, in order. */
+  unjudged: number[];
+  /** The voice lag they were last judged with (s). */
+  lagS: number | null;
 }
 
 /** A line said to its end, and the stretch of audio that holds it. */
@@ -137,23 +151,35 @@ export interface FinishedLine {
   from: number;
   to: number;
   endAt: number;
+  /** By word: when its card came up, in mic time. */
+  cards: (number | null)[];
 }
 
 export interface GradedWord {
   line: number;
   word: number;
   grade: Grade;
+}
+
+/** An impact or soft word, once all of its voice has been heard: after its grade. */
+export interface JudgedWord {
+  line: number;
+  word: number;
+  /** An impact word's emphasis; null if not measured or not an impact word. */
   impact: boolean | null;
-  /** For an impact or soft word: how loud and high it was. */
+  /** How loud and high it was. */
   voice?: VoiceNote;
 }
 
 export class Performance {
   /** Counts the speeches thrown away: the lists below start again with each. */
   attempt = 0;
-  /** In the order they came: lines said to their end, and live grades. */
+  /** In the order they came: lines said to their end, live grades and voices judged. */
   finished: FinishedLine[] = [];
   graded: GradedWord[] = [];
+  judged: JudgedWord[] = [];
+  /** How long after its card a word is said: where its voice is judged. May change at any time. */
+  lagS = VOICE_LAG_S;
   readonly view: PerformanceView = {
     phase: 'idle',
     line: 0,
@@ -176,6 +202,8 @@ export class Performance {
   private onsets: Onset[] = [];
   private holds: HoldInterval[] = [];
   private grades: (GradedWord | undefined)[][] = [];
+  private voices: (JudgedWord | undefined)[][] = [];
+  private judgedAt = -Infinity;
   private outcome: PerformanceResult | null = null;
   private holding = false;
   private releasedAt = 0;
@@ -200,14 +228,24 @@ export class Performance {
     return this.grades[line]?.[word]?.grade ?? null;
   }
 
+  /** An impact or soft word's voice has been judged. */
+  judgedOf(line: number, word: number): boolean {
+    return this.voices[line]?.[word] !== undefined;
+  }
+
   /** An impact word was given real emphasis, live. */
   impactOf(line: number, word: number): boolean {
-    return this.grades[line]?.[word]?.impact === true;
+    return this.voices[line]?.[word]?.impact === true;
   }
 
   /** A soft word was thumped, live. */
   thumpedOf(line: number, word: number): boolean {
-    return this.grades[line]?.[word]?.voice?.soft?.thumped === true;
+    return this.voices[line]?.[word]?.voice?.soft?.thumped === true;
+  }
+
+  /** The cards that waited for their word, so far. */
+  hangs(now: number): (Hang & { line: number })[] {
+    return this.segs.flatMap((s) => s.pacer.hangs(now).map((h) => ({ line: s.index, ...h })));
   }
 
   /** Where the current line's frames (and audio) begin. */
@@ -220,6 +258,9 @@ export class Performance {
     this.attempt++;
     this.finished = [];
     this.graded = [];
+    this.judged = [];
+    this.voices = [];
+    this.judgedAt = -Infinity;
     this.segs = [];
     this.frames = [];
     this.onsets = [];
@@ -327,6 +368,7 @@ export class Performance {
       micOffsetMs: setup.calibration.micOffsetMs,
       maxWaitBeats: setup.maxWaitBeats,
       armedAt: startsAt,
+      boundaryVoiceS: CONTINUE_VOICE_S,
     });
     for (const h of this.holds) {
       pacer.hold(true, h.down);
@@ -343,7 +385,8 @@ export class Performance {
       calibration: setup.calibration,
       params: setup.params,
     });
-    return { index, line, sliceFrom, startsAt, pacer, grader, endAt: null, sliceTo: null };
+    const seg = { index, line, sliceFrom, startsAt, pacer, grader };
+    return { ...seg, endAt: null, sliceTo: null, unjudged: [], lagS: null };
   }
 
   /** The hold that counts for a line whose first word popped at `first` (not an earlier, empty one). */
@@ -359,7 +402,9 @@ export class Performance {
     const beat = 60 / this.setup.bpm;
     if (seg.endAt === null && pv.done && pv.endAt !== null) {
       seg.endAt = pv.endAt;
+      const off = this.setup.calibration.micOffsetMs / 1000;
       this.finished.push({
+        cards: seg.pacer.timing().wordShownAt.map((t) => (t === null ? null : t + off)),
         index: seg.index,
         from: seg.sliceFrom,
         to: pv.endAt + Math.min(TAIL_S, beat),
@@ -377,7 +422,7 @@ export class Performance {
         seg = this.makeSeg(seg.index + 1, seg.sliceTo, seg.endAt + beat);
         this.segs.push(seg);
         pv = seg.pacer.update(now);
-      } else if (last && now >= seg.endAt + TAIL_S + 0.25) {
+      } else if (last && now >= seg.endAt + TAIL_S + 0.25 && this.heardOut(seg, now)) {
         this.finish(now, false);
         return;
       }
@@ -402,6 +447,12 @@ export class Performance {
     v.grade = this.gradeOf(seg.index, v.word);
   }
 
+  /** The last line's voices have been judged, and the last of them seen. */
+  private heardOut(seg: Seg, now: number): boolean {
+    if (now >= (seg.endAt as number) + JUDGE_CAP_S) return true;
+    return seg.unjudged.length === 0 && now >= this.judgedAt + JUDGED_SEEN_S;
+  }
+
   /** M0's live grades: the line before is still settling its last word while the next one runs. */
   private grade(now: number): void {
     for (let i = Math.max(0, this.segs.length - 2); i < this.segs.length; i++) {
@@ -417,25 +468,55 @@ export class Performance {
         paced,
       });
       for (const g of fresh) {
-        const chosen = seg.line.words[g.word]?.impact;
-        const impact = chosen ? (g.leaned ?? null) : null;
-        const got: GradedWord = { line: seg.index, word: g.word, grade: g.grade, impact };
+        const got: GradedWord = { line: seg.index, word: g.word, grade: g.grade };
         (this.grades[seg.index] ??= [])[g.word] = got;
-        const hit = (k: number) => (this.gradeOf(seg.index, k) ?? 'miss') !== 'miss';
-        const voice = noteVoice(seg.line.words, seg.grader.measured, seg.index, g.word, hit);
-        if (voice && chosen) voice.earned = impact;
-        if (voice) got.voice = voice;
         this.graded.push(got);
+        const word = seg.line.words[g.word];
+        if (word?.impact || word?.soft) seg.unjudged.push(g.word);
         this.view.gradedLine = seg.index;
         this.view.gradedWord = g.word;
         this.view.graded = g.grade;
       }
+      this.judge(seg, now, false);
+    }
+  }
+
+  /** The voices that have all been heard; `all`, whatever has been heard of each. */
+  private judge(seg: Seg, now: number, all: boolean): void {
+    if (seg.unjudged.length === 0) return;
+    const paced = seg.pacer.timing();
+    const data = {
+      frames: this.frames,
+      onsets: this.onsets,
+      hold: this.holdFor(seg, paced.wordShownAt[0] as number, now),
+      paced,
+    };
+    while (seg.unjudged.length) {
+      const i = seg.unjudged[0] as number;
+      const due = voiceDueAt(seg.grader.setup, data, i, this.lagS);
+      if (!all && (due === null || now < due)) return;
+      seg.unjudged.shift();
+      seg.lagS = this.lagS;
+      const { measured, leaned } = seg.grader.voice(i, now, data, this.lagS);
+      const impact = seg.line.words[i]?.impact ? leaned : null;
+      const hit = (k: number) => (this.gradeOf(seg.index, k) ?? 'miss') !== 'miss';
+      const voice = noteVoice(seg.line.words, measured, seg.index, i, hit);
+      const got: JudgedWord = { line: seg.index, word: i, impact };
+      if (voice) {
+        if (seg.line.words[i]?.impact) voice.earned = impact;
+        got.voice = voice;
+      }
+      (this.voices[seg.index] ??= [])[i] = got;
+      this.judged.push(got);
+      this.judgedAt = now;
     }
   }
 
   private finish(now: number, stopped: boolean): void {
     const { lines, calibration, params } = this.setup;
     const scores: (TakeScore | undefined)[] = [];
+    // Nothing more will be heard.
+    for (const seg of this.segs.slice(-2)) this.judge(seg, now, true);
     for (const seg of this.segs) {
       const cut = stopped && seg === this.current();
       seg.pacer.update(now);
@@ -443,12 +524,15 @@ export class Performance {
       const first = paced.wordShownAt[0];
       if (first === null || first === undefined) continue;
       const to = seg.sliceTo ?? (cut ? now : (seg.endAt ?? now) + TAIL_S);
+      const lagS = seg.lagS ?? this.lagS;
+      const heard = to + lagS + LAG_TAIL_S; // the last word's voice may run on past the line
       scores[seg.index] = scoreTake(
         {
           line: seg.line,
           t0: first,
-          frames: this.frames.filter((f) => f.t >= seg.sliceFrom && f.t <= to),
-          onsets: this.onsets.filter((o) => o.t >= seg.sliceFrom && o.t <= to),
+          frames: this.frames.filter((f) => f.t >= seg.sliceFrom && f.t <= heard),
+          onsets: this.onsets.filter((o) => o.t >= seg.sliceFrom && o.t <= heard),
+          voiceLagS: lagS,
           hold: this.holdFor(seg, first, to),
           calibration,
           paced,
@@ -469,8 +553,13 @@ export class Performance {
         words: l.words.map((w, k) => {
           const live = this.grades[i]?.[k];
           if (live) {
-            const got: ResultWord = { text: w.text, grade: live.grade, impact: live.impact };
-            if (live.voice?.soft?.thumped) got.thumped = true;
+            const said = this.voices[i]?.[k];
+            const got: ResultWord = {
+              text: w.text,
+              grade: live.grade,
+              impact: said?.impact ?? null,
+            };
+            if (said?.voice?.soft?.thumped) got.thumped = true;
             return got;
           }
           const s = scores[i]?.words[k];

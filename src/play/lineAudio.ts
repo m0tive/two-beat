@@ -18,6 +18,11 @@ export class SampleTape {
     this.end = t + data.length / rate;
   }
 
+  /** Where `cut(from, ...)` really starts: later than `from` if the tape began after it. */
+  startOf(from: number): number {
+    return Math.max(from, this.chunks[0]?.t ?? from);
+  }
+
   /** A copy of the samples between `from` and `to` (AudioContext seconds), as far as they are in. */
   cut(from: number, to: number): Float32Array {
     const parts: Float32Array[] = [];

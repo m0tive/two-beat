@@ -16,11 +16,16 @@ const FLOOR = -60;
 const setup = performanceSetup('test', FLOOR);
 const lines = setup.lines;
 
-/** When each syllable is said, if the player reads along: line by line, a breath between. */
+/**
+ * When each syllable is said, if the player reads along: line by line, a breath between. With `lag`,
+ * every word after a line's first comes that much after its place, and the voice carries on between
+ * syllables, as a reader's does.
+ */
 function reading(
   which: readonly ChartLine[],
   startAt: number,
-): { frames: LevelFrame[]; onsets: Onset[]; ends: number[]; starts: number[] } {
+  lag = 0,
+): { frames: LevelFrame[]; onsets: Onset[]; ends: number[]; starts: number[]; lag: number } {
   const bursts: { from: number; to: number; db: number; f0: number }[] = [];
   const onsets: Onset[] = [];
   const ends: number[] = [];
@@ -30,34 +35,43 @@ function reading(
     // M0's synthetic take has a syllable's burst at its chart time; shift it to here.
     const take = synth(line, { db: -25, f0: 200, len: 0.22 }, { db: -36, f0: 150, len: 0.14 }, {});
     const shift = t - take.t0;
+    const late = (at: number) => (at >= (line.words[1]?.start ?? Infinity) ? lag : 0);
     for (const o of take.onsets) {
-      onsets.push({ t: o.t + shift, peakDb: o.peakDb });
+      const by = shift + late(o.t - take.t0 + 0.001);
+      onsets.push({ t: o.t + by, peakDb: o.peakDb });
       const f = take.frames.filter((x) => x.t >= o.t && x.db > -70);
       const first = f[0] as LevelFrame;
       const len = first.db > -30 ? 0.22 : 0.14;
-      bursts.push({ from: o.t + shift, to: o.t + shift + len, db: first.db, f0: first.f0 ?? 150 });
+      bursts.push({ from: o.t + by, to: o.t + by + len, db: first.db, f0: first.f0 ?? 150 });
     }
     starts.push(t);
     ends.push(t + line.duration);
-    t += line.duration + 60 / setup.bpm;
+    // A lagged reader takes a touch longer over the breath, so as not to speak as the line is armed.
+    t += line.duration + 60 / setup.bpm + (lag ? 0.05 : 0);
   }
   const frames: LevelFrame[] = [];
   for (let x = startAt - 1; x < t + 30; x += 0.01) {
     const b = bursts.find((s) => x >= s.from && x < s.to);
-    frames.push({ t: x, db: b ? b.db : -75, f0: b ? b.f0 : null });
+    // Between a line's syllables a reader is not silent.
+    const on = lag > 0 && starts.some((s, i) => x >= s && x < (ends[i] as number) + lag);
+    const quiet = on ? { db: -42, f0: 150 } : { db: -75, f0: null };
+    frames.push({ t: x, db: b ? b.db : quiet.db, f0: b ? b.f0 : quiet.f0 });
   }
-  return { frames, onsets, ends, starts };
+  return { frames, onsets, ends, starts, lag };
 }
 
 interface Script {
   holds?: [number, number | null][];
   until: number;
+  /** The voice lag judged with, if not the reading's own. */
+  lagS?: number;
   /** Silence: no onsets and quiet frames. */
   mute?: boolean;
 }
 
 /** Feed the audio and the button in time order, stepping at 60 fps as the page does. */
 function perform(p: Performance, audio: ReturnType<typeof reading>, script: Script, fps = 60) {
+  p.lagS = script.lagS ?? audio.lag;
   let fi = 0;
   let oi = 0;
   const events = (script.holds ?? []).flatMap(([d, u]) => [
@@ -148,11 +162,16 @@ describe('performance', () => {
       if (i > 0) expect(f.from).toBe(p.finished[i - 1]?.to);
     }
     expect(p.graded).toHaveLength(wordCount);
-    // Only impact words are told their emphasis, live and in the result.
-    for (const g of p.graded) {
-      if (!lines[g.line]!.words[g.word]!.impact) expect(g.impact).toBeNull();
+    // Impact and soft words are judged too, each once and in order; only impact words are told
+    // their emphasis.
+    const judged = lines.flatMap((l, i) =>
+      l.words.flatMap((w, k) => (w.impact || w.soft ? [`${i}.${k}`] : [])),
+    );
+    expect(p.judged.map((j) => `${j.line}.${j.word}`)).toEqual(judged);
+    for (const j of p.judged) {
+      if (!lines[j.line]!.words[j.word]!.impact) expect(j.impact).toBeNull();
     }
-    expect(p.graded.some((g) => g.impact !== null)).toBe(true);
+    expect(p.judged.some((j) => j.impact !== null)).toBe(true);
     for (const [i, l] of p.result!.lines.entries()) {
       expect(l.words.map((w) => w.grade)).toEqual(l.words.map((_, k) => p.gradeOf(i, k)));
     }
@@ -160,6 +179,59 @@ describe('performance', () => {
     p.reset();
     expect(p.attempt).toBeGreaterThan(before);
     expect(p.finished).toHaveLength(0);
+  });
+
+  it('judges each word on its own voice when it comes after its card', () => {
+    const chosen = (p: Performance) =>
+      p.judged.filter((j) => lines[j.line]!.words[j.word]!.impact).map((j) => j.impact);
+    const late = reading(lines, 10, 0.45);
+    const p = new Performance(setup);
+    perform(p, late, { holds: [[9.6, null]], until: end + 20 });
+    expect(chosen(p).filter(Boolean).length).toBeGreaterThanOrEqual(chosen(p).length - 1);
+    expect(p.judged.some((j) => j.voice?.soft?.thumped)).toBe(false);
+    // Looked for in the card's time, most are missed.
+    const q = new Performance(setup);
+    perform(q, late, { holds: [[9.6, null]], until: end + 20, lagS: 0 });
+    expect(chosen(q).filter(Boolean).length).toBeLessThan(chosen(p).filter(Boolean).length);
+  });
+
+  it('judges a word only when its lagged window has closed, and the last one before the end', () => {
+    const p = new Performance(setup);
+    const late = reading(lines, 10, 0.45);
+    const when = new Map<string, number>();
+    const shown = new Map<string, number>();
+    let now = 9;
+    const update = p.update.bind(p);
+    p.update = (t) => {
+      const v = update(t);
+      now = t;
+      if (v.word >= 0 && !shown.has(`${v.line}.${v.word}`)) shown.set(`${v.line}.${v.word}`, t);
+      for (const j of p.judged)
+        if (!when.has(`${j.line}.${j.word}`)) when.set(`${j.line}.${j.word}`, t);
+      return v;
+    };
+    perform(p, late, { holds: [[9.6, null]], until: end + 20 });
+    for (const [key, at] of when) {
+      const [line, word] = key.split('.').map(Number) as [number, number];
+      const next = shown.get(`${line}.${word + 1}`);
+      if (next !== undefined) expect(at).toBeGreaterThanOrEqual(next + 0.45);
+    }
+    const last = p.judged.at(-1)!;
+    expect(last.line).toBe(PIECE_LINES - 1);
+    expect(now - when.get(`${last.line}.${last.word}`)!).toBeGreaterThanOrEqual(0.35);
+  });
+
+  it('judges what it has when a speech is stopped early', () => {
+    const p = new Performance(setup);
+    const first = reading(lines.slice(0, 1), 10, 0.45);
+    const stop = 10 + (lines[0] as ChartLine).duration / 2;
+    perform(p, first, { holds: [[9.6, stop]], until: stop + 30 });
+    expect(p.view.phase).toBe('done');
+    const graded = p.graded.filter((g) => {
+      const w = lines[g.line]!.words[g.word]!;
+      return w.impact || w.soft;
+    });
+    expect(p.judged).toHaveLength(graded.length);
   });
 
   it('counts syllables for the head while Speak is held, each as loud as it gets', () => {

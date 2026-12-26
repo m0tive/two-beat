@@ -284,3 +284,41 @@ describe('timingAtStop', () => {
     expect(t.endAt).toBeNull();
   });
 });
+
+describe('a closure on the boundary', () => {
+  /**
+   * "to BE" run together: one onset, so "be" has none of its own. Its boundary is at 5.7; the voice
+   * stops for the closure of a consonant from `gapFrom` to `gapTo`.
+   */
+  function toBe(gapFrom: number, gapTo: number, over: Partial<PacerParams> = {}) {
+    const p = mk({ maxWaitBeats: Infinity, ...over });
+    p.voiced(5.2, true);
+    p.onset(5.2);
+    p.voiced(gapFrom, false);
+    p.voiced(gapTo, true);
+    return p.update(6.5);
+  }
+
+  it('hangs if the voice must be on at the boundary itself', () => {
+    expect(toBe(5.64, 5.74)).toMatchObject({ word: 1, waiting: true });
+  });
+
+  it('passes with the voice just before it', () => {
+    const slack = { boundaryVoiceS: 0.15 };
+    expect(toBe(5.64, 5.74, slack).word).toBeGreaterThan(1);
+    expect(toBe(5.6, 5.71, slack).word).toBeGreaterThan(1);
+  });
+
+  it('still hangs for a real pause, and says for how long', () => {
+    const p = mk({ maxWaitBeats: 2, boundaryVoiceS: 0.15 });
+    p.voiced(5.2, true);
+    p.onset(5.2);
+    p.voiced(5.45, false);
+    expect(p.update(6)).toMatchObject({ word: 1, waiting: true });
+    expect(p.hangs(6)).toHaveLength(1);
+    expect(p.hangs(6)[0]).toMatchObject({ word: 1, given: false });
+    expect(p.hangs(6)[0]?.s).toBeCloseTo(0.3);
+    p.update(8);
+    expect(p.hangs(8)[0]).toEqual({ word: 1, s: 1, given: true });
+  });
+});

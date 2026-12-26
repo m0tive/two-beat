@@ -10,6 +10,7 @@ import {
   voicedFraction,
   wordWindow,
 } from './score.ts';
+import type { SyllableMeasure } from './emphasis.ts';
 import type { ChartLine, PacedTiming, TakeInput } from './types.ts';
 
 // 120 bpm, no snapping: tick 0.25 s. "to BE or NOT": 0, .25, .5, .75 ; duration 1.0
@@ -419,5 +420,46 @@ describe('open mic', () => {
   it('word part only: blurred words give 60', () => {
     const s = scoreTake(take({ onsets: [], hold: { down: null, up: null }, openMic: true }), P);
     expect(s.score).toBe(60);
+  });
+});
+
+describe('voice lag', () => {
+  const paced: PacedTiming = {
+    wordShownAt: [10, 10.25, 10.5, 10.75],
+    prompted: [false, false, false, false],
+    endAt: 11,
+  };
+  // Said 0.2 s after its card, all but the first: each word louder than the one before, pitched.
+  const said: [number, number, number][] = [
+    [10, 10.45, -30],
+    [10.45, 10.7, -20],
+    [10.7, 10.95, -25],
+    [10.95, 11.2, -10],
+  ];
+  const voiced: LevelFrame[] = [];
+  for (let k = 900; k < 1200; k++) {
+    const t = k / 100 + 0.001;
+    const word = said.find(([a, b]) => t >= a && t < b);
+    voiced.push({ t, db: word ? word[2] : QUIET, f0: word ? 150 : null });
+  }
+  const run = (voiceLagS?: number) => {
+    const measured: SyllableMeasure[] = [];
+    const input = take({ paced, frames: voiced, ...(voiceLagS ? { voiceLagS } : {}) });
+    const score = scoreTake(input, P, measured);
+    return { score, peaks: measured.map((m) => m.peakDb) };
+  };
+
+  it('measures each word that much after its card, the first from its card', () => {
+    expect(run(0.2).peaks).toEqual([-30, -20, -25, -10]);
+    // In the cards' own time, a word is judged partly on its neighbour.
+    expect(run().peaks).toEqual([-30, -20, -20, -10]);
+  });
+
+  it('leaves the timing as it was', () => {
+    const a = run(0.2).score;
+    const b = run().score;
+    expect(a.words).toEqual(b.words);
+    expect(a.hold).toEqual(b.hold);
+    expect(a.timingScore).toBe(b.timingScore);
   });
 });

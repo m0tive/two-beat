@@ -9,6 +9,7 @@ import { Points, type LineVerdict, type SpeechPoints } from './points.ts';
 import type { LineCheck } from './review.ts';
 import type { Rewards } from './rewards.ts';
 import type { VoiceNote } from './thump.ts';
+import { pageLag, type VoiceLag } from './voiceLag.ts';
 
 /** The review waits until the last mask has been up this long (s)... */
 export const MASK_SEEN_S = 1.6;
@@ -24,8 +25,12 @@ export interface Settled {
 
 export class Scorekeeper {
   show: Rewards | null = null;
-  /** The last speech's impact and soft words, for the debug panel. In memory only. */
+  /** The last speech's impact and soft words, and the cards that waited, for the debug panel. In
+   *  memory only. */
   voices: VoiceNote[] = [];
+  pace: ReturnType<Performance['hangs']> = [];
+  /** The last speech's words, by line. */
+  texts: string[][] = [];
   onVoice: () => void = () => undefined;
   private perf: Performance | null = null;
   private attempt = 0;
@@ -34,6 +39,9 @@ export class Scorekeeper {
   private stopStream: (() => void) | null = null;
   /** How much of the performance's lists has been read. */
   private graded = 0;
+  private judgedCount = 0;
+  /** The finished lines when the waits were last taken; -1 once the speech is done. */
+  private paced = 0;
   private finished = 0;
   /** Lines waiting for the end of their audio, and lines with no verdict yet. */
   private cuts: FinishedLine[] = [];
@@ -45,7 +53,10 @@ export class Scorekeeper {
   /** The frame's time. */
   private now = 0;
 
-  constructor(readonly checker: LineChecker) {}
+  constructor(
+    readonly checker: LineChecker,
+    readonly lag: VoiceLag = pageLag,
+  ) {}
 
   /** Every frame. `perf` is null when there is no speech to keep count of. */
   follow(perf: Performance | null, engine: AudioEngine | null, now: number, zoomed: boolean): void {
@@ -54,6 +65,7 @@ export class Scorekeeper {
       this.clear();
     } else {
       if (perf !== this.perf || perf.attempt !== this.attempt) this.begin(perf);
+      perf.lagS = this.lag.value;
       this.listen(engine, perf);
       this.read(perf);
       this.send(perf, engine, now);
@@ -72,6 +84,7 @@ export class Scorekeeper {
 
   /** The final points and checks. Whatever is still being checked stays unchecked. */
   settle(result: PerformanceResult): Settled {
+    if (this.perf) this.read(this.perf); // the last words may have been judged just now
     for (const i of this.checking) this.points.line(i, 'unchecked');
     const points = this.points.sum(result.lines.map((l) => l.take !== null));
     const checks = result.lines.map((_, i) => this.checks[i] ?? null);
@@ -96,8 +109,10 @@ export class Scorekeeper {
     this.perf = perf;
     this.attempt = perf.attempt;
     this.voices = [];
+    this.pace = [];
+    this.texts = perf.setup.lines.map((l) => l.words.map((w) => w.text));
     this.points = new Points(perf.setup.lines.map((l) => l.words.map((w) => w.impact === true)));
-    this.graded = this.finished = 0;
+    this.graded = this.finished = this.judgedCount = this.paced = 0;
     this.doneAt = null;
     this.maskAt = -Infinity;
   }
@@ -123,13 +138,16 @@ export class Scorekeeper {
     if (this.checker.ready) this.points.checkerReady();
     for (; this.graded < perf.graded.length; this.graded++) {
       const g = perf.graded[this.graded]!;
-      const got = this.points.word(g.line, g.word, g.grade, g.impact);
-      if (got.hit) this.show?.word(got.hit);
-      if (got.impact) this.show?.impact();
-      if (!g.voice) continue;
-      this.voices.push(g.voice);
+      const got = this.points.word(g.line, g.word, g.grade);
+      if (got) this.show?.word(got);
+    }
+    for (; this.judgedCount < perf.judged.length; this.judgedCount++) {
+      const j = perf.judged[this.judgedCount]!;
+      if (this.points.impact(j.line, j.word, j.impact)) this.show?.impact();
+      if (!j.voice) continue;
+      this.voices.push(j.voice);
       this.onVoice();
-      if (g.voice.soft?.thumped && this.points.thump(g.line, g.word)) this.show?.thump();
+      if (j.voice.soft?.thumped && this.points.thump(j.line, j.word)) this.show?.thump();
     }
     for (; this.finished < perf.finished.length; this.finished++) {
       const line = perf.finished[this.finished]!;
@@ -140,6 +158,13 @@ export class Scorekeeper {
         this.checking.add(line.index);
       }
     }
+    // A line has ended, or the speech: what waited is known.
+    const stamp = perf.view.done ? -1 : perf.finished.length;
+    if (stamp !== this.paced) {
+      this.paced = stamp;
+      this.pace = perf.hangs(this.now);
+      this.onVoice();
+    }
   }
 
   /** Hand each finished line's audio to the check once it is all in, and drop what is not needed. */
@@ -149,13 +174,18 @@ export class Scorekeeper {
       const all = this.tape.end >= line.to;
       if (!all && !perf.view.done && now <= line.endAt + VERDICT_WAIT_S) break;
       this.cuts.shift();
-      const text = perf.setup.lines[line.index]!.words.map((w) => w.text).join(' ');
+      const words = perf.setup.lines[line.index]!.words.map((w) => w.text);
+      const from = this.tape.startOf(line.from);
       this.checker.check(
-        text,
+        words.join(' '),
         this.tape.cut(line.from, line.to),
         engine.context.sampleRate,
         line.endAt + VERDICT_WAIT_S,
-        (verdict, heard) => this.judged(line.index, verdict, heard),
+        (verdict, heard, timed) => {
+          // A line that was not said tells nothing about when its words were.
+          if (verdict === 'said') this.lag.learn(words, line.cards, timed ?? [], from);
+          this.judged(line.index, verdict, heard);
+        },
       );
     }
     if (perf.view.done && this.cuts.length === 0) this.deafen();

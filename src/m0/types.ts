@@ -159,6 +159,11 @@ export interface TakeInput {
    * wordShownAt[0].
    */
   paced?: PacedTiming;
+  /**
+   * How long after its card a word is really said (s). Only emphasis is measured that much later;
+   * timing is not. Default 0: each word is measured in its card's time.
+   */
+  voiceLagS?: number;
 }
 
 export interface WordScore {

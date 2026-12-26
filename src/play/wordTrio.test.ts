@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { goldGoes, impactMissed, slotPose, wordTrio } from './wordTrio.ts';
+import {
+  goldGoes,
+  holdOver,
+  HOLD_MAX_S,
+  impactMissed,
+  SEEN_S,
+  slotPose,
+  wordTrio,
+} from './wordTrio.ts';
 
 const lengths = [3, 2];
 const at = (line: number, word: number) => ({ line, word });
@@ -78,5 +86,24 @@ describe('the gold of a missed impact word', () => {
     expect(goldGoes('now', true)).toBe(false);
     expect(goldGoes('next', true)).toBe(false);
     expect(goldGoes('prev', false)).toBe(false);
+  });
+});
+
+describe('a card held on the left', () => {
+  it('goes at once with nothing to wait for or show', () => {
+    expect(holdOver(0, false, false, null)).toBe(true);
+  });
+
+  it('waits for its judgement, but not for ever', () => {
+    expect(holdOver(0.5, true, false, null)).toBe(false);
+    expect(holdOver(HOLD_MAX_S, true, false, null)).toBe(true);
+  });
+
+  it('is seen with what it has to show, from when it had its turn', () => {
+    expect(holdOver(0.3, false, true, null)).toBe(false);
+    expect(holdOver(0.3, false, true, 0.1)).toBe(false);
+    expect(holdOver(0, false, true, SEEN_S)).toBe(true);
+    expect(holdOver(HOLD_MAX_S, false, true, null)).toBe(true);
+    expect(holdOver(HOLD_MAX_S + SEEN_S, false, true, 0.1)).toBe(true);
   });
 });
