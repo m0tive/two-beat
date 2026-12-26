@@ -148,6 +148,14 @@ describe('performance', () => {
       if (i > 0) expect(f.from).toBe(p.finished[i - 1]?.to);
     }
     expect(p.graded).toHaveLength(wordCount);
+    // Only impact words are told their emphasis, live and in the result.
+    for (const g of p.graded) {
+      if (!lines[g.line]!.words[g.word]!.impact) expect(g.impact).toBeNull();
+    }
+    expect(p.graded.some((g) => g.impact !== null)).toBe(true);
+    for (const [i, l] of p.result!.lines.entries()) {
+      expect(l.words.map((w) => w.grade)).toEqual(l.words.map((_, k) => p.gradeOf(i, k)));
+    }
     const before = p.attempt;
     p.reset();
     expect(p.attempt).toBeGreaterThan(before);

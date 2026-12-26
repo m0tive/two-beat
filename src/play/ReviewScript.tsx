@@ -1,14 +1,61 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import { listed, hasSlip, worstGrade, type SceneReview, type SpokenTurn } from './review.ts';
+import {
+  figuresOf,
+  hasSlip,
+  hasWrong,
+  listed,
+  type ReviewWord,
+  type SceneReview,
+  type SpokenTurn,
+} from './review.ts';
 import { lineAt, nextSlip, type Span } from './scriptView.ts';
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const spanOf = (el: HTMLElement): Span => ({ top: el.offsetTop, height: el.offsetHeight });
 
+/** A word as it goes on the line: hit underlined, impact highlighted, and a wrong one edited as a
+ *  transcript would be, what was heard struck out and the script's word written above. */
+function Word({ word }: { word: ReviewWord }) {
+  const marks = `script-word${word.hit ? ' hit' : ''}${word.impact ? ' impact' : ''}`;
+  const impact = word.impact && <span className="visually-hidden"> (impact)</span>;
+  if (word.right !== false) {
+    return (
+      <span className={word.hit === null ? `${marks} unreached` : marks}>
+        {word.text}
+        {impact}
+      </span>
+    );
+  }
+  return (
+    // Nothing was heard of a missing word, so it carries no marks for how it was said.
+    <span className={word.heard ? `${marks} fixed` : 'script-word fixed'}>
+      {/* As wide as the word above, which takes no room of its own. */}
+      <span className="script-room" aria-hidden="true">
+        {word.text}
+      </span>
+      {word.heard ? (
+        <del>
+          <span className="visually-hidden">heard </span>
+          {word.heard}
+        </del>
+      ) : (
+        <span className="script-caret">
+          <span aria-hidden="true">^</span>
+          <span className="visually-hidden">missing</span>
+        </span>
+      )}{' '}
+      <ins>
+        <span className="visually-hidden">, script says </span>
+        {word.text}
+      </ins>
+      {word.heard && impact}
+    </span>
+  );
+}
+
 function Turn({ turn, review }: { turn: SpokenTurn; review: SceneReview }) {
   const player = review.players.find((p) => p.id === turn.player);
   const solo = review.players.length === 1;
-  const score = turn.score;
   return (
     <section
       className={`script-turn ${player ? 'mine' : 'robot'}`}
@@ -17,35 +64,38 @@ function Turn({ turn, review }: { turn: SpokenTurn; review: SceneReview }) {
       <h3>
         <span className="script-who">{turn.speaker}</span>{' '}
         {(!player || !solo) && <span className="script-by">{player?.name ?? 'robot'}</span>}
-        {score !== null && (
-          <span
-            className={`script-score tone-${score >= 70 ? 'ok' : score >= 40 ? 'warn' : 'bad'}`}
-          >
-            <span className="visually-hidden">scored </span>
-            {score}
-          </span>
-        )}
       </h3>
       {turn.lines.map((line, i) => (
         <p key={i} className="script-line">
           {line.map((w, k) => (
-            <span key={k}>
-              <span
-                data-grade={player ? (w.grade ?? 'unreached') : undefined}
-                title={w.grade === 'miss' ? 'missed' : w.grade === 'good' ? 'nearly' : undefined}
-              >
-                {w.text}
-                {(w.grade === 'miss' || w.grade === 'good') && (
-                  <span className="visually-hidden">
-                    {w.grade === 'miss' ? ' (missed)' : ' (nearly)'}
-                  </span>
-                )}
-              </span>{' '}
-            </span>
+            <span key={k}>{player ? <Word word={w} /> : w.text} </span>
           ))}
         </p>
       ))}
     </section>
+  );
+}
+
+const FIGURE_MARK = { words: undefined, hits: 'script-word hit', impact: 'script-word impact' };
+
+/** The three figures over the script, each written with its own mark: they are its key too. */
+function Figures({ review }: { review: SceneReview }) {
+  return (
+    <ul className="script-figures">
+      {figuresOf(review.total).map((f) => (
+        <li key={f.key}>
+          <span className={FIGURE_MARK[f.key]}>{f.label}</span>
+          <b>
+            {f.got}/{f.of}
+          </b>
+          {f.key === 'words' && (
+            <span className="script-cue" aria-hidden="true">
+              <del>heard</del> <ins>script</ins>
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -121,9 +171,7 @@ export function ReviewScript({
     if (to) el.scrollTo({ top: to.top - 4, behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
 
-  const marks = review.turns.flatMap((t) =>
-    t.kind === 'line' ? t.lines.map((l) => worstGrade(l) ?? 'none') : [],
-  );
+  const marks = review.turns.flatMap((t) => (t.kind === 'line' ? t.lines.map(hasWrong) : []));
   const you = review.players[0];
   const played = review.parts.filter((p) => p.player === you?.id).map((p) => p.character);
 
@@ -148,6 +196,7 @@ export function ReviewScript({
             <b>{review.points.total}</b>
           </p>
         </header>
+        <Figures review={review} />
         <div className="script-body">
           <div
             className="script-scroll"
@@ -181,8 +230,8 @@ export function ReviewScript({
             }}
           >
             <div ref={strip} className="script-marks">
-              {marks.map((g, i) => (
-                <i key={i} data-grade={g} />
+              {marks.map((wrong, i) => (
+                <i key={i} className={wrong ? 'wrong' : undefined} />
               ))}
               <span ref={box} className="script-box" />
             </div>

@@ -230,11 +230,11 @@ export default function Play() {
   useEffect(() => {
     // A finished speech: pull back to the wide shot and show the review. A finger may still be on
     // Speak; the button goes away and releases it.
-    play().onResult = (result, points, slot) => {
+    play().onResult = (result, sum, slot) => {
       if (!result) return discardReview();
       const sim = simRef.current;
       if (!sim) return;
-      showReview(result, slot ?? sim.selected, points);
+      showReview(result, slot ?? sim.selected, sum);
       sim.keyX = sim.keyY = 0;
       setSpeaking(sim, false);
       setHeld(false);

@@ -9,7 +9,12 @@ describe('made-up lines', () => {
       expect(lines).toHaveLength(RANDOM_LINES);
       for (const l of lines) {
         expect(l.text).toMatch(/^[A-Z][a-z]*( [a-z]+)+[.!?]$/);
-        const beats = buildLine(l, DEFAULT_TIMING).words.flatMap((w) => w.syllables);
+        const { words } = buildLine(l, DEFAULT_TIMING);
+        const chosen = words.filter((w) => w.impact);
+        expect(chosen.length).toBeGreaterThanOrEqual(1);
+        expect(chosen.length).toBeLessThanOrEqual(3);
+        expect(words[0]?.impact).toBeUndefined();
+        const beats = words.flatMap((w) => w.syllables);
         expect(beats.map((s) => s.stressed)).toEqual(
           Array.from({ length: 10 }, (_, i) => i % 2 === 1),
         );

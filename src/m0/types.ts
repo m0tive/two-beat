@@ -14,6 +14,7 @@ export interface LineSource {
    * Hyphens split syllables; an UPPERCASE syllable is stressed: "to BE or NOT to BE that IS the QUES-tion".
    * Apostrophes allowed ('tis, wish'd). Display words containing a hyphen ("heart-ache") are still
    * one word; their syllable group is written the same way ("HEART-ache").
+   * A group that starts with * is an impact word, to be given real emphasis: "to *BE or *NOT".
    */
   syllables: string;
 }
@@ -34,6 +35,8 @@ export interface ChartWord {
   start: number;
   /** For the last word: last syllable t + one tick. */
   end: number;
+  /** A chosen word, to be given real emphasis (the metre's stresses are not all worth leaning on). */
+  impact?: true;
   /** Phrase chunk index within the line; a new chunk starts after , ; : . ? ! — and similar. */
   phrase: number;
 }

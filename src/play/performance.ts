@@ -59,8 +59,10 @@ export interface PerformanceView {
 
 export interface ResultWord {
   text: string;
-  /** null: never reached. */
+  /** The live grade, or the final one for a word that never got a live one. null: never reached. */
   grade: Grade | null;
+  /** An impact word's emphasis, taken the same way; null if not measured or not an impact word. */
+  impact: boolean | null;
 }
 
 export interface ResultLine {
@@ -138,6 +140,7 @@ export interface GradedWord {
   line: number;
   word: number;
   grade: Grade;
+  impact: boolean | null;
 }
 
 export class Performance {
@@ -167,7 +170,7 @@ export class Performance {
   private frames: LevelFrame[] = [];
   private onsets: Onset[] = [];
   private holds: HoldInterval[] = [];
-  private grades: (Grade | undefined)[][] = [];
+  private grades: (GradedWord | undefined)[][] = [];
   private outcome: PerformanceResult | null = null;
   private holding = false;
   private releasedAt = 0;
@@ -189,7 +192,12 @@ export class Performance {
 
   /** A word's live grade, once known. */
   gradeOf(line: number, word: number): Grade | null {
-    return this.grades[line]?.[word] ?? null;
+    return this.grades[line]?.[word]?.grade ?? null;
+  }
+
+  /** An impact word was given real emphasis, live. */
+  impactOf(line: number, word: number): boolean {
+    return this.grades[line]?.[word]?.impact === true;
   }
 
   /** Where the current line's frames (and audio) begin. */
@@ -381,7 +389,7 @@ export class Performance {
     v.lineOver = pv.done;
     v.waiting = v.word >= 0 && pv.waiting;
     v.stressed = seg.line.words[v.word]?.syllables.some((s) => s.stressed) ?? false;
-    v.grade = this.grades[seg.index]?.[v.word] ?? null;
+    v.grade = this.gradeOf(seg.index, v.word);
   }
 
   /** M0's live grades: the line before is still settling its last word while the next one runs. */
@@ -399,8 +407,11 @@ export class Performance {
         paced,
       });
       for (const g of fresh) {
-        (this.grades[seg.index] ??= [])[g.word] = g.grade;
-        this.graded.push({ line: seg.index, word: g.word, grade: g.grade });
+        const chosen = seg.line.words[g.word]?.impact;
+        const impact = chosen ? (g.leaned ?? null) : null;
+        const got = { line: seg.index, word: g.word, grade: g.grade, impact };
+        (this.grades[seg.index] ??= [])[g.word] = got;
+        this.graded.push(got);
         this.view.gradedLine = seg.index;
         this.view.gradedWord = g.word;
         this.view.graded = g.grade;
@@ -442,8 +453,12 @@ export class Performance {
         speaker: l.speaker,
         take: scores[i] ?? null,
         words: l.words.map((w, k) => {
+          const live = this.grades[i]?.[k];
+          if (live) return { text: w.text, grade: live.grade, impact: live.impact };
           const s = scores[i]?.words[k];
-          return { text: w.text, grade: s && s.reason !== 'not reached' ? s.grade : null };
+          const grade = s && s.reason !== 'not reached' ? s.grade : null;
+          const impact = grade && w.impact ? (scores[i]?.emphasis?.leaned[k] ?? null) : null;
+          return { text: w.text, grade, impact };
         }),
       })),
       scores: done,

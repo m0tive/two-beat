@@ -18,6 +18,9 @@ const ADJECTIVES =
 
 const POOLS = { N: NOUNS, V: VERBS, D: DONE, P: PLAIN, A: ADJECTIVES };
 type Pool = keyof typeof POOLS;
+/** Dealt nouns and verbs are impact words, the first so many of each line. */
+const IMPACT_POOLS: ReadonlySet<Pool> = new Set(['N', 'V', 'D']);
+const IMPACT_PER_LINE = 3;
 
 /** Capitals in brackets are dealt from the pools; the rest is said as it is, stresses in capitals. */
 const SHAPES = [
@@ -48,11 +51,13 @@ export function randomLines(random: () => number = Math.random): LineSource[] {
   return shuffled(SHAPES, random)
     .slice(0, RANDOM_LINES)
     .map((shape) => {
+      let impacts = 0;
       const marked = shape.replace(/\[(\w)\]/g, (_, pool: Pool) => {
         const [first = '', ...rest] = (decks.get(pool)?.pop() ?? '').split('-');
-        return [first.toUpperCase(), ...rest].join('-');
+        const star = IMPACT_POOLS.has(pool) && impacts++ < IMPACT_PER_LINE ? '*' : '';
+        return star + [first.toUpperCase(), ...rest].join('-');
       });
-      const plain = marked.replace(/-/g, '').toLowerCase();
+      const plain = marked.replace(/[-*]/g, '').toLowerCase();
       return {
         speaker: SPEAKER,
         text: (plain.charAt(0).toUpperCase() + plain.slice(1)).replace(/\bi\b/g, 'I'),

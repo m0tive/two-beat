@@ -97,3 +97,7 @@ sanoASR 2M, offline, December 2026. 186 speakers; pass levels chosen on 93 and j
 **Not shown yet:** a real person trying to cheat, real silly voices, any phone. The nonsense was made by machine, most audio was clean, and many variants were tried.
 
 Voices used, for testing only and not in the repo: VCTK (CC BY), UK and Ireland dialects and EdAcc (CC BY-SA), L2-ARCTIC and Expresso (CC BY-NC), CREMA-D (ODbL).
+
+## Marking single words
+
+The script page lines up the sounds of the script and of what was heard (`src/words/align.ts`). A word is marked as misheard when under 34% of its sounds matched, or under 55% on a line judged not said. Offline this marks 2.5% of words on honest lines (15% in silly voices), 85% on a wrong line and 64% on a shuffled one. The marks cost no points.

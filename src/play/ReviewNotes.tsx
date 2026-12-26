@@ -1,52 +1,26 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
-import type { SceneReview } from './review.ts';
+import { figuresOf, type SceneReview } from './review.ts';
 
 const tone = (n: number) => (n >= 70 ? 'ok' : n >= 40 ? 'warn' : 'bad');
 
 /** Where a note comes in the arrival. */
 const nth = (i: number) => ({ '--i': i }) as CSSProperties;
 
-interface Note {
-  key: 'time' | 'beats' | 'said';
-  body: React.ReactNode;
-}
-
-function notesOf({ total }: SceneReview): Note[] {
-  const figure = (key: Note['key'], label: string, value: React.ReactNode, level: number) => ({
-    key,
-    body: (
-      <>
-        <b className={`note-figure tone-${tone(level)}`}>{value}</b>
-        <span className="note-label">{label}</span>
-      </>
-    ),
-  });
-  const figures: Note[] = [];
-  if (total.onTime !== null) figures.push(figure('time', 'On time', total.onTime, total.onTime));
-  if (total.bigBeats !== null)
-    figures.push(figure('beats', 'Big beats', total.bigBeats, total.bigBeats));
-  if (total.words > 0)
-    figures.push(
-      figure(
-        'said',
-        'Words said',
-        <>
-          {total.said}
-          <small>/{total.words}</small>
-        </>,
-        (100 * total.said) / total.words,
-      ),
-    );
-  return figures;
-}
+type Figure = ReturnType<typeof figuresOf>[number];
 
 /** A paper note: its flat shadow is a second cut-out of the same shape. */
-function PaperNote({ note, order }: { note: Note; order: number }) {
+function PaperNote({ note, order }: { note: Figure; order: number }) {
   return (
     <li className={`review-note note-${note.key} arrive`} style={nth(order)}>
       <div className="note-tilt">
         <span className="note-shadow" aria-hidden="true" />
-        <div className="note-paper">{note.body}</div>
+        <div className="note-paper">
+          <b className={`note-figure tone-${tone((100 * note.got) / note.of)}`}>
+            {note.got}
+            <small>/{note.of}</small>
+          </b>
+          <span className="note-label">{note.label}</span>
+        </div>
         <span className="note-tape" aria-hidden="true" />
       </div>
     </li>
@@ -62,7 +36,7 @@ export function ReviewNotes({ review, still }: { review: SceneReview; still: boo
   useEffect(() => {
     if (!still) heading.current?.focus({ preventScroll: true });
   }, [still]);
-  const figures = notesOf(review);
+  const figures = figuresOf(review.total);
   return (
     <>
       <header className="review-banner arrive" style={nth(figures.length)}>

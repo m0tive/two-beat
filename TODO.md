@@ -16,7 +16,7 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
     - a second thumb on the held bar, then lifted: the speech goes on;
     - Android's swipe-up from the bottom edge: does it miss the bar, and does holding the bar ever start it?
     - the sliding words at speed: are the middle word and the small next one readable, does seeing the next word help or distract, and is the slide smooth in Firefox;
-    - the sun rays on a perfect word: smooth in Firefox with no hitch as they burst, bright enough on the small card, not too much when every word is perfect;
+    - the sun rays on an impact word: smooth in Firefox with no hitch as they burst, bright enough on the small card;
     - the 1 s "Shh" is enough in a real room; words move on with a real voice at 90 bpm; grades feel fair without clap calibration (mic offset 0);
     - the voice level on the puppet: quiet speech moves it, room noise does not;
     - the mouth and the head's back-and-forward rocking (`talk.ts`) were tuned on made-up speech: does the mouth keep up with a real voice and shut between words, does the head flip once per syllable, and does talking against shouting show (`FORCE_*` in `performance.ts`)? The bear is already open-mouthed at rest, so he shows it least;
@@ -73,6 +73,8 @@ Separate from the milestones, and blocks none of them. Findings, sizes and licen
 - **Done:** offline accuracy test of the smallest speech model (2.6 MB). Promising: about 2% of honest lines rejected, most nonsense caught, no read accent clearly worse.
 - **Phone trial, first goes done** (`#/words`, Firefox for Android): checks take 1 s or less, with no stutter in one go with the stage on; 29 of 29 honest goes passed, 11 of them in silly voices or bad accents and 9 in an echoey room, nonsense was caught, one wrong line got through (by spelling). Still to test: a whole scene with the full-size stage, more cheating, more people.
 - **Comparing by sound, not spelling:** built and on the test page, pass level 38.5%. All 20 honest goes so far would pass, and both cheats fail, one only just. Needs fresh goes on a phone.
+- **Hit, impact and right words (`#/play`):** one signal each, gold outlines on impact words, and the script page as a corrected transcript. To check on a phone: whether emphasis earns impact reliably (weakest for "be," with only "To" before it), whether the outline is seen in time, and how often right words are crossed out.
+- **Next: soft words** (DESIGN §5): build the shake and -1, then set the level from three goes: normal, every word loud, soft words thumped on purpose.
 - **In the game (`#/play`):** confetti, points on a ticket and a theatre mask for each line. To check on a phone: smoothness in Firefox with the confetti falling and the model working, whether masks come quickly enough and are right, and whether a line's audio is cut in the right place (Debug shows what was heard).
 - **Then:**
   1. our own small runtime (about 3 MB in all), which only has to transcribe;

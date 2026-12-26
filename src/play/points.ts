@@ -1,9 +1,11 @@
-// The points of one speech: each word as its live grade arrives, and each line when the word check
-// has judged it. Nothing is ever taken away. Pure.
+// The points of one speech: each word as its live grade arrives (a hit for its timing, and impact
+// for an impact word given real emphasis), and each line when the word check has judged it. Nothing is
+// ever taken away. Pure.
 import type { Grade } from '../m0/types.ts';
 
 export const PERFECT_POINTS = 3;
 export const GOOD_POINTS = 2;
+export const IMPACT_POINTS = 2;
 export const LINE_POINTS = 10;
 
 export type LineVerdict = 'said' | 'not said' | 'unchecked';
@@ -19,21 +21,23 @@ export const wordPoints = (grade: Grade | null): number =>
 
 export class Points {
   total = 0;
-  private readonly counted = new Set<string>();
+  /** By "line.word", each graded word: an impact word's emphasis, null if unknown or not one. */
+  private readonly counted = new Map<string, boolean | null>();
   private readonly verdicts: (LineVerdict | undefined)[] = [];
   private checker = false;
 
-  /** `lengths` is the number of words in each line of the whole speech. */
-  constructor(private readonly lengths: readonly number[]) {}
+  /** `lines` is the whole speech: by line and word, whether it is an impact word. */
+  constructor(private readonly lines: readonly (readonly boolean[])[]) {}
 
   /** A word's live grade; only the first one counts. Returns the points it gave. */
-  word(line: number, word: number, grade: Grade): number {
+  word(line: number, word: number, grade: Grade, impactful: boolean | null = null) {
     const key = `${line}.${word}`;
-    if (this.counted.has(key)) return 0;
-    this.counted.add(key);
-    const got = wordPoints(grade);
-    this.total += got;
-    return got;
+    if (this.counted.has(key)) return { hit: 0, impact: 0 };
+    this.counted.set(key, impactful);
+    const hit = wordPoints(grade);
+    const impact = impactful === true && this.lines[line]?.[word] ? IMPACT_POINTS : 0;
+    this.total += hit + impact;
+    return { hit, impact };
   }
 
   /** A line's verdict; only the first one counts. Returns the points it gave. */
@@ -53,10 +57,17 @@ export class Points {
   /** `performed`: by line, whether it was started. */
   sum(performed: readonly boolean[]): SpeechPoints {
     let max = 0;
-    this.lengths.forEach((words, i) => {
+    // An impact word never reached could have had impact only if emphasis was being measured.
+    const measured = [...this.counted.values()].some((got) => got !== null);
+    this.lines.forEach((words, i) => {
       const v = this.verdicts[i];
       const counts = v === 'said' || v === 'not said' || (!v && !performed[i] && this.checker);
-      max += words * PERFECT_POINTS + (counts ? LINE_POINTS : 0);
+      max += words.length * PERFECT_POINTS + (counts ? LINE_POINTS : 0);
+      words.forEach((chosen, k) => {
+        if (!chosen) return;
+        const got = this.counted.get(`${i}.${k}`);
+        if (got === undefined ? measured : got !== null) max += IMPACT_POINTS;
+      });
     });
     return { total: this.total, max };
   }

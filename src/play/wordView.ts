@@ -2,8 +2,7 @@
 // the DOM is touched only when something changes. A few cards are made once and reused; moving them
 // is left to CSS transitions, which carry on from wherever a card is if the next word comes early.
 // Each card has a burst of rays of its own, on a layer behind all the cards, that moves with it.
-import type { ChartWord, Grade } from '../m0/types.ts';
-import { GRADE_TEXT } from '../m0/ui/gradeColors.ts';
+import type { ChartWord } from '../m0/types.ts';
 import { splitWord } from '../m0/ui/stageLayout.ts';
 import { Burst } from './rays.ts';
 import { SIDE_SCALE, slotPose, type Slot, type WordPos } from './wordTrio.ts';
@@ -13,7 +12,8 @@ export interface WordCard {
   key: string;
   pos: WordPos;
   word: ChartWord;
-  grade: Grade | null;
+  /** An impact word that was given real emphasis. */
+  leaned: boolean;
 }
 
 /** What to draw: the cards, or a small prompt, or (all null) nothing. */
@@ -37,7 +37,7 @@ interface Card {
   burst: Burst;
   key: string | null;
   slot: Slot;
-  grade: Grade | null;
+  leaned: boolean;
   /** The card's own size, read when its word is set. */
   w: number;
   h: number;
@@ -73,7 +73,7 @@ export class WordView {
       el.dataset.slot = 'past';
       const burst = new Burst(root.ownerDocument);
       root.append(burst.el, el);
-      return { el, say, word, burst, key: null, slot: 'past', grade: null, w: 0, h: 0, left: 0 };
+      return { el, say, word, burst, key: null, slot: 'past', leaned: false, w: 0, h: 0, left: 0 };
     });
   }
 
@@ -107,10 +107,9 @@ export class WordView {
       if (!want) continue;
       const c = this.cards.find((x) => x.key === want.key) ?? this.enter(want, slot);
       if (c.slot !== slot) this.move(c, slot);
-      if (c.grade !== want.grade) {
-        c.grade = want.grade;
-        c.word.style.color = c.grade ? GRADE_TEXT[c.grade] : '';
-        if (c.grade === 'perfect') this.shine(c, want.word.text);
+      if (c.leaned !== want.leaned) {
+        c.leaned = want.leaned;
+        if (c.leaned) this.shine(c, want.word.text);
       }
       if (slot === 'now') current = c;
     }
@@ -138,10 +137,11 @@ export class WordView {
       if (x.key === null && (c.key !== null || x.left < c.left)) c = x;
     }
     c.key = want.key;
-    c.grade = null;
+    c.leaned = false;
+    // An impact word's card has a gold edge, so it is seen coming.
+    c.el.classList.toggle('chosen', want.word.impact === true);
     c.burst.stop();
     c.word.textContent = '';
-    c.word.style.color = '';
     for (const part of splitWord(want.word.text, want.word.syllables)) {
       const span = c.word.ownerDocument.createElement('span');
       span.textContent = part.text;

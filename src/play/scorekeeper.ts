@@ -6,12 +6,20 @@ import { SampleTape } from './lineAudio.ts';
 import { LineChecker, VERDICT_WAIT_S } from './lineCheck.ts';
 import type { FinishedLine, Performance, PerformanceResult } from './performance.ts';
 import { Points, type LineVerdict, type SpeechPoints } from './points.ts';
+import type { LineCheck } from './review.ts';
 import type { Rewards } from './rewards.ts';
 
 /** The review waits until the last mask has been up this long (s)... */
 export const MASK_SEEN_S = 1.6;
 /** ...but never longer than this after the speech is done (s). */
 export const REVIEW_CAP_S = 4.5;
+
+/** What a finished speech's review is told. */
+export interface Settled {
+  points: SpeechPoints;
+  /** By line; null for one that was not checked. */
+  checks: (LineCheck | null)[];
+}
 
 export class Scorekeeper {
   show: Rewards | null = null;
@@ -26,6 +34,8 @@ export class Scorekeeper {
   /** Lines waiting for the end of their audio, and lines with no verdict yet. */
   private cuts: FinishedLine[] = [];
   private readonly checking = new Set<number>();
+  /** By line: what the check heard. In memory only. */
+  private checks: (LineCheck | undefined)[] = [];
   private doneAt: number | null = null;
   private maskAt = -Infinity;
   /** The frame's time. */
@@ -56,12 +66,13 @@ export class Scorekeeper {
     return this.checking.size === 0 && now >= this.maskAt + MASK_SEEN_S;
   }
 
-  /** The final points. Whatever is still being checked stays unchecked. */
-  settle(result: PerformanceResult): SpeechPoints {
+  /** The final points and checks. Whatever is still being checked stays unchecked. */
+  settle(result: PerformanceResult): Settled {
     for (const i of this.checking) this.points.line(i, 'unchecked');
-    const sum = this.points.sum(result.lines.map((l) => l.take !== null));
+    const points = this.points.sum(result.lines.map((l) => l.take !== null));
+    const checks = result.lines.map((_, i) => this.checks[i] ?? null);
     this.clear();
-    return sum;
+    return { points, checks };
   }
 
   /** The speech is over or thrown away. */
@@ -72,6 +83,7 @@ export class Scorekeeper {
     this.checker.cancel();
     this.cuts = [];
     this.checking.clear();
+    this.checks = [];
     this.show?.clear();
   }
 
@@ -79,7 +91,7 @@ export class Scorekeeper {
     this.clear();
     this.perf = perf;
     this.attempt = perf.attempt;
-    this.points = new Points(perf.setup.lines.map((l) => l.words.length));
+    this.points = new Points(perf.setup.lines.map((l) => l.words.map((w) => w.impact === true)));
     this.graded = this.finished = 0;
     this.doneAt = null;
     this.maskAt = -Infinity;
@@ -106,8 +118,9 @@ export class Scorekeeper {
     if (this.checker.ready) this.points.checkerReady();
     for (; this.graded < perf.graded.length; this.graded++) {
       const g = perf.graded[this.graded]!;
-      const got = this.points.word(g.line, g.word, g.grade);
-      if (got) this.show?.word(got);
+      const got = this.points.word(g.line, g.word, g.grade, g.impact);
+      if (got.hit) this.show?.word(got.hit);
+      if (got.impact) this.show?.impact();
     }
     for (; this.finished < perf.finished.length; this.finished++) {
       const line = perf.finished[this.finished]!;
@@ -133,17 +146,18 @@ export class Scorekeeper {
         this.tape.cut(line.from, line.to),
         engine.context.sampleRate,
         line.endAt + VERDICT_WAIT_S,
-        (verdict) => this.judged(line.index, verdict),
+        (verdict, heard) => this.judged(line.index, verdict, heard),
       );
     }
     if (perf.view.done && this.cuts.length === 0) this.deafen();
     else this.tape.dropBefore(Math.min(this.cuts[0]?.from ?? Infinity, perf.lineFrom));
   }
 
-  private judged(index: number, verdict: LineVerdict): void {
+  private judged(index: number, verdict: LineVerdict, heard = ''): void {
     this.checking.delete(index);
     this.points.line(index, verdict);
     if (verdict === 'unchecked') return;
+    this.checks[index] = { heard, said: verdict === 'said' };
     this.maskAt = this.now;
     this.show?.mask(verdict === 'said');
   }

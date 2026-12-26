@@ -12,7 +12,11 @@ const RATE = 1000;
 function rig(ready = true) {
   const perf = new Performance(performanceSetup('test', -60));
   perf.view.phase = 'speaking';
-  const sent: { expected: string; samples: number; done: (v: 'said' | 'not said') => void }[] = [];
+  const sent: {
+    expected: string;
+    samples: number;
+    done: (v: 'said' | 'not said', heard?: string) => void;
+  }[] = [];
   const answers: (() => void)[] = [];
   const checker = {
     ready,
@@ -22,7 +26,7 @@ function rig(ready = true) {
       samples: Float32Array,
       _rate: number,
       _deadline: number,
-      done: (v: 'said' | 'not said') => void,
+      done: (v: 'said' | 'not said', heard?: string) => void,
     ) => sent.push({ expected, samples: samples.length, done }),
     tick: () => answers.splice(0).forEach((a) => a()),
     cancel: () => (sent.length = 0),
@@ -33,12 +37,20 @@ function rig(ready = true) {
     context: { sampleRate: RATE },
     streamSamples: (cb: typeof mic) => ((mic = cb), stop),
   } as unknown as AudioEngine;
-  const show = { word: vi.fn(), mask: vi.fn(), total: vi.fn(), step: vi.fn(), clear: vi.fn() };
+  const show = {
+    word: vi.fn(),
+    impact: vi.fn(),
+    mask: vi.fn(),
+    total: vi.fn(),
+    step: vi.fn(),
+    clear: vi.fn(),
+  };
   const keeper = new Scorekeeper(checker as unknown as LineChecker);
   keeper.show = show satisfies Rewards;
   const follow = (now: number) => keeper.follow(perf, engine, now, true);
   const hear = (from: number, seconds: number) => mic?.(new Float32Array(seconds * RATE), from);
-  const answer = (i: number, v: 'said' | 'not said') => answers.push(() => sent[i]!.done(v));
+  const answer = (i: number, v: 'said' | 'not said', heard = '') =>
+    answers.push(() => sent[i]!.done(v, heard));
   const result = (started: number) =>
     ({
       lines: perf.setup.lines.map((_, i) => ({ take: i < started ? {} : null })),
@@ -47,15 +59,21 @@ function rig(ready = true) {
 }
 
 const words = (perf: Performance) => perf.setup.lines.reduce((n, l) => n + l.words.length, 0);
+const chosen = (perf: Performance) =>
+  perf.setup.lines.flatMap((l) => l.words).filter((w) => w.impact).length;
 
 describe('scorekeeper', () => {
   it('counts words as they are graded and lines as they are checked', () => {
     const { perf, show, sent, follow, hear, answer, keeper, result, stop } = rig();
     follow(10);
     hear(10, 2);
-    perf.graded.push({ line: 0, word: 0, grade: 'perfect' }, { line: 0, word: 1, grade: 'miss' });
+    perf.graded.push(
+      { line: 0, word: 0, grade: 'perfect', impact: null },
+      { line: 0, word: 1, grade: 'miss', impact: true },
+    );
     follow(11);
     expect(show.word).toHaveBeenCalledExactlyOnceWith(3);
+    expect(show.impact).toHaveBeenCalledOnce();
     perf.finished.push({ index: 0, from: 10, to: 12.5, endAt: 12 });
     follow(12);
     expect(sent).toHaveLength(0); // the audio is not all in yet
@@ -63,11 +81,17 @@ describe('scorekeeper', () => {
     follow(12.6);
     expect(sent[0]?.samples).toBe(2.5 * RATE);
     expect(sent[0]?.expected).toBe(perf.setup.lines[0]!.words.map((w) => w.text).join(' '));
-    answer(0, 'said');
+    answer(0, 'said', 'to be');
     follow(13);
     expect(show.mask).toHaveBeenCalledExactlyOnceWith(true);
-    expect(show.total).toHaveBeenLastCalledWith(13);
-    expect(keeper.settle(result(1))).toEqual({ total: 13, max: words(perf) * 3 + 40 });
+    expect(show.total).toHaveBeenLastCalledWith(15);
+    // Emphasis was measured (on word 1, "be,"), so the impact words never reached count too.
+    const max = words(perf) * 3 + 40 + chosen(perf) * 2;
+    const none = perf.setup.lines.slice(1).map(() => null);
+    expect(keeper.settle(result(1))).toEqual({
+      points: { total: 15, max },
+      checks: [{ heard: 'to be', said: true }, ...none],
+    });
     expect(stop).toHaveBeenCalled();
   });
 
@@ -95,7 +119,7 @@ describe('scorekeeper', () => {
     follow(13);
     expect(sent).toHaveLength(0);
     expect(keeper.reviewDue(13)).toBe(true);
-    expect(keeper.settle(result(1))).toEqual({ total: 0, max: words(perf) * 3 });
+    expect(keeper.settle(result(1)).points).toEqual({ total: 0, max: words(perf) * 3 });
   });
 
   it('drops everything when the speech is thrown away', () => {

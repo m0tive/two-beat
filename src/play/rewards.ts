@@ -1,15 +1,19 @@
-// What the player wins, on screen (the owner's mock-up, B): confetti and "+3" from each word, a
-// theatre mask as each line ends, and the total on a paper ticket. Made once and written from the
+// What the player wins, on screen (the owner's mock-up, B): confetti and "+3" from each word hit,
+// "Impact +2" for an impact word said big, a theatre mask as each line ends, and the total on a paper
+// ticket. Made once and written from the
 // render loop, never through React; only transform and opacity move. It takes no touches.
 import { Confetti, MASK_SCRAPS, wordScraps } from './confetti.ts';
-import { LINE_POINTS } from './points.ts';
+import { IMPACT_POINTS, LINE_POINTS } from './points.ts';
 
 /** Where things are, from the left edge and the words' line (px): the word just said... */
 const WORD_X = 64;
 const WORD_Y = 40;
-/** ...and the mask below it. */
+/** ...then "Impact", just below its card... */
+const IMPACT_X = 70;
+const IMPACT_Y = 74;
+/** ...and the mask below that. */
 const MASK_X = 62;
-const MASK_Y = 108;
+const MASK_Y = 132;
 /** The confetti canvas is never sharper than this. */
 const MAX_RATIO = 1.5;
 
@@ -21,6 +25,8 @@ const FALL_PX = 430;
 export interface Rewards {
   /** A word gave these points. */
   word(points: number): void;
+  /** An impact word was said big. */
+  impact(): void;
   /** A line was checked. */
   mask(said: boolean): void;
   /** The total on the ticket; null puts the ticket away. */
@@ -120,6 +126,7 @@ export class RewardsView implements Rewards {
   private readonly ticket: HTMLElement;
   private readonly number: SVGTextElement | null;
   private readonly pops: Record<number, Kind>;
+  private readonly impactPop: Kind;
   private readonly smile: Kind;
   private readonly frown: Kind;
   private readonly confetti = new Confetti();
@@ -198,6 +205,14 @@ export class RewardsView implements Rewards {
         1.1,
       ),
     };
+    this.impactPop = kind(
+      2,
+      'play-pop impact',
+      `Impact +${IMPACT_POINTS}`,
+      popFrames(IMPACT_X, IMPACT_Y, 6, 0.9),
+      [IMPACT_X, IMPACT_Y],
+      0.9,
+    );
     this.ticket = make('play-ticket', root, TICKET);
     this.number = this.ticket.querySelector('text');
   }
@@ -207,6 +222,10 @@ export class RewardsView implements Rewards {
     if (!pop) return;
     this.play(pop);
     this.throw(WORD_X, WORD_Y, wordScraps(points));
+  }
+
+  impact(): void {
+    this.play(this.impactPop);
   }
 
   mask(said: boolean): void {
@@ -249,7 +268,7 @@ export class RewardsView implements Rewards {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
       this.rest();
     }
-    for (const k of [this.smile, this.frown, ...Object.values(this.pops)]) {
+    for (const k of [this.smile, this.frown, this.impactPop, ...Object.values(this.pops)]) {
       for (const a of k.actors) this.stop(a);
     }
   }

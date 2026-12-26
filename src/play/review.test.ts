@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { LevelFrame } from '../audio/api.ts';
-import type { Grade } from '../m0/types.ts';
 import { performanceSetup, PIECE_TITLE } from './piece.ts';
 import { Performance, type PerformanceResult } from './performance.ts';
 import {
   buildReview,
+  figuresOf,
   hasSlip,
   listed,
   reviewOfSpeech,
   verdictFor,
-  worstGrade,
   type PerformedLine,
+  type ReviewWord,
   type SceneInput,
   type SpokenTurn,
 } from './review.ts';
@@ -40,11 +40,16 @@ function spoken(): PerformanceResult {
   throw new Error('no result');
 }
 
-/** A performed line of `grades` ('-' never reached), with a score. */
-function line(grades: string, score: number, emphasis: number | null = null): PerformedLine {
-  const map: Record<string, Grade | null> = { p: 'perfect', g: 'good', m: 'miss', '-': null };
-  const words = [...grades].map((c, i) => ({ text: `w${i}`, grade: map[c] ?? null }));
-  const reached = words.filter((w) => w.grade !== null);
+/** A performed line of `marks` (h hit, o off the beat, - never reached), with a score. */
+function line(marks: string, score: number, emphasis: number | null = null): PerformedLine {
+  const words = [...marks].map((c, i) => ({
+    text: `w${i}`,
+    hit: c === '-' ? null : c === 'h',
+    impact: null,
+    right: null,
+    heard: '',
+  }));
+  const reached = words.filter((w) => w.hit !== null);
   return {
     words,
     take: reached.length
@@ -67,16 +72,30 @@ const two: SceneInput = {
   casting: { Wall: 'a', Moon: 'a', Lion: 'b' },
   scene: [
     { direction: 'Enter Wall.' },
-    { speaker: 'Wall', lines: [line('pppp', 100)] },
-    { speaker: 'Lion', lines: [line('pmmm', 25)] },
+    { speaker: 'Wall', lines: [line('hhhh', 100)] },
+    { speaker: 'Lion', lines: [line('hooo', 25)] },
     { speaker: 'Duke', lines: ['Well roared, Lion!'] },
-    { speaker: 'Moon', lines: [line('pg--', 80)] },
+    { speaker: 'Moon', lines: [line('hh--', 80)] },
     { speaker: 'Lion', lines: ['Oh no'] },
   ],
 };
 
 const spokenTurns = (input: SceneInput) =>
   buildReview(input).turns.filter((t): t is SpokenTurn => t.kind === 'line');
+
+/** One turn all right, one with a word not heard. */
+const slips: SceneInput = {
+  ...two,
+  scene: [
+    { speaker: 'Wall', lines: [line('ho', 50)] },
+    {
+      speaker: 'Lion',
+      lines: [
+        { words: [{ text: 'O!', hit: true, impact: null, right: false, heard: '' }], take: null },
+      ],
+    },
+  ],
+};
 
 describe('scene review', () => {
   it('scores several players and parts, by words', () => {
@@ -88,43 +107,63 @@ describe('scene review', () => {
       { character: 'Moon', player: 'a' },
     ]);
     // Ann: 4 words at 100 and 4 words of which 2 reached at 80.
-    expect(r.byPlayer.a).toMatchObject({ score: 70, words: 8, said: 6 });
-    expect(r.byPlayer.b).toMatchObject({ score: 17, words: 6, said: 1 });
+    expect(r.byPlayer.a).toMatchObject({ score: 70, hits: { got: 6, of: 8 } });
+    expect(r.byPlayer.b).toMatchObject({ score: 17, hits: { got: 1, of: 6 } });
     expect(r.byPart.Wall?.score).toBe(100);
-    expect(r.byPart.Moon).toMatchObject({ score: 40, onTime: 80 });
+    expect(r.byPart.Moon).toMatchObject({ score: 40 });
     expect(r.byPart.Duke).toBeUndefined();
-    expect(r.total).toMatchObject({ words: 14, said: 7, score: Math.round(660 / 14) });
-    // Ann and Bo, from the grades: 4 perfect (+10), 1 perfect, 1 perfect and 1 nearly.
-    expect(r.points).toEqual({ total: 30, max: 82 });
-    expect(r.verdict).toBe(verdictFor(37));
+    expect(r.total).toMatchObject({ hits: { got: 7, of: 14 }, score: Math.round(660 / 14) });
+    expect(r.total.right.of).toBe(0);
+    // Ann and Bo, from the marks: 7 hits and no line checked.
+    expect(r.points).toEqual({ total: 21, max: 82 });
+    expect(r.verdict).toBe(verdictFor(26));
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
   });
 
-  it('gives the robot no score or grades, and keeps directions', () => {
-    const turns = spokenTurns(two);
-    const duke = turns[2]!;
-    expect(duke).toMatchObject({ player: null, score: null });
-    expect(duke.lines[0]?.every((w) => w.grade === null)).toBe(true);
+  it('gives the robot no marks, and keeps directions', () => {
+    const duke = spokenTurns(two)[2]!;
+    expect(duke.player).toBeNull();
+    expect(duke.lines[0]?.every((w) => w.hit === null && w.right === null)).toBe(true);
     expect(buildReview(two).turns[0]).toEqual({ kind: 'direction', text: 'Enter Wall.' });
   });
 
-  it('counts words never reached as not said', () => {
+  it('counts words never reached as not hit', () => {
     const turns = spokenTurns(two);
-    expect(turns[3]!).toMatchObject({ score: 40 });
-    expect(turns[4]!).toMatchObject({ player: 'b', score: 0 });
-    expect(turns[4]!.lines[0]?.map((w) => w.grade)).toEqual([null, null]);
+    expect(turns[4]!.player).toBe('b');
+    expect(turns[4]!.lines[0]?.map((w) => w.hit)).toEqual([null, null]);
   });
 
-  it('leaves big beats out when emphasis was not measured', () => {
-    expect(buildReview(two).total.bigBeats).toBeNull();
+  it('counts a trial score that leans on the big beats where they were measured', () => {
     const measured = buildReview({
       ...two,
-      scene: [{ speaker: 'Wall', lines: [line('pp', 90, 30)] }],
+      scene: [{ speaker: 'Wall', lines: [line('hh', 90, 30)] }],
     });
-    expect(measured.total.bigBeats).toBe(30);
     // 65% of 90 on time and 35% of 30; with no emphasis measured, timing alone.
     expect(measured.total.trial).toBe(69);
     expect(buildReview(two).byPart.Wall?.trial).toBe(100);
+  });
+
+  it('marks each word of a checked line, and only those', () => {
+    const result = spoken();
+    const first = result.lines[0]!;
+    const heard = first.words
+      .map((w) => w.text)
+      .join(' ')
+      .replace('not', 'cheese');
+    const r = reviewOfSpeech(result, undefined, [{ heard, said: true }]);
+    const lines = (r.turns[0] as SpokenTurn).lines;
+    expect(lines[0]!.filter((w) => w.right === false)).toEqual([
+      expect.objectContaining({ text: 'not', heard: 'cheese' }),
+    ]);
+    expect(lines[1]!.every((w) => w.right === null)).toBe(true);
+    expect(r.total.right).toEqual({ got: first.words.length - 1, of: first.words.length });
+    expect(r.total.hits.of).toBe(result.lines.flatMap((l) => l.words).length);
+    expect(hasSlip(r.turns[0]!)).toBe(true);
+    expect(figuresOf(r.total).map((f) => f.key)).toContain('words');
+  });
+
+  it('leaves a figure out when there is nothing to count', () => {
+    expect(figuresOf(buildReview(two).total).map((f) => f.key)).toEqual(['hits']);
   });
 
   it('matches the performance for a single speech', () => {
@@ -134,9 +173,8 @@ describe('scene review', () => {
     expect(result.score).toBeGreaterThan(0);
     expect(r.total.score).toBe(result.score);
     expect(r.byPart.Hamlet?.score).toBe(result.score);
-    expect((r.turns[0] as SpokenTurn).score).toBe(result.score);
     expect(r.turns).toHaveLength(1);
-    expect(r.total.words).toBe(result.lines.flatMap((l) => l.words).length);
+    expect(r.total.hits.of).toBe(result.lines.flatMap((l) => l.words).length);
   });
 
   it('takes the points counted live, and gives the verdict by their share', () => {
@@ -156,23 +194,28 @@ describe('scene review', () => {
       'Pyramus',
     ]);
     const words = r.turns.flatMap((t) => (t.kind === 'line' && t.player ? t.lines.flat() : []));
-    for (const g of ['perfect', 'good', 'miss', null]) {
-      expect(words.some((w) => w.grade === g)).toBe(true);
-    }
-    expect(words.every((w) => w.text !== '' && !/[~_{}]/.test(w.text))).toBe(true);
-    expect(r.total.bigBeats).not.toBeNull();
+    // Every kind of mark: hit, off the beat, unreached, impact, flat, wrong, missing, unchecked.
+    const kinds: ((w: ReviewWord) => boolean)[] = [
+      (w) => w.hit === true,
+      (w) => w.hit === false,
+      (w) => w.hit === null,
+      (w) => w.impact === true,
+      (w) => w.impact === false,
+      (w) => w.right === false && w.heard !== '',
+      (w) => w.right === false && w.heard === '',
+      (w) => w.right === null && w.hit !== null,
+    ];
+    for (const kind of kinds) expect(words.some(kind)).toBe(true);
+    expect(words.every((w) => w.text !== '' && !/[~_*{}[\]]/.test(w.text))).toBe(true);
+    expect(figuresOf(r.total)).toHaveLength(3);
     expect(r.total.score).toBeGreaterThan(50);
     expect(r.points.total).toBeGreaterThan(r.points.max / 2);
     expect(r.points.total).toBeLessThan(r.points.max);
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
   });
 
-  it('knows a slip, the worst grade of a line and how to list names', () => {
-    const turns = spokenTurns(two);
-    expect(turns.map(hasSlip)).toEqual([false, true, false, true, false]);
-    expect(worstGrade(turns[1]!.lines[0]!)).toBe('miss');
-    expect(worstGrade(turns[3]!.lines[0]!)).toBe('good');
-    expect(worstGrade(turns[2]!.lines[0]!)).toBeNull();
+  it('knows a slip and how to list names', () => {
+    expect(spokenTurns(slips).map(hasSlip)).toEqual([false, true]);
     expect(listed(['A', 'B', 'C'])).toBe('A, B and C');
   });
 

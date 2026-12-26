@@ -25,6 +25,7 @@ export interface ParsedSyllable {
 export interface ParsedWord {
   text: string;
   syllables: ParsedSyllable[];
+  impact?: true;
 }
 export interface ParsedLine {
   speaker: string;
@@ -51,15 +52,22 @@ export function parseLine(src: LineSource): ParsedLine {
     );
   }
   const words = display.map((text, i): ParsedWord => {
-    const group = groups[i] ?? '';
+    const marked = groups[i] ?? '';
+    const impact = marked.startsWith('*');
+    const group = impact ? marked.slice(1) : marked;
+    if (group.includes('*')) {
+      throw new Error(`Line "${src.text}": * goes at the start of a word's group ("${marked}")`);
+    }
     const parts = group.split('-').filter((p) => p.length > 0);
     if (parts.length === 0) {
       throw new Error(`Line "${src.text}": word "${text}" has no syllables ("${group}")`);
     }
-    return {
-      text,
-      syllables: parts.map((p) => ({ text: p.toLowerCase(), stressed: isStressed(p) })),
-    };
+    const syllables = parts.map((p) => ({ text: p.toLowerCase(), stressed: isStressed(p) }));
+    // Emphasis is measured on the stressed syllable: without one there is nothing to measure.
+    if (impact && !syllables.some((s) => s.stressed)) {
+      throw new Error(`Line "${src.text}": impact word "${text}" has no stressed syllable`);
+    }
+    return { text, syllables, ...(impact ? { impact } : {}) };
   });
   return { speaker: src.speaker, text: src.text, words };
 }
@@ -93,7 +101,14 @@ export function buildLine(src: LineSource, timing: TimingOptions): ChartLine {
       tick += 1;
     }
     const start = syllables[0]?.t ?? tick * tickS;
-    words.push({ text: pw.text, syllables, start, end: start, phrase });
+    words.push({
+      text: pw.text,
+      syllables,
+      start,
+      end: start,
+      phrase,
+      ...(pw.impact ? { impact: pw.impact } : {}),
+    });
     const kind = restKind(pw.text);
     if (kind) {
       tick += kind === 'comma' ? timing.commaRestTicks : timing.stopRestTicks;
@@ -125,22 +140,22 @@ export const HAMLET: Chart = {
     {
       speaker: H,
       text: 'To be, or not to be, that is the question:',
-      syllables: 'to BE or NOT to BE that IS the QUES-tion',
+      syllables: 'to *BE or *NOT to BE that IS the *QUES-tion',
     },
     {
       speaker: H,
       text: "Whether 'tis nobler in the mind to suffer",
-      syllables: "WHETH-er 'tis NO-bler IN the MIND to SUF-fer",
+      syllables: "WHETH-er 'tis *NO-bler IN the *MIND to *SUF-fer",
     },
     {
       speaker: H,
       text: 'The slings and arrows of outrageous fortune,',
-      syllables: 'the SLINGS and AR-rows OF out-RA-geous FOR-tune',
+      syllables: 'the *SLINGS and *AR-rows OF *out-RA-geous FOR-tune',
     },
     {
       speaker: H,
       text: 'Or to take arms against a sea of troubles',
-      syllables: 'or TO take ARMS a-GAINST a SEA of TROU-bles',
+      syllables: 'or TO take *ARMS a-GAINST a *SEA of *TROU-bles',
     },
     {
       speaker: H,

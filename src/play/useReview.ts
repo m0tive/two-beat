@@ -1,7 +1,7 @@
 // Whether the end-of-scene review is up, and what it shows.
 import { useCallback, useRef, useState } from 'react';
 import type { PerformanceResult } from './performance.ts';
-import type { SpeechPoints } from './points.ts';
+import type { Settled } from './scorekeeper.ts';
 import { reviewOfSpeech, type SceneReview } from './review.ts';
 import { sampleReview, wantsSample } from './sampleScene.ts';
 
@@ -18,9 +18,9 @@ export function useReview() {
   /** The same, for handlers outside React's render: true while the stage must take no input. */
   const reviewing = useRef(open !== null);
 
-  const show = useCallback((result: PerformanceResult, slot: number, points?: SpeechPoints) => {
+  const show = useCallback((result: PerformanceResult, slot: number, sum?: Settled) => {
     reviewing.current = true;
-    setOpen({ review: reviewOfSpeech(result, points), slot });
+    setOpen({ review: reviewOfSpeech(result, sum?.points, sum?.checks), slot });
   }, []);
   const close = useCallback(() => {
     reviewing.current = false;

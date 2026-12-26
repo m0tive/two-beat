@@ -9,8 +9,7 @@ import {
   type PerformanceSetup,
   type PerformanceView,
 } from './performance.ts';
-import type { SpeechPoints } from './points.ts';
-import { Scorekeeper } from './scorekeeper.ts';
+import { Scorekeeper, type Settled } from './scorekeeper.ts';
 import type { WordCard, WordsState, WordView } from './wordView.ts';
 import { wordTrio, type WordPos } from './wordTrio.ts';
 
@@ -22,8 +21,7 @@ export class PlayController {
   words: WordView | null = null;
   /** Called when a speech is scored and its last mask seen (and with null when it is thrown away),
    * with its points and the slot that performed. */
-  onResult: (r: PerformanceResult | null, points?: SpeechPoints, slot?: number) => void = () =>
-    undefined;
+  onResult: (r: PerformanceResult | null, sum?: Settled, slot?: number) => void = () => undefined;
   /** A prompt from outside (the mic's steps); wins over the speech's own. '' shows nothing. */
   notice: string | null = 'Tap Speak to turn on the mic';
 
@@ -207,12 +205,12 @@ export class PlayController {
 
   private card(pos: WordPos | null): WordCard | null {
     const word = pos && this.setup?.lines[pos.line]?.words[pos.word];
-    return word ? { key: `${pos.line}.${pos.word}`, pos, word, grade: null } : null;
+    return word ? { key: `${pos.line}.${pos.word}`, pos, word, leaned: false } : null;
   }
 
   /** Grades come in late, often after the word has moved on. */
   private graded(card: WordCard | null): WordCard | null {
-    if (card) card.grade = this.perf?.gradeOf(card.pos.line, card.pos.word) ?? null;
+    if (card) card.leaned = this.perf?.impactOf(card.pos.line, card.pos.word) ?? false;
     return card;
   }
 }

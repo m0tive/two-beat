@@ -1878,7 +1878,32 @@ textarea.mono {
   }
 }
 
-/* The rays of a perfect word (rays.ts): a point that follows its card, under all the cards. */
+/* An impact word's card: a gold cut-out a little larger, behind it. The small cards are scaled
+   down, so theirs is cut wider to look the same. */
+.play-card.chosen::before {
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  content: '';
+  background: #eaa90f;
+  clip-path: var(--torn-a);
+}
+
+.play-card.chosen[data-slot='prev']::before,
+.play-card.chosen[data-slot='next']::before {
+  inset: -6px;
+}
+
+/* Waiting fades only its word: the gold would show through faded paper. */
+.play-card.chosen.waiting .play-say {
+  opacity: 1;
+}
+
+.play-card.chosen.waiting .play-word {
+  opacity: 0.6;
+}
+
+/* The rays of an impact word said big (rays.ts): a point that follows its card, under all the cards. */
 .play-burst {
   position: absolute;
   top: 0;
@@ -2019,6 +2044,11 @@ textarea.mono {
 
 .play-pop.big {
   font-size: 28px;
+}
+
+.play-pop.impact {
+  white-space: nowrap;
+  color: #ffe25a;
 }
 
 .play-ticket {
@@ -2224,19 +2254,19 @@ textarea.mono {
   position: relative;
 }
 
-.note-time {
+.note-words {
   padding-top: 22px;
 }
-.note-time .note-tilt {
+.note-words .note-tilt {
   transform: rotate(-7deg);
 }
-.note-beats .note-tilt {
+.note-hits .note-tilt {
   transform: rotate(2deg);
 }
-.note-said {
+.note-impact {
   padding-top: 18px;
 }
-.note-said .note-tilt {
+.note-impact .note-tilt {
   transform: rotate(6deg);
 }
 
@@ -2276,18 +2306,18 @@ textarea.mono {
   background: var(--paper);
 }
 
-.note-time .note-paper {
+.note-words .note-paper {
   background: #f2e58a;
 }
-.note-said .note-paper {
+.note-impact .note-paper {
   background: #ecd9b4;
 }
-.note-time .note-shadow,
-.note-time .note-paper {
+.note-words .note-shadow,
+.note-words .note-paper {
   clip-path: polygon(2px 0, 100% 3px, calc(100% - 2px) 100%, 0 calc(100% - 3px));
 }
-.note-said .note-shadow,
-.note-said .note-paper {
+.note-impact .note-shadow,
+.note-impact .note-paper {
   clip-path: polygon(
     3px 2px,
     60% 0,
@@ -2528,14 +2558,12 @@ textarea.mono {
   font-family: var(--font-body);
 }
 
-.script-score {
-  margin-left: auto;
-  font-size: 0.95rem;
-}
-
+/* Verse: a line that wraps hangs in. */
 .review p.script-line {
+  padding-left: 1.4em;
   font-size: 1.03rem;
-  line-height: 1.45;
+  line-height: 1.75;
+  text-indent: -1.4em;
   overflow-wrap: anywhere;
 }
 
@@ -2547,21 +2575,115 @@ textarea.mono {
   color: #6b645a;
 }
 
-.script-line [data-grade='good'] {
-  color: var(--warn-text);
-  text-decoration: underline solid var(--warn) 2px;
-  text-underline-offset: 4px;
+/* The marks: a word on time is underlined, an impact word said big is highlighted. */
+.script-word {
+  position: relative;
+  z-index: 0;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 1.25;
+  text-indent: 0;
 }
 
-.script-line [data-grade='miss'] {
-  color: var(--bad-text);
-  text-decoration: underline wavy var(--bad) 2px;
-  text-underline-offset: 4px;
+.script-word.hit {
+  text-decoration: underline solid #2e7d55 2px;
+  text-underline-offset: 3px;
 }
 
-.script-line [data-grade='unreached'] {
+.script-word.impact::before {
+  position: absolute;
+  inset: -1px -3px -2px;
+  z-index: -1;
+  content: '';
+  background: #ffd83a;
+  clip-path: polygon(0 8%, 45% 0, 100% 6%, 96% 52%, 100% 96%, 55% 90%, 3% 100%, 5% 48%);
+}
+
+.script-word.unreached {
   font-weight: 400;
   color: #6b645a;
+}
+
+/* A wrong word: the margin above is the room for the script's word, written there in red. */
+.script-word.fixed {
+  margin-top: 1em;
+  text-align: center;
+}
+
+.script-room {
+  display: block;
+  height: 0;
+  padding: 0 1px;
+  overflow: hidden;
+  font-size: 0.85em;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.script-word del,
+.script-cue del {
+  color: #6b645a;
+  text-decoration: line-through solid #b3261e 2px;
+}
+
+.script-word del {
+  display: block;
+}
+
+.script-word ins,
+.script-cue ins {
+  color: #b3261e;
+  text-decoration: none;
+}
+
+.script-word ins {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  font-size: 0.85em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.script-caret {
+  display: block;
+  min-width: 1.5em;
+  color: #b3261e;
+}
+
+/* The figures and their marks, plain labels that stay put over the script. */
+.review ul.script-figures {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px 4px;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  list-style: none;
+}
+
+.script-figures li {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 3px 2px 4px;
+  text-align: center;
+  white-space: nowrap;
+  background: #ecdfbd;
+  clip-path: polygon(0 2px, 50% 0, 100% 3px, calc(100% - 2px) 100%, 40% calc(100% - 2px), 1px 100%);
+}
+
+.script-figures b {
+  font-family: var(--font-marker);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.script-cue {
+  font-size: 0.8rem;
+  line-height: 1.2;
 }
 
 .review p.script-direction {
@@ -2601,11 +2723,7 @@ textarea.mono {
   margin-bottom: 0;
 }
 
-.script-marks i[data-grade='good'] {
-  background: var(--warn);
-}
-
-.script-marks i[data-grade='miss'] {
+.script-marks i.wrong {
   background: var(--bad);
 }
 
@@ -2636,11 +2754,14 @@ textarea.mono {
   .note-figure {
     font-size: min(2rem, 8.4vw);
   }
-  .note-time,
-  .note-said {
+  .note-words,
+  .note-impact {
     padding-top: 8px;
   }
   .script-head {
     padding: 8px 12px 4px;
+  }
+  .review ul.script-figures {
+    padding-top: 4px;
   }
 }

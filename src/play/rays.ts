@@ -1,4 +1,4 @@
-// The sun rays behind a word said perfectly: thin beams of uneven length and spacing that fade at
+// The sun rays behind an impact word said big: thin beams of uneven length and spacing that fade at
 // the tips, over a soft yellow halo (the owner's sketch; these gradients are the owner's exception
 // to the flat art). The two sets of rays are painted once, as SVG backgrounds, and only transform
 // and opacity move, so it stays cheap on a phone.

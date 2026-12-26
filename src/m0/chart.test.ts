@@ -52,6 +52,32 @@ describe('restKind', () => {
   });
 });
 
+describe('impact words', () => {
+  const marks = (l: (typeof HAMLET.lines)[number]) =>
+    buildLine(l, DEFAULT_TIMING).words.flatMap((w, i) => (w.impact ? [`${i}:${w.text}`] : []));
+
+  it('names three words in each line performed, the first "be," only and never a first word', () => {
+    expect(HAMLET.lines.slice(0, 4).map(marks)).toEqual([
+      ['1:be,', '3:not', '9:question:'],
+      ['2:nobler', '5:mind', '7:suffer'],
+      ['1:slings', '3:arrows', '5:outrageous'],
+      ['3:arms', '6:sea', '8:troubles'],
+    ]);
+  });
+
+  it('changes nothing about the syllables or the timing', () => {
+    const marked = buildLine(src('to be or not', 'to *BE or *NOT'), DEFAULT_TIMING);
+    const unmarked = buildLine(src('to be or not', 'to BE or NOT'), DEFAULT_TIMING);
+    expect(marked.words.map((w) => ({ ...w, impact: undefined }))).toEqual(unmarked.words);
+  });
+
+  it('fails loudly on a mark that cannot be measured or is misplaced', () => {
+    expect(() => buildLine(src('to be', '*to BE'), DEFAULT_TIMING)).toThrow(/no stressed/);
+    expect(() => buildLine(src('to be', 'to B*E'), DEFAULT_TIMING)).toThrow(/start of/);
+    expect(() => buildLine(src('to be', 'to BE *'), DEFAULT_TIMING)).toThrow(/syllable groups/);
+  });
+});
+
 describe('buildLine timing', () => {
   it('advances one tick per syllable', () => {
     const l = buildLine(src('question is', 'QUES-tion is'), T);

@@ -5,7 +5,7 @@ import { createStageSim, selectPuppet, setWide } from '../stage/stageSim.ts';
 import type { LineChecker } from './lineCheck.ts';
 import { PlayController, PROMPT_FIRST, PROMPT_LEFT } from './controller.ts';
 import { performanceSetup } from './piece.ts';
-import type { SpeechPoints } from './points.ts';
+import type { Settled } from './scorekeeper.ts';
 import { type WordsState, type WordView } from './wordView.ts';
 
 function rig(checker?: LineChecker) {
@@ -109,10 +109,10 @@ describe('play controller', () => {
     syllable(10.99);
     play.release(11_000);
     for (let t = 11; t < 30; t += 0.25) loud(t);
-    const [, points, slot] = (onResult.mock.calls[0] ?? []) as [unknown, SpeechPoints, number];
+    const [, sum, slot] = (onResult.mock.calls[0] ?? []) as [unknown, Settled, number];
     expect(slot).toBe(1);
-    expect(points.total).toBeGreaterThanOrEqual(0);
-    expect(points.max).toBeGreaterThan(points.total);
+    expect(sum.points.total).toBeGreaterThanOrEqual(0);
+    expect(sum.points.max).toBeGreaterThan(sum.points.total);
   });
 
   it('waits for a pending line check, but not once the page is hidden or the actor left', () => {

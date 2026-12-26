@@ -1,10 +1,11 @@
 // The end-of-scene review as plain data: the whole scene in order, with what each player managed.
 // Pure and JSON-able (no React, DOM or audio), so it can later be built from several players'
 // results and sent between phones. A character is played by a player or by the robot; one player may
-// play several. Every measure is weighted by words.
+// play several. Scores are weighted by words.
 import type { Grade, TakeScore } from '../m0/types.ts';
-import type { PerformanceResult } from './performance.ts';
-import { LINE_POINTS, PERFECT_POINTS, wordPoints, type SpeechPoints } from './points.ts';
+import { misheard } from '../words/align.ts';
+import type { PerformanceResult, ResultWord } from './performance.ts';
+import { IMPACT_POINTS, LINE_POINTS, PERFECT_POINTS, type SpeechPoints } from './points.ts';
 
 export interface ReviewPlayer {
   id: string;
@@ -19,8 +20,20 @@ export interface ReviewPart {
 
 export interface ReviewWord {
   text: string;
-  /** null: never reached, or said by the robot. */
-  grade: Grade | null;
+  /** Said on time. null: never reached, or said by the robot. */
+  hit: boolean | null;
+  /** An impact word given real emphasis, or not. null: not an impact word, or not measured. */
+  impact: boolean | null;
+  /** The word check found it in what was said, or not. null: the line was not checked. */
+  right: boolean | null;
+  /** With `right` false: what was heard in its place, '' for nothing. */
+  heard: string;
+}
+
+/** What the word check heard for a line, and whether it judged the line said. */
+export interface LineCheck {
+  heard: string;
+  said: boolean;
 }
 
 export interface SpokenTurn {
@@ -29,8 +42,6 @@ export interface SpokenTurn {
   /** null: the robot. */
   player: string | null;
   lines: ReviewWord[][];
-  /** 0-100; null for the robot. */
-  score: number | null;
 }
 
 export type ReviewTurn = SpokenTurn | { kind: 'direction'; text: string };
@@ -44,13 +55,17 @@ export interface ReviewScore {
   score: number;
   /** The same performance scored the trial way. */
   trial: number;
-  /** 0-100 over the words reached; null if none were. */
-  onTime: number | null;
-  /** 0-100 over the lines where emphasis was measured; null if it was not. */
-  bigBeats: number | null;
-  /** Words not missed, of all the words (never reached counts as not said). */
-  said: number;
-  words: number;
+  /** Of the words in lines that were checked. */
+  right: Count;
+  /** Of all the words: never reached is not a hit. */
+  hits: Count;
+  /** Of the impact words whose emphasis was measured. */
+  impact: Count;
+}
+
+export interface Count {
+  got: number;
+  of: number;
 }
 
 export interface SceneReview {
@@ -76,7 +91,7 @@ export type LineScore = Pick<TakeScore, 'score' | 'timingScore' | 'attempted'> &
   emphasis?: { used: boolean; score: number | null };
 };
 
-/** A performed line: its words with their grades, and its score (null if never started). */
+/** A performed line: its words with their marks, and its score (null if never started). */
 export interface PerformedLine {
   words: ReviewWord[];
   take: LineScore | null;
@@ -112,79 +127,84 @@ export const verdictFor = (score: number): string =>
 
 interface Tally {
   words: number;
-  said: number;
-  attempted: number;
   points: number;
   trial: number;
-  timing: number;
-  beats: number;
-  beatWords: number;
+  right: Count;
+  hits: Count;
+  impact: Count;
 }
 
 const emptyTally = (): Tally => ({
   words: 0,
-  said: 0,
-  attempted: 0,
   points: 0,
   trial: 0,
-  timing: 0,
-  beats: 0,
-  beatWords: 0,
+  right: { got: 0, of: 0 },
+  hits: { got: 0, of: 0 },
+  impact: { got: 0, of: 0 },
 });
+
+const mark = (c: Count, value: boolean | null) => {
+  if (value === null) return;
+  c.of++;
+  if (value) c.got++;
+};
 
 function count(t: Tally, line: PerformedLine): void {
   t.words += line.words.length;
   for (const w of line.words) {
-    if (w.grade && w.grade !== 'miss') t.said++;
+    mark(t.right, w.right);
+    mark(t.hits, w.hit === true);
+    mark(t.impact, w.impact);
   }
   const take = line.take;
   if (!take) return;
   const n = take.attempted ?? 0;
-  t.attempted += n;
   t.points += take.score * n;
   const timing = take.timingScore ?? take.score;
-  t.timing += timing * n;
   const beats = take.emphasis?.used ? take.emphasis.score : null;
-  if (beats !== null) {
-    t.beats += beats * n;
-    t.beatWords += n;
-  }
   // As in the real score, a line whose emphasis could not be measured goes by timing alone.
   const share = beats === null ? 0 : TRIAL_BEATS_SHARE;
   t.trial += ((1 - share) * timing + share * (beats ?? 0)) * n;
 }
 
-const over = (sum: number, n: number) => (n > 0 ? Math.round(sum / n) : null);
-
 const scoreOf = (t: Tally): ReviewScore => ({
   score: Math.round(t.points / Math.max(1, t.words)),
   trial: Math.round(t.trial / Math.max(1, t.words)),
-  onTime: over(t.timing, t.attempted),
-  bigBeats: over(t.beats, t.beatWords),
-  said: t.said,
-  words: t.words,
+  right: t.right,
+  hits: t.hits,
+  impact: t.impact,
 });
 
-/** For made-up results: a line with no missed word counts as said. */
+/** For made-up results: every hit is a perfect one, and a line with no wrong word was said. */
 function pointsOf(turns: readonly ReviewTurn[]): SpeechPoints {
   const sum = { total: 0, max: 0 };
   for (const turn of turns) {
     if (turn.kind !== 'line' || turn.player === null) continue;
     for (const line of turn.lines) {
-      for (const w of line) sum.total += wordPoints(w.grade);
-      if (line.every((w) => w.grade && w.grade !== 'miss')) sum.total += LINE_POINTS;
+      for (const w of line) {
+        if (w.hit) sum.total += PERFECT_POINTS;
+        if (w.impact) sum.total += IMPACT_POINTS;
+        if (w.impact !== null) sum.max += IMPACT_POINTS;
+      }
+      if (line.every((w) => w.right)) sum.total += LINE_POINTS;
       sum.max += line.length * PERFECT_POINTS + LINE_POINTS;
     }
   }
   return sum;
 }
 
+/** A word with no marks: the robot's, or never reached. */
+const plain = (text: string): ReviewWord => ({
+  text,
+  hit: null,
+  impact: null,
+  right: null,
+  heard: '',
+});
+
 /** A line with no result: nothing reached, nothing scored. */
 const unperformed = (text: string): PerformedLine => ({
-  words: text
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((t) => ({ text: t, grade: null })),
+  words: text.split(/\s+/).filter(Boolean).map(plain),
   take: null,
 });
 
@@ -200,24 +220,20 @@ export function buildReview(input: SceneInput): SceneReview {
     const player = input.casting[speaker] ?? null;
     parts.set(speaker, player);
     const lines = entry.lines.map((l) => (typeof l === 'string' ? unperformed(l) : l));
-    const turn = emptyTally();
     if (player !== null) {
       let part = characters.get(speaker);
       if (!part) characters.set(speaker, (part = emptyTally()));
       let mine = players.get(player);
       if (!mine) players.set(player, (mine = emptyTally()));
       for (const line of lines) {
-        for (const t of [total, turn, part, mine]) count(t, line);
+        for (const t of [total, part, mine]) count(t, line);
       }
     }
     return {
       kind: 'line',
       speaker,
       player,
-      lines: lines.map((l) =>
-        l.words.map((w) => ({ text: w.text, grade: player === null ? null : w.grade })),
-      ),
-      score: player === null ? null : scoreOf(turn).score,
+      lines: lines.map((l) => l.words.map((w) => (player === null ? plain(w.text) : w))),
     };
   });
 
@@ -244,15 +260,35 @@ export const SOLO: ReviewPlayer = { id: 'p1', name: 'You' };
 const titleCase = (s: string) =>
   s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
 
-/** The review of one finished speech: a turn for each run of lines by one speaker, all yours. */
-export function reviewOfSpeech(result: PerformanceResult, points?: SpeechPoints): SceneReview {
+const hitOf = (grade: Grade | null) => (grade === null ? null : grade !== 'miss');
+
+/** A spoken line's words with their marks; `check` is what was heard of it, if it was checked. */
+function marked(words: readonly ResultWord[], check: LineCheck | null): ReviewWord[] {
+  const texts = words.map((w) => w.text);
+  const wrong = check && misheard(texts, check.heard, check.said);
+  return words.map((w, i) => ({
+    text: w.text,
+    hit: hitOf(w.grade),
+    impact: w.impact,
+    right: wrong ? wrong[i] === null : null,
+    heard: wrong?.[i] ?? '',
+  }));
+}
+
+/** The review of one finished speech: a turn for each run of lines by one speaker, all yours.
+ *  `checks` is by line. */
+export function reviewOfSpeech(
+  result: PerformanceResult,
+  points?: SpeechPoints,
+  checks: readonly (LineCheck | null)[] = [],
+): SceneReview {
   const scene: { speaker: string; lines: PerformedLine[] }[] = [];
-  for (const line of result.lines) {
+  result.lines.forEach((line, i) => {
     const speaker = titleCase(line.speaker);
     let turn = scene[scene.length - 1];
     if (turn?.speaker !== speaker) scene.push((turn = { speaker, lines: [] }));
-    turn.lines.push({ words: line.words, take: line.take });
-  }
+    turn.lines.push({ words: marked(line.words, checks[i] ?? null), take: line.take });
+  });
   return buildReview({
     title: result.title,
     players: [SOLO],
@@ -262,20 +298,26 @@ export function reviewOfSpeech(result: PerformanceResult, points?: SpeechPoints)
   });
 }
 
+/** The three figures of a review, by name; one with nothing to count is left out. */
+export const figuresOf = ({ right, hits, impact }: ReviewScore) =>
+  (
+    [
+      { key: 'words', label: 'Right words', ...right },
+      { key: 'hits', label: 'Hits', ...hits },
+      { key: 'impact', label: 'Impact', ...impact },
+    ] as const
+  ).filter((f) => f.of > 0);
+
 /** "A", "A and B", "A, B and C". */
 export const listed = (names: readonly string[]): string =>
   names.length < 2
     ? (names[0] ?? '')
     : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
-/** The worst grade in a line that was performed: what its mark on the strip shows. */
-export function worstGrade(words: readonly ReviewWord[]): Grade | null {
-  if (words.some((w) => w.grade === 'miss')) return 'miss';
-  if (words.some((w) => w.grade === 'good')) return 'good';
-  return words.some((w) => w.grade) ? 'perfect' : null;
-}
+/** A line with a word the check did not hear. */
+export const hasWrong = (words: readonly ReviewWord[]): boolean =>
+  words.some((w) => w.right === false);
 
-/** A turn with a missed or nearly word. */
+/** A turn with a wrong or missing word. */
 export const hasSlip = (turn: ReviewTurn): boolean =>
-  turn.kind === 'line' &&
-  turn.lines.some((l) => l.some((w) => w.grade === 'miss' || w.grade === 'good'));
+  turn.kind === 'line' && turn.lines.some(hasWrong);

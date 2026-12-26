@@ -2,37 +2,40 @@
 // end of Pyramus and Thisbe (A Midsummer Night's Dream, 5.1; public domain), the player as Pyramus
 // and Moonshine and the robot as everyone else.
 //
-// In the player's lines ~word~ is missed, _word_ nearly and {words} never reached.
-import type { Grade } from '../m0/types.ts';
+// In the player's lines ~word~ was said off the beat and {words} were never reached. *word* is an
+// impact word said big, _word_ an impact word said flat. [heard]word was misheard as "heard" (+ for spaces) and
+// []word was not heard at all. A line with a number in front was not heard by the word check.
 import {
   buildReview,
   SOLO,
   type PerformedLine,
+  type ReviewWord,
   type SceneEntry,
   type SceneReview,
 } from './review.ts';
 
-const VALUE: Record<Grade, number> = { perfect: 1, good: 0.6, miss: 0 };
-
 /** A line with its marks, and a score worked out from them much as the real one is. */
 function performed(marked: string, beats: number): PerformedLine {
+  const checked = !marked.startsWith('! ');
   let unreached = false;
-  const words = marked.split(' ').map((raw) => {
-    if (raw.startsWith('{')) unreached = true;
-    const grade: Grade | null = unreached
-      ? null
-      : raw.startsWith('~')
-        ? 'miss'
-        : raw.startsWith('_')
-          ? 'good'
-          : 'perfect';
-    return { text: raw.replace(/[~_{}]/g, ''), grade };
-  });
-  const reached = words.flatMap((w) => (w.grade ? [w.grade] : []));
+  const words = marked
+    .replace(/^! /, '')
+    .split(' ')
+    .map((raw): ReviewWord => {
+      if (raw.startsWith('{')) unreached = true;
+      const [, heard] = /\[([^\]]*)\]/.exec(raw) ?? [];
+      const big = raw.includes('*') ? true : raw.includes('_') ? false : null;
+      return {
+        text: raw.replace(/\[[^\]]*\]|[~_*{}]/g, ''),
+        hit: unreached ? null : !raw.includes('~'),
+        impact: unreached ? null : big,
+        right: unreached || !checked ? null : heard === undefined,
+        heard: heard?.replace(/\+/g, ' ') ?? '',
+      };
+    });
+  const reached = words.filter((w) => w.hit !== null);
   if (reached.length === 0) return { words, take: null };
-  const timing = Math.round(
-    (100 * reached.reduce((n, g) => n + VALUE[g], 0)) / Math.max(1, reached.length),
-  );
+  const timing = Math.round((100 * reached.filter((w) => w.hit).length) / reached.length);
   return {
     words,
     take: {
@@ -53,14 +56,14 @@ const sd = (direction: string): SceneEntry => ({ direction });
 
 const SCENE: SceneEntry[] = [
   sd('Enter Moonshine, with a lantern, a thorn-bush and a dog.'),
-  you('Moonshine', 72, 'This lanthorn doth the _hornèd_ moon present.'),
+  you('Moonshine', 72, 'This [lantern]lanthorn doth the *hornèd* _moon_ present.'),
   robot('Demetrius', 'He should have worn the horns on his head.'),
   robot('Theseus', 'He is no crescent, and his horns are invisible', 'within the circumference.'),
   you(
     'Moonshine',
     66,
-    'This lanthorn doth the hornèd moon present.',
-    "Myself the man i' th' moon do seem to be.",
+    'This lanthorn doth the *hornèd* *moon* present.',
+    "Myself the *man* i' th' _moon_ do []seem to be.",
   ),
   robot(
     'Theseus',
@@ -85,8 +88,8 @@ const SCENE: SceneEntry[] = [
     'Moonshine',
     35,
     'All that I have to say is to tell you that the',
-    "_lanthorn_ is the moon, I the ~man~ ~i'~ ~th'~ ~moon,~ this",
-    'thorn-bush my ~thorn-bush,~ and this dog my _dog._',
+    "[lantern]lanthorn is the *moon,* I the ~man~ ~i'~ ~th'~ ~moon,~ this",
+    '[four+in+bush]thorn-bush my ~thorn-bush,~ and this dog my _dog._',
   ),
   robot(
     'Demetrius',
@@ -109,33 +112,33 @@ const SCENE: SceneEntry[] = [
   you(
     'Pyramus',
     54,
-    'Sweet Moon, I thank thee for thy sunny beams;',
-    'I ~thank~ thee, ~Moon,~ for ~shining~ now so ~bright;~',
-    'For by thy gracious, _golden,_ glittering gleams,',
-    'I trust to take of truest Thisbe sight.',
+    'Sweet *Moon,* I *thank* thee for thy _sunny_ [beans]beams;',
+    'I ~thank~ thee, ~Moon,~ for ~*shining*~ now so ~bright;~',
+    'For by thy gracious, golden, [glistening]glittering *gleams,*',
+    'I *trust* to take of []truest _Thisbe_ *sight.*',
   ),
-  you('Pyramus', 80, 'But ~stay,~ O _spite!_', 'But mark, ~poor~ ~knight,~'),
+  you('Pyramus', 80, 'But ~stay,~ O *spite!*', '! But mark, ~poor~ ~knight,~'),
   you(
     'Pyramus',
     61,
-    'What ~dreadful~ dole is here!',
-    'Eyes, do you see?',
+    'What ~dreadful~ [doll]dole is *here!*',
+    'Eyes, do you *see?*',
     'How _can_ it be?',
-    'O dainty duck! O dear!',
+    'O dainty [dock]*duck!* O _dear!_',
   ),
   you(
     'Pyramus',
     90,
-    'Thy _mantle_ good,',
-    'What, ~stained~ with blood?',
-    'Approach, ye _Furies_ fell!',
+    'Thy *mantle* good,',
+    'What, ~*stained*~ with *blood?*',
+    'Approach, ye *Furies* []fell!',
   ),
   you(
     'Pyramus',
     47,
     'O Fates, come, come,',
-    'Cut _thread_ and ~thrum,~',
-    '_Quail,_ crush, _conclude,_ and ~quell!~',
+    'Cut *thread* and ~[drum]thrum,~',
+    'Quail, *crush,* _conclude,_ and ~quell!~',
   ),
   robot(
     'Theseus',
@@ -147,16 +150,16 @@ const SCENE: SceneEntry[] = [
     'Pyramus',
     58,
     'O wherefore, Nature, didst thou lions frame?',
-    'Since lion vile hath here _deflowered_ my dear,',
+    'Since *lion* vile hath here *deflowered* my _dear,_',
     'Which is, no, no, which was the fairest dame',
-    'That lived, that loved, that _liked,_ that looked with cheer.',
+    'That lived, that *loved,* that [lied]liked, that *looked* with cheer.',
   ),
   you(
     'Pyramus',
     85,
-    'Come, _tears,_ confound!',
+    'Come, *tears,* _confound!_',
     'Out, ~sword,~ and ~wound~',
-    'The _pap_ of ~Pyramus;~',
+    'The _pap_ of ~[peer+a+mouse]Pyramus;~',
     'Ay, that left pap,',
     'Where heart doth hop.',
   ),
@@ -166,9 +169,9 @@ const SCENE: SceneEntry[] = [
     92,
     'Thus die I, thus, thus, thus.',
     'Now am I dead,',
-    'Now am I _fled;_',
+    'Now am I *fled;*',
     'My soul is in the ~sky.~',
-    '_Tongue,_ lose thy _light!_',
+    'Tongue, lose thy _light!_',
     'Moon, take thy flight!',
   ),
   sd('Moonshine goes.'),

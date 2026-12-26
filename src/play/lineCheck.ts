@@ -23,8 +23,12 @@ interface Job {
   rate: number;
   deadline: number;
   verdict: LineVerdict | null;
-  done: (verdict: LineVerdict) => void;
+  heard: string;
+  done: Done;
 }
+
+/** `heard`: what the model heard, with a verdict of said or not said. In memory only. */
+type Done = (verdict: LineVerdict, heard?: string) => void;
 
 /** Not with `?words=off` (before the `#` or inside the hash route), or when saving data. */
 export const wordsWanted = (href: string, saveData: boolean): boolean =>
@@ -80,15 +84,9 @@ export class LineChecker {
   }
 
   /** `samples` is handed over. `done` is called by a later `tick`, unless cancelled. */
-  check(
-    expected: string,
-    samples: Float32Array,
-    rate: number,
-    deadline: number,
-    done: (verdict: LineVerdict) => void,
-  ): void {
+  check(expected: string, samples: Float32Array, rate: number, deadline: number, done: Done): void {
     const verdict = this.ready && samples.length > 0 ? null : 'unchecked';
-    this.queue.push({ expected, samples, rate, deadline, verdict, done });
+    this.queue.push({ expected, samples, rate, deadline, verdict, heard: '', done });
     this.pump();
   }
 
@@ -98,7 +96,11 @@ export class LineChecker {
     const due = this.queue.filter((j) => j.verdict !== null || now > j.deadline);
     if (due.length === 0) return;
     this.queue = this.queue.filter((j) => !due.includes(j));
-    for (const j of due) j.done(now > j.deadline ? 'unchecked' : (j.verdict ?? 'unchecked'));
+    for (const j of due) {
+      const verdict = now > j.deadline ? 'unchecked' : (j.verdict ?? 'unchecked');
+      if (verdict === 'unchecked') j.done(verdict);
+      else j.done(verdict, j.heard);
+    }
   }
 
   /** Forget what is waiting: the speech was thrown away. */
@@ -129,6 +131,7 @@ export class LineChecker {
         ({ text }) => {
           const { alike, pass } = compare(job.expected, text);
           job.verdict = pass ? 'said' : 'not said';
+          job.heard = text;
           if (this.model !== model) return;
           this.last = { percent: Math.round(alike * 100), heard: text };
           this.onChange();
