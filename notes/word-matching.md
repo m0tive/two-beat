@@ -75,6 +75,7 @@ sanoASR 2M, offline, December 2026. 186 speakers; pass levels chosen on 93 and j
 - It mixes up words that sound alike (witch/which, knight/night, to/two), which costs honest players letters. **Comparing sounds instead of letters** separates the goes better: honest 65 to 100%, wrong line 19%, nonsense 4%.
 - On the offline test's 442 held-out honest lines: sounds with a pass level of 25% rejects 1.4% and catches 97% of wrong lines; letters at 29.4%, as now, 2.0% and 96%; letters at 35%, 3.4% and 99%. The 25% was picked after seeing these results, so it needs fresh voices to confirm. Nearly all rejections are hesitant second-language conversation.
 - **Ten goes in deliberately bad accents (French, American and others): all passed,** the lowest at 30% of letters alike. So the pass level must stay low: 35% of letters would have failed one of them. By sound (dictionary) they score 31 to 96%, and the right line beat every other line tried in 10 of 10 (by letters, 9 of 10). "Is it closest to the right line?" may be a useful extra test for wrong lines.
+- **Nine goes in a slightly echoey room, with the sound rules on the phone: all passed,** 59 to 96% of sounds alike, checked in 0.29 to 0.43 s.
 - Memory grows with the longest line said: 125 MB after a 13 s one, which took 1.0 s to check.
 - That test used a pronunciation dictionary (3.5 MB unpacked), too big to ship, so the page uses small spelling-to-sound rules instead, see below.
 
