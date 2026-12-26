@@ -1,12 +1,13 @@
 // The points of one speech: each word as its live grade arrives (a hit for its timing, and impact
-// for an impact word given real emphasis), and each line when the word check has judged it. Nothing is
-// ever taken away. Pure.
+// for an impact word given real emphasis), and each line when the word check has judged it. The only
+// thing ever taken away is for a soft word thumped, and never below zero. Pure.
 import type { Grade } from '../m0/types.ts';
 
 export const PERFECT_POINTS = 3;
 export const GOOD_POINTS = 2;
 export const IMPACT_POINTS = 2;
 export const LINE_POINTS = 10;
+export const SOFT_PENALTY = 1;
 
 export type LineVerdict = 'said' | 'not said' | 'unchecked';
 
@@ -23,6 +24,7 @@ export class Points {
   total = 0;
   /** By "line.word", each graded word: an impact word's emphasis, null if unknown or not one. */
   private readonly counted = new Map<string, boolean | null>();
+  private readonly thumped = new Set<string>();
   private readonly verdicts: (LineVerdict | undefined)[] = [];
   private checker = false;
 
@@ -38,6 +40,15 @@ export class Points {
     const impact = impactful === true && this.lines[line]?.[word] ? IMPACT_POINTS : 0;
     this.total += hit + impact;
     return { hit, impact };
+  }
+
+  /** A soft word was thumped; only the first time counts, and returns true. */
+  thump(line: number, word: number): boolean {
+    const key = `${line}.${word}`;
+    if (this.thumped.has(key)) return false;
+    this.thumped.add(key);
+    this.total = Math.max(0, this.total - SOFT_PENALTY);
+    return true;
   }
 
   /** A line's verdict; only the first one counts. Returns the points it gave. */

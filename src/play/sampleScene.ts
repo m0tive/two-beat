@@ -3,7 +3,7 @@
 // and Moonshine and the robot as everyone else.
 //
 // In the player's lines ~word~ was said off the beat and {words} were never reached. *word* is an
-// impact word said big, _word_ an impact word said flat. [heard]word was misheard as "heard" (+ for spaces) and
+// impact word said big, _word_ an impact word said flat, =word= a soft word thumped. [heard]word was misheard as "heard" (+ for spaces) and
 // []word was not heard at all. A line with a number in front was not heard by the word check.
 import {
   buildReview,
@@ -26,11 +26,12 @@ function performed(marked: string, beats: number): PerformedLine {
       const [, heard] = /\[([^\]]*)\]/.exec(raw) ?? [];
       const big = raw.includes('*') ? true : raw.includes('_') ? false : null;
       return {
-        text: raw.replace(/\[[^\]]*\]|[~_*{}]/g, ''),
+        text: raw.replace(/\[[^\]]*\]|[~_*{}=]/g, ''),
         hit: unreached ? null : !raw.includes('~'),
         impact: unreached ? null : big,
         right: unreached || !checked ? null : heard === undefined,
         heard: heard?.replace(/\+/g, ' ') ?? '',
+        ...(raw.includes('=') ? { thumped: true as const } : {}),
       };
     });
   const reached = words.filter((w) => w.hit !== null);
@@ -112,10 +113,10 @@ const SCENE: SceneEntry[] = [
   you(
     'Pyramus',
     54,
-    'Sweet *Moon,* I *thank* thee for thy _sunny_ [beans]beams;',
+    'Sweet *Moon,* I *thank* thee for =thy= _sunny_ [beans]beams;',
     'I ~thank~ thee, ~Moon,~ for ~*shining*~ now so ~bright;~',
     'For by thy gracious, golden, [glistening]glittering *gleams,*',
-    'I *trust* to take of []truest _Thisbe_ *sight.*',
+    'I *trust* to take =of= []truest _Thisbe_ *sight.*',
   ),
   you('Pyramus', 80, 'But ~stay,~ O *spite!*', '! But mark, ~poor~ ~knight,~'),
   you(
@@ -130,14 +131,14 @@ const SCENE: SceneEntry[] = [
     'Pyramus',
     90,
     'Thy *mantle* good,',
-    'What, ~*stained*~ with *blood?*',
+    'What, ~*stained*~ =with= *blood?*',
     'Approach, ye *Furies* []fell!',
   ),
   you(
     'Pyramus',
     47,
     'O Fates, come, come,',
-    'Cut *thread* and ~[drum]thrum,~',
+    'Cut *thread* =and= ~[drum]thrum,~',
     'Quail, *crush,* _conclude,_ and ~quell!~',
   ),
   robot(

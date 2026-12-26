@@ -13,16 +13,22 @@ import { lineAt, nextSlip, type Span } from './scriptView.ts';
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const spanOf = (el: HTMLElement): Span => ({ top: el.offsetTop, height: el.offsetHeight });
 
-/** A word as it goes on the line: hit underlined, impact highlighted, and a wrong one edited as a
- *  transcript would be, what was heard struck out and the script's word written above. */
+/** A word as it goes on the line: hit underlined, impact highlighted, a soft word thumped ringed in
+ *  red, and a wrong one edited as a transcript would be, what was heard struck out and the script's
+ *  word written above. */
 function Word({ word }: { word: ReviewWord }) {
-  const marks = `script-word${word.hit ? ' hit' : ''}${word.impact ? ' impact' : ''}`;
-  const impact = word.impact && <span className="visually-hidden"> (impact)</span>;
+  const marks = `script-word${word.hit ? ' hit' : ''}${word.impact ? ' impact' : ''}${word.thumped ? ' thumped' : ''}`;
+  const said = (
+    <>
+      {word.impact && <span className="visually-hidden"> (impact)</span>}
+      {word.thumped && <span className="visually-hidden"> (too loud)</span>}
+    </>
+  );
   if (word.right !== false) {
     return (
       <span className={word.hit === null ? `${marks} unreached` : marks}>
         {word.text}
-        {impact}
+        {said}
       </span>
     );
   }
@@ -48,7 +54,7 @@ function Word({ word }: { word: ReviewWord }) {
         <span className="visually-hidden">, script says </span>
         {word.text}
       </ins>
-      {word.heard && impact}
+      {word.heard && said}
     </span>
   );
 }
@@ -80,6 +86,9 @@ const FIGURE_MARK = { words: undefined, hits: 'script-word hit', impact: 'script
 
 /** The three figures over the script, each written with its own mark: they are its key too. */
 function Figures({ review }: { review: SceneReview }) {
+  const thumped = review.turns.some(
+    (t) => t.kind === 'line' && t.lines.some((l) => l.some((w) => w.thumped)),
+  );
   return (
     <ul className="script-figures">
       {figuresOf(review.total).map((f) => (
@@ -91,6 +100,11 @@ function Figures({ review }: { review: SceneReview }) {
           {f.key === 'words' && (
             <span className="script-cue" aria-hidden="true">
               <del>heard</del> <ins>script</ins>
+            </span>
+          )}
+          {f.key === 'impact' && thumped && (
+            <span className="script-cue" aria-hidden="true">
+              <span className="script-ring">too loud</span>
             </span>
           )}
         </li>

@@ -5,7 +5,13 @@
 import type { Grade, TakeScore } from '../m0/types.ts';
 import { misheard } from '../words/align.ts';
 import type { PerformanceResult, ResultWord } from './performance.ts';
-import { IMPACT_POINTS, LINE_POINTS, PERFECT_POINTS, type SpeechPoints } from './points.ts';
+import {
+  IMPACT_POINTS,
+  LINE_POINTS,
+  PERFECT_POINTS,
+  SOFT_PENALTY,
+  type SpeechPoints,
+} from './points.ts';
 
 export interface ReviewPlayer {
   id: string;
@@ -28,6 +34,8 @@ export interface ReviewWord {
   right: boolean | null;
   /** With `right` false: what was heard in its place, '' for nothing. */
   heard: string;
+  /** A soft word said too loud. */
+  thumped?: true;
 }
 
 /** What the word check heard for a line, and whether it judged the line said. */
@@ -185,6 +193,7 @@ function pointsOf(turns: readonly ReviewTurn[]): SpeechPoints {
         if (w.hit) sum.total += PERFECT_POINTS;
         if (w.impact) sum.total += IMPACT_POINTS;
         if (w.impact !== null) sum.max += IMPACT_POINTS;
+        if (w.thumped) sum.total = Math.max(0, sum.total - SOFT_PENALTY);
       }
       if (line.every((w) => w.right)) sum.total += LINE_POINTS;
       sum.max += line.length * PERFECT_POINTS + LINE_POINTS;
@@ -272,6 +281,7 @@ function marked(words: readonly ResultWord[], check: LineCheck | null): ReviewWo
     impact: w.impact,
     right: wrong ? wrong[i] === null : null,
     heard: wrong?.[i] ?? '',
+    ...(w.thumped ? { thumped: w.thumped } : {}),
   }));
 }
 

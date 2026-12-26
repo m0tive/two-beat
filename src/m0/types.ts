@@ -15,6 +15,8 @@ export interface LineSource {
    * Apostrophes allowed ('tis, wish'd). Display words containing a hyphen ("heart-ache") are still
    * one word; their syllable group is written the same way ("HEART-ache").
    * A group that starts with * is an impact word, to be given real emphasis: "to *BE or *NOT".
+   * One that starts with _ is a soft word, to be kept under an impact word said earlier in the line:
+   * "or *NOT _to BE".
    */
   syllables: string;
 }
@@ -37,6 +39,8 @@ export interface ChartWord {
   end: number;
   /** A chosen word, to be given real emphasis (the metre's stresses are not all worth leaning on). */
   impact?: true;
+  /** A chosen small word, to be kept soft: thumping it costs a point. */
+  soft?: true;
   /** Phrase chunk index within the line; a new chunk starts after , ; : . ? ! — and similar. */
   phrase: number;
 }

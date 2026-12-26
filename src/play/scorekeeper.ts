@@ -8,6 +8,7 @@ import type { FinishedLine, Performance, PerformanceResult } from './performance
 import { Points, type LineVerdict, type SpeechPoints } from './points.ts';
 import type { LineCheck } from './review.ts';
 import type { Rewards } from './rewards.ts';
+import type { VoiceNote } from './thump.ts';
 
 /** The review waits until the last mask has been up this long (s)... */
 export const MASK_SEEN_S = 1.6;
@@ -23,6 +24,9 @@ export interface Settled {
 
 export class Scorekeeper {
   show: Rewards | null = null;
+  /** The last speech's impact and soft words, for the debug panel. In memory only. */
+  voices: VoiceNote[] = [];
+  onVoice: () => void = () => undefined;
   private perf: Performance | null = null;
   private attempt = 0;
   private points = new Points([]);
@@ -91,6 +95,7 @@ export class Scorekeeper {
     this.clear();
     this.perf = perf;
     this.attempt = perf.attempt;
+    this.voices = [];
     this.points = new Points(perf.setup.lines.map((l) => l.words.map((w) => w.impact === true)));
     this.graded = this.finished = 0;
     this.doneAt = null;
@@ -121,6 +126,10 @@ export class Scorekeeper {
       const got = this.points.word(g.line, g.word, g.grade, g.impact);
       if (got.hit) this.show?.word(got.hit);
       if (got.impact) this.show?.impact();
+      if (!g.voice) continue;
+      this.voices.push(g.voice);
+      this.onVoice();
+      if (g.voice.soft?.thumped && this.points.thump(g.line, g.word)) this.show?.thump();
     }
     for (; this.finished < perf.finished.length; this.finished++) {
       const line = perf.finished[this.finished]!;

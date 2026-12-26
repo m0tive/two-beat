@@ -1379,6 +1379,14 @@ textarea.mono {
   user-select: all;
 }
 
+/* To be read off, or copied. */
+.stage-debug-text {
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 .stage-debug button.chosen {
   background: var(--hl);
   font-weight: 700;
@@ -1871,6 +1879,16 @@ textarea.mono {
   z-index: 3;
 }
 
+/* A thumped word that is due to leave stays to finish its shake; the word coming into its place
+   fades in once it has gone. */
+.play-card.shaking {
+  z-index: 4;
+}
+
+.play-words:has(.play-card.shaking[data-slot='past']) .play-card[data-slot='prev'] {
+  opacity: 0 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .play-card,
   .play-burst {
@@ -1901,6 +1919,18 @@ textarea.mono {
 
 .play-card.chosen.waiting .play-word {
   opacity: 0.6;
+}
+
+/* Missed: the gold fades away on the left, leaving the paper as it was. */
+.play-card.chosen.missed::before {
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-card.chosen.missed::before {
+    transition: none;
+  }
 }
 
 /* The rays of an impact word said big (rays.ts): a point that follows its card, under all the cards. */
@@ -1953,6 +1983,22 @@ textarea.mono {
 
 .play-card.waiting .play-say {
   opacity: 0.72;
+}
+
+/* A soft word: small light lettering on a thinner slip of paper, whatever the metre stresses. The
+   margin keeps its card as tall as the others, so it sits where they do. */
+.play-card.soft .play-say {
+  min-width: 3.4rem;
+  margin-block: 11px;
+  padding: 0 12px;
+  font-family: var(--font-body);
+  font-size: 2rem;
+  line-height: 42px;
+  color: #5c5346;
+}
+
+.play-card.soft .play-word .stressed {
+  font-size: 1em;
 }
 
 /* A torn paper label, centred on the line the box sits on. */
@@ -2049,6 +2095,11 @@ textarea.mono {
 .play-pop.impact {
   white-space: nowrap;
   color: #ffe25a;
+}
+
+.play-pop.thump {
+  font-size: 26px;
+  color: #ff8a70;
 }
 
 .play-ticket {
@@ -2597,6 +2648,28 @@ textarea.mono {
   content: '';
   background: #ffd83a;
   clip-path: polygon(0 8%, 45% 0, 100% 6%, 96% 52%, 100% 96%, 55% 90%, 3% 100%, 5% 48%);
+}
+
+/* A soft word said too loud: a thin lopsided red ring, inside the word's own room. */
+.script-word.thumped {
+  padding: 0 4px;
+}
+
+.script-ring {
+  position: relative;
+  display: inline-block;
+  padding: 0 5px;
+}
+
+.script-word.thumped::after,
+.script-ring::after {
+  position: absolute;
+  inset: -2px 0 -4px;
+  content: '';
+  border: 1.5px solid #b3261e;
+  border-radius: 46% 54% 42% 58% / 58% 44% 56% 42%;
+  transform: rotate(-4deg);
+  pointer-events: none;
 }
 
 .script-word.unreached {

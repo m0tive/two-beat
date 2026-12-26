@@ -286,10 +286,12 @@ export function leanedFlags(line: ChartLine, ms: readonly SyllableMeasure[]): (b
   });
 }
 
-export function scoreEmphasis(inp: EmphasisInput): EmphasisScore {
+/** `measured`, if given, is filled with the syllable measures the score was made from. */
+export function scoreEmphasis(inp: EmphasisInput, measured?: SyllableMeasure[]): EmphasisScore {
   const { line, weight } = inp;
   if (!inp.frames.some((f) => f.f0 !== undefined)) return excluded(line, 'no pitch data', weight);
   const ms = measureTake(inp);
+  measured?.push(...ms);
   const c = contrasts(ms);
   const leaned = leanedFlags(line, ms);
   if (c.stressedCount < EMPHASIS.minPerClass || c.unstressedCount < EMPHASIS.minPerClass) {

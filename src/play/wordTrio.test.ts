@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { slotPose, wordTrio } from './wordTrio.ts';
+import { goldGoes, impactMissed, slotPose, wordTrio } from './wordTrio.ts';
 
 const lengths = [3, 2];
 const at = (line: number, word: number) => ({ line, word });
@@ -62,5 +62,21 @@ describe('where a card sits', () => {
       expect(Math.abs(p.x) - (100 * p.scale) / 2).toBeGreaterThanOrEqual(180);
       expect(p.opacity).toBe(0);
     }
+  });
+});
+
+describe('the gold of a missed impact word', () => {
+  it('is missed only once graded, on a chosen word that earned no impact', () => {
+    expect(impactMissed(true, true, false)).toBe(true);
+    expect(impactMissed(true, false, false)).toBe(false);
+    expect(impactMissed(true, true, true)).toBe(false);
+    expect(impactMissed(false, true, false)).toBe(false);
+  });
+
+  it('goes only on the left', () => {
+    expect(goldGoes('prev', true)).toBe(true);
+    expect(goldGoes('now', true)).toBe(false);
+    expect(goldGoes('next', true)).toBe(false);
+    expect(goldGoes('prev', false)).toBe(false);
   });
 });

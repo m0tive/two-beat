@@ -70,6 +70,24 @@ describe('play controller', () => {
     });
   });
 
+  it('marks an impact word missed once it is graded without impact, and no other', () => {
+    const { play, loud, words, syllable } = rig();
+    play.press(1, 10_100);
+    const missed = new Map<string, boolean>();
+    for (let i = 0; i < 400; i++) {
+      const t = 10.1 + i * 0.01;
+      if (i % 34 === 0) syllable(t);
+      loud(t);
+      const prev = words()?.prev;
+      // The first sight of each word on the left is before its grade.
+      if (prev && !missed.has(prev.key)) expect(prev.missed).toBe(false);
+      if (prev) missed.set(prev.key, prev.missed);
+    }
+    // "be," is an impact word (no pitch here, so no impact); "To" is not.
+    expect(missed.get('0.1')).toBe(true);
+    expect(missed.get('0.0')).toBe(false);
+  });
+
   it('drops the speech when the page is hidden, and when another actor is chosen', () => {
     const { play, loud, words, hide } = rig();
     const onResult = vi.fn();

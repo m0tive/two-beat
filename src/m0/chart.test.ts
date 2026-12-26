@@ -78,6 +78,34 @@ describe('impact words', () => {
   });
 });
 
+describe('soft words', () => {
+  const marks = (l: (typeof HAMLET.lines)[number]) =>
+    buildLine(l, DEFAULT_TIMING).words.flatMap((w, i) => (w.soft ? [`${i}:${w.text}`] : []));
+
+  it('names a few small words in each line performed', () => {
+    expect(HAMLET.lines.slice(0, 4).map(marks)).toEqual([
+      ['4:to'],
+      ['4:the', '6:to'],
+      ['2:and'],
+      ['5:a', '7:of'],
+    ]);
+  });
+
+  it('changes nothing about the syllables or the timing', () => {
+    const marked = buildLine(src('not to be', '*NOT _to BE'), DEFAULT_TIMING);
+    const unmarked = buildLine(src('not to be', '*NOT to BE'), DEFAULT_TIMING);
+    expect(marked.words.map((w) => ({ ...w, soft: undefined }))).toEqual(unmarked.words);
+  });
+
+  it('fails loudly on two marks, a misplaced one or nothing to compare with', () => {
+    expect(() => buildLine(src('to be', '*TO _*BE'), DEFAULT_TIMING)).toThrow(/one mark/);
+    expect(() => buildLine(src('to be', '*TO *_BE'), DEFAULT_TIMING)).toThrow(/one mark/);
+    expect(() => buildLine(src('to be', '*TO B_E'), DEFAULT_TIMING)).toThrow(/start of/);
+    expect(() => buildLine(src('to be', '_to *BE'), DEFAULT_TIMING)).toThrow(/no impact word/);
+    expect(() => buildLine(src('to be', 'to _BE'), DEFAULT_TIMING)).toThrow(/no impact word/);
+  });
+});
+
 describe('buildLine timing', () => {
   it('advances one tick per syllable', () => {
     const l = buildLine(src('question is', 'QUES-tion is'), T);

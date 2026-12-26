@@ -1,9 +1,9 @@
 // What the player wins, on screen (the owner's mock-up, B): confetti and "+3" from each word hit,
-// "Impact +2" for an impact word said big, a theatre mask as each line ends, and the total on a paper
-// ticket. Made once and written from the
+// "Impact +2" for an impact word said big, "-1" for a soft word thumped, a theatre mask as each line
+// ends, and the total on a paper ticket. Made once and written from the
 // render loop, never through React; only transform and opacity move. It takes no touches.
 import { Confetti, MASK_SCRAPS, wordScraps } from './confetti.ts';
-import { IMPACT_POINTS, LINE_POINTS } from './points.ts';
+import { IMPACT_POINTS, LINE_POINTS, SOFT_PENALTY } from './points.ts';
 
 /** Where things are, from the left edge and the words' line (px): the word just said... */
 const WORD_X = 64;
@@ -11,6 +11,9 @@ const WORD_Y = 40;
 /** ...then "Impact", just below its card... */
 const IMPACT_X = 70;
 const IMPACT_Y = 74;
+/** ..."-1", low on the other side of its card from the "+3"... */
+const THUMP_X = 106;
+const THUMP_Y = 36;
 /** ...and the mask below that. */
 const MASK_X = 62;
 const MASK_Y = 132;
@@ -27,6 +30,8 @@ export interface Rewards {
   word(points: number): void;
   /** An impact word was said big. */
   impact(): void;
+  /** A soft word was thumped. */
+  thump(): void;
   /** A line was checked. */
   mask(said: boolean): void;
   /** The total on the ticket; null puts the ticket away. */
@@ -127,6 +132,7 @@ export class RewardsView implements Rewards {
   private readonly number: SVGTextElement | null;
   private readonly pops: Record<number, Kind>;
   private readonly impactPop: Kind;
+  private readonly thumpPop: Kind;
   private readonly smile: Kind;
   private readonly frown: Kind;
   private readonly confetti = new Confetti();
@@ -134,6 +140,8 @@ export class RewardsView implements Rewards {
   private drawing = false;
   private ratio = 1;
   private bumping: Animation | null = null;
+  /** Points were just lost: the ticket dips. */
+  private sank = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -213,6 +221,15 @@ export class RewardsView implements Rewards {
       [IMPACT_X, IMPACT_Y],
       0.9,
     );
+    // It drops rather than rises.
+    this.thumpPop = kind(
+      2,
+      'play-pop thump',
+      `-${SOFT_PENALTY}`,
+      popFrames(THUMP_X, THUMP_Y, -10, 0.9),
+      [THUMP_X, THUMP_Y],
+      0.9,
+    );
     this.ticket = make('play-ticket', root, TICKET);
     this.number = this.ticket.querySelector('text');
   }
@@ -228,6 +245,11 @@ export class RewardsView implements Rewards {
     this.play(this.impactPop);
   }
 
+  thump(): void {
+    this.sank = true;
+    this.play(this.thumpPop);
+  }
+
   mask(said: boolean): void {
     this.play(said ? this.smile : this.frown);
     if (!said) return;
@@ -236,6 +258,8 @@ export class RewardsView implements Rewards {
   }
 
   total(points: number | null): void {
+    const sank = this.sank;
+    this.sank = false;
     if (points === this.shown) return;
     const rose = points !== null && this.shown !== null && points > this.shown;
     if (points === null) this.ticket.classList.remove('on');
@@ -244,11 +268,17 @@ export class RewardsView implements Rewards {
       this.ticket.classList.add('on');
     }
     this.shown = points;
-    if (!rose || this.stillness() || !this.ticket.animate) return;
+    if (points === null || !(rose || sank) || this.stillness() || !this.ticket.animate) return;
     this.bumping?.cancel();
     this.bumping = this.ticket.animate(
-      [{ transform: 'rotate(1deg) scale(1.14)' }, { transform: 'rotate(-3deg) scale(1)' }],
-      { duration: 220 },
+      sank
+        ? [
+            { transform: 'rotate(-3deg)' },
+            { transform: 'translateY(6px) rotate(-7deg) scale(0.92)', offset: 0.4 },
+            { transform: 'rotate(-3deg)' },
+          ]
+        : [{ transform: 'rotate(1deg) scale(1.14)' }, { transform: 'rotate(-3deg) scale(1)' }],
+      { duration: sank ? 300 : 220 },
     );
   }
 
@@ -268,7 +298,9 @@ export class RewardsView implements Rewards {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
       this.rest();
     }
-    for (const k of [this.smile, this.frown, this.impactPop, ...Object.values(this.pops)]) {
+    this.sank = false;
+    const kinds = [this.smile, this.frown, this.impactPop, this.thumpPop];
+    for (const k of [...kinds, ...Object.values(this.pops)]) {
       for (const a of k.actors) this.stop(a);
     }
   }

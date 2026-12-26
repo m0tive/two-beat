@@ -5,7 +5,7 @@
 import type { ChartWord } from '../m0/types.ts';
 import { splitWord } from '../m0/ui/stageLayout.ts';
 import { Burst } from './rays.ts';
-import { SIDE_SCALE, slotPose, type Slot, type WordPos } from './wordTrio.ts';
+import { goldGoes, SIDE_SCALE, slotPose, type Slot, type WordPos } from './wordTrio.ts';
 
 export interface WordCard {
   /** The word's place in the script: the same key is the same card, wherever it has moved. */
@@ -14,6 +14,10 @@ export interface WordCard {
   word: ChartWord;
   /** An impact word that was given real emphasis. */
   leaned: boolean;
+  /** A soft word that was thumped. */
+  thumped: boolean;
+  /** An impact word graded without impact. */
+  missed: boolean;
 }
 
 /** What to draw: the cards, or a small prompt, or (all null) nothing. */
@@ -30,6 +34,12 @@ const SLOTS = ['prev', 'now', 'next'] as const;
 /** Three on screen, one leaving, and spares for words that come faster than the slide. */
 export const POOL = 6;
 
+/** A short sharp shake, dying away. */
+const SHAKE: Keyframe[] = [0, -16, 15, -13, 11, -8, 5, -2, 0].map((x) => ({
+  transform: `translateX(${x}px) rotate(${x * 0.6}deg)`,
+}));
+const SHAKE_MS = 350;
+
 interface Card {
   el: HTMLElement;
   say: HTMLElement;
@@ -38,6 +48,8 @@ interface Card {
   key: string | null;
   slot: Slot;
   leaned: boolean;
+  thumped: boolean;
+  shaking: Animation | null;
   /** The card's own size, read when its word is set. */
   w: number;
   h: number;
@@ -73,7 +85,8 @@ export class WordView {
       el.dataset.slot = 'past';
       const burst = new Burst(root.ownerDocument);
       root.append(burst.el, el);
-      return { el, say, word, burst, key: null, slot: 'past', leaned: false, w: 0, h: 0, left: 0 };
+      const flags = { leaned: false, thumped: false, shaking: null };
+      return { el, say, word, burst, key: null, slot: 'past', ...flags, w: 0, h: 0, left: 0 };
     });
   }
 
@@ -111,6 +124,12 @@ export class WordView {
         c.leaned = want.leaned;
         if (c.leaned) this.shine(c, want.word.text);
       }
+      if (c.thumped !== want.thumped) {
+        c.thumped = want.thumped;
+        if (c.thumped && !this.stillness()) this.shake(c);
+      }
+      // Never taken off here: it stays off as the card slides away.
+      if (goldGoes(slot, want.missed)) c.el.classList.add('missed');
       if (slot === 'now') current = c;
     }
     const waiting = s.waiting ? current : null;
@@ -130,6 +149,14 @@ export class WordView {
     });
   }
 
+  /** On the paper inside the card, whose transform is free of the slide. */
+  private shake(c: Card): void {
+    c.shaking = c.say.animate?.(SHAKE, { duration: SHAKE_MS }) ?? null;
+    if (!c.shaking) return;
+    c.el.classList.add('shaking');
+    c.shaking.onfinish = () => c.el.classList.remove('shaking');
+  }
+
   /** A free card takes the word and is put where it slides in from, ready to move. */
   private enter(want: WordCard, slot: 'prev' | 'now' | 'next'): Card {
     let c = this.cards[0] as Card;
@@ -137,7 +164,12 @@ export class WordView {
       if (x.key === null && (c.key !== null || x.left < c.left)) c = x;
     }
     c.key = want.key;
-    c.leaned = false;
+    c.leaned = c.thumped = false;
+    c.shaking?.cancel();
+    // A reused card has its gold back at once: only the going is a transition.
+    c.el.classList.remove('shaking', 'missed');
+    // A soft word is small and light, so it is seen coming too.
+    c.el.classList.toggle('soft', want.word.soft === true);
     // An impact word's card has a gold edge, so it is seen coming.
     c.el.classList.toggle('chosen', want.word.impact === true);
     c.burst.stop();
@@ -171,6 +203,10 @@ export class WordView {
 
   /** Off the screen on its own side, and free to be used again. */
   private leave(c: Card): void {
+    // A card still shaking is seen to the end of it before it slides off: the grade often comes just
+    // before the next word does.
+    const at = c.shaking?.playState === 'running' ? Number(c.shaking.currentTime) : SHAKE_MS;
+    c.el.style.transitionDelay = `${Math.max(0, SHAKE_MS - at)}ms`;
     this.move(c, c.slot === 'next' ? 'ahead' : 'past');
     c.key = null;
     c.left = ++this.leavings;
@@ -184,7 +220,9 @@ export class WordView {
       c.el.style.transition = c.burst.el.style.transition = 'none';
       c.el.style.opacity = c.burst.el.style.opacity = '0';
       c.burst.stop();
+      c.shaking?.cancel();
       c.key = null;
+      c.el.classList.remove('shaking');
       c.el.classList.remove('waiting');
     }
     this.waiting = null;

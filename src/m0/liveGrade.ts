@@ -10,6 +10,7 @@
 // the same onset (onset sharing); emphasis ("leaned") is judged against the line so far, so it can
 // differ from the final line-wide judgement.
 import type { LevelFrame, Onset } from '../audio/api.ts';
+import type { SyllableMeasure } from './emphasis.ts';
 import { scoreTake } from './score.ts';
 import type { ChartLine, LiveGrade, PacedTiming, ScoreParams, TakeInput } from './types.ts';
 
@@ -59,6 +60,8 @@ export function wordFinalAt(
 export class LiveGrader {
   private readonly done = new Set<number>();
   readonly grades: LiveGrade[] = [];
+  /** The syllable measures behind the latest grades: the line as said so far. */
+  measured: readonly SyllableMeasure[] = [];
 
   constructor(private readonly setup: LiveSetup) {}
 
@@ -77,6 +80,7 @@ export class LiveGrader {
     const { from } = this.setup;
     const frames = data.frames.filter((f) => f.t >= from && f.t <= now);
     const onsets = data.onsets.filter((o) => o.t >= from && o.t <= now);
+    const measured: SyllableMeasure[] = [];
     const s = scoreTake(
       {
         line,
@@ -89,7 +93,9 @@ export class LiveGrader {
         ...(data.paced ? { paced: data.paced } : {}),
       },
       this.setup.params,
+      measured,
     );
+    this.measured = measured;
     const out: LiveGrade[] = [];
     for (const i of ready) {
       this.done.add(i);

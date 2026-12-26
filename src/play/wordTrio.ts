@@ -60,6 +60,13 @@ export interface Pose {
   opacity: number;
 }
 
+/** An impact word that visibly failed: graded, and no impact earned (or none could be measured). */
+export const impactMissed = (chosen: boolean, graded: boolean, earned: boolean): boolean =>
+  chosen && graded && !earned;
+
+/** Its card loses the gold edge once it is on the left, not before. */
+export const goldGoes = (slot: Slot, missed: boolean): boolean => missed && slot === 'prev';
+
 export const SIDE_SCALE = { prev: 0.46, next: 0.42 };
 /** A small card sits about this far from the screen's edge (to its centre, px)... */
 const SIDE_INSET = 66;

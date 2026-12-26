@@ -15,6 +15,7 @@ import { scoreTake } from '../m0/score.ts';
 import type { Calibration, ChartLine, Grade, ScoreParams, TakeScore } from '../m0/types.ts';
 import { holdForWindow, type HoldInterval } from '../m0/ui/runLogic.ts';
 import { TAIL_S } from '../m0/ui/stageLayout.ts';
+import { noteVoice, type VoiceNote } from './thump.ts';
 
 export type Phase = 'idle' | 'armed' | 'speaking' | 'done';
 
@@ -63,6 +64,8 @@ export interface ResultWord {
   grade: Grade | null;
   /** An impact word's emphasis, taken the same way; null if not measured or not an impact word. */
   impact: boolean | null;
+  /** A soft word said too loud and too high (only ever judged live). */
+  thumped?: true;
 }
 
 export interface ResultLine {
@@ -141,6 +144,8 @@ export interface GradedWord {
   word: number;
   grade: Grade;
   impact: boolean | null;
+  /** For an impact or soft word: how loud and high it was. */
+  voice?: VoiceNote;
 }
 
 export class Performance {
@@ -198,6 +203,11 @@ export class Performance {
   /** An impact word was given real emphasis, live. */
   impactOf(line: number, word: number): boolean {
     return this.grades[line]?.[word]?.impact === true;
+  }
+
+  /** A soft word was thumped, live. */
+  thumpedOf(line: number, word: number): boolean {
+    return this.grades[line]?.[word]?.voice?.soft?.thumped === true;
   }
 
   /** Where the current line's frames (and audio) begin. */
@@ -409,8 +419,12 @@ export class Performance {
       for (const g of fresh) {
         const chosen = seg.line.words[g.word]?.impact;
         const impact = chosen ? (g.leaned ?? null) : null;
-        const got = { line: seg.index, word: g.word, grade: g.grade, impact };
+        const got: GradedWord = { line: seg.index, word: g.word, grade: g.grade, impact };
         (this.grades[seg.index] ??= [])[g.word] = got;
+        const hit = (k: number) => (this.gradeOf(seg.index, k) ?? 'miss') !== 'miss';
+        const voice = noteVoice(seg.line.words, seg.grader.measured, seg.index, g.word, hit);
+        if (voice && chosen) voice.earned = impact;
+        if (voice) got.voice = voice;
         this.graded.push(got);
         this.view.gradedLine = seg.index;
         this.view.gradedWord = g.word;
@@ -454,7 +468,11 @@ export class Performance {
         take: scores[i] ?? null,
         words: l.words.map((w, k) => {
           const live = this.grades[i]?.[k];
-          if (live) return { text: w.text, grade: live.grade, impact: live.impact };
+          if (live) {
+            const got: ResultWord = { text: w.text, grade: live.grade, impact: live.impact };
+            if (live.voice?.soft?.thumped) got.thumped = true;
+            return got;
+          }
           const s = scores[i]?.words[k];
           const grade = s && s.reason !== 'not reached' ? s.grade : null;
           const impact = grade && w.impact ? (scores[i]?.emphasis?.leaned[k] ?? null) : null;

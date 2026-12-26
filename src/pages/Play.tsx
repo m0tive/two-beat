@@ -66,6 +66,7 @@ import { ReviewOverlay } from '../play/ReviewOverlay.tsx';
 import { useReview } from '../play/useReview.ts';
 import { useGameMic } from '../play/useGameMic.ts';
 import { WordView } from '../play/wordView.ts';
+import { lastSoftText, voicesText } from '../play/thump.ts';
 
 function glRenderer(r: StageRenderer | null): string {
   try {
@@ -201,6 +202,8 @@ export default function Play() {
   const rewardsRef = useRef<HTMLDivElement>(null);
   /** The word check's state, for the Debug panel. */
   const [checkLine, setCheckLine] = useState('Word check: off');
+  /** The debug panel's soft word lines: new with each impact or soft word judged, never stored. */
+  const [voiceLines, setVoiceLines] = useState(() => [lastSoftText([]), voicesText([])]);
   const mic = useGameMic((engine, floorDb) =>
     play().attach(engine, () =>
       performanceSetup(
@@ -272,9 +275,12 @@ export default function Play() {
     const root = rewardsRef.current;
     if (!ready || !root) return;
     const rewards = new RewardsView(root, reducedMotion);
-    play().score.show = rewards;
+    const { score } = play();
+    score.show = rewards;
+    score.onVoice = () => setVoiceLines([lastSoftText(score.voices), voicesText(score.voices)]);
     return () => {
-      play().score.show = null;
+      score.show = null;
+      score.onVoice = () => undefined;
       rewards.dispose();
     };
   }, [play, ready]);
@@ -776,6 +782,11 @@ export default function Play() {
             <div className="stage-debug-row">
               <span>{checkLine}</span>
             </div>
+            {voiceLines.map((text, i) => (
+              <div key={i} className="stage-debug-row">
+                <span className="stage-debug-text">{text}</span>
+              </div>
+            ))}
             <div className="stage-debug-row">
               <span>{groupLine}</span>
             </div>

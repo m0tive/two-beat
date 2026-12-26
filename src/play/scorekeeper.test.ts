@@ -40,6 +40,7 @@ function rig(ready = true) {
   const show = {
     word: vi.fn(),
     impact: vi.fn(),
+    thump: vi.fn(),
     mask: vi.fn(),
     total: vi.fn(),
     step: vi.fn(),
@@ -132,5 +133,24 @@ describe('scorekeeper', () => {
     expect(listening()).toBe(false);
     expect(show.clear).toHaveBeenCalled();
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('soft words', () => {
+  it('shows every thump and settles on the ticket total, also when the floor swallowed one', () => {
+    const { perf, show, keeper, follow, result } = rig();
+    const soft = { against: 'not', db: 5, st: 3, thumped: true };
+    const voice = { line: 0, text: 'to', level: { db: -10, st: 5 }, soft };
+    const word = { line: 0, grade: 'miss' as const, impact: null };
+    perf.graded.push({ ...word, word: 4, voice });
+    follow(1);
+    expect(show.total).toHaveBeenLastCalledWith(0);
+    perf.graded.push({ ...word, word: 5, grade: 'perfect' });
+    perf.graded.push({ ...word, word: 6, voice });
+    follow(2);
+    expect(show.thump).toHaveBeenCalledTimes(2);
+    expect(show.total).toHaveBeenLastCalledWith(2);
+    expect(keeper.voices).toHaveLength(2);
+    expect(keeper.settle(result(1)).points.total).toBe(2);
   });
 });

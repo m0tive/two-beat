@@ -17,7 +17,7 @@
 //   word, and still holding at the end, are perfect; only late presses and early releases are graded
 //   (holdPerfectMs/holdGoodMs). Never pressed is a miss.
 import type { LevelFrame, Onset } from '../audio/api.ts';
-import { EMPHASIS, scoreEmphasis } from './emphasis.ts';
+import { EMPHASIS, scoreEmphasis, type SyllableMeasure } from './emphasis.ts';
 import type {
   ChartLine,
   ChartWord,
@@ -196,7 +196,12 @@ interface Draft {
   matched: number;
 }
 
-export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
+/** `measured` is passed on to scoreEmphasis. */
+export function scoreTake(
+  input: TakeInput,
+  params: ScoreParams,
+  measured?: SyllableMeasure[],
+): TakeScore {
   const { line, t0, frames, calibration, paced } = input;
   const micOffsetMs = calibration.micOffsetMs;
   const off = micOffsetMs / 1000;
@@ -354,16 +359,19 @@ export function scoreTake(input: TakeInput, params: ScoreParams): TakeScore {
   const said = words.map(
     (w) => !['not reached', 'prompted', 'not held', 'silent'].includes(w.reason),
   );
-  const emphasis = scoreEmphasis({
-    line,
-    spans: geos,
-    said,
-    frames,
-    onsets,
-    thresholdDb: threshold,
-    held,
-    weight,
-  });
+  const emphasis = scoreEmphasis(
+    {
+      line,
+      spans: geos,
+      said,
+      frames,
+      onsets,
+      thresholdDb: threshold,
+      held,
+      weight,
+    },
+    measured,
+  );
   const score =
     reached.length > 0 && emphasis.used && emphasis.score !== null && weight > 0
       ? Math.round(100 * ((1 - weight) * timingFrac + (weight * emphasis.score) / 100))

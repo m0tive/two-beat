@@ -14,6 +14,10 @@ describe('made-up lines', () => {
         expect(chosen.length).toBeGreaterThanOrEqual(1);
         expect(chosen.length).toBeLessThanOrEqual(3);
         expect(words[0]?.impact).toBeUndefined();
+        const soft = words.filter((w) => w.soft);
+        expect(soft.map((w) => w.text.toLowerCase())).toEqual(
+          l.text.startsWith('But where') ? [] : ['the'],
+        );
         const beats = words.flatMap((w) => w.syllables);
         expect(beats.map((s) => s.stressed)).toEqual(
           Array.from({ length: 10 }, (_, i) => i % 2 === 1),

@@ -22,14 +22,15 @@ type Pool = keyof typeof POOLS;
 const IMPACT_POOLS: ReadonlySet<Pool> = new Set(['N', 'V', 'D']);
 const IMPACT_PER_LINE = 3;
 
-/** Capitals in brackets are dealt from the pools; the rest is said as it is, stresses in capitals. */
+/** Capitals in brackets are dealt from the pools; the rest is said as it is, stresses in capitals.
+ *  _ marks a soft word, after a dealt impact word; at most one a shape. */
 const SHAPES = [
-  'the [A] [N] will [V] the [A] [N].',
-  'to-DAY the [N] has [D] the [A] [N].',
-  'so [V] the [A] [N] and [V] the [N]!',
-  'the [N] is [P] be-SIDE the [A] [N].',
+  'the [A] [N] will [V] _the [A] [N].',
+  'to-DAY the [N] has [D] _the [A] [N].',
+  'so [V] _the [A] [N] and [V] the [N]!',
+  'the [N] is [P] be-SIDE _the [A] [N].',
   'but WHERE is NOW the [A] [N] to-NIGHT?',
-  'i SAW the [N] who [D] the [A] [N].',
+  'i SAW the [N] who [D] _the [A] [N].',
 ] as const;
 
 export const RANDOM_LINES = 4;
@@ -57,7 +58,7 @@ export function randomLines(random: () => number = Math.random): LineSource[] {
         const star = IMPACT_POOLS.has(pool) && impacts++ < IMPACT_PER_LINE ? '*' : '';
         return star + [first.toUpperCase(), ...rest].join('-');
       });
-      const plain = marked.replace(/[-*]/g, '').toLowerCase();
+      const plain = marked.replace(/[-*_]/g, '').toLowerCase();
       return {
         speaker: SPEAKER,
         text: (plain.charAt(0).toUpperCase() + plain.slice(1)).replace(/\bi\b/g, 'I'),

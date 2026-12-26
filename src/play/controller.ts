@@ -11,7 +11,7 @@ import {
 } from './performance.ts';
 import { Scorekeeper, type Settled } from './scorekeeper.ts';
 import type { WordCard, WordsState, WordView } from './wordView.ts';
-import { wordTrio, type WordPos } from './wordTrio.ts';
+import { impactMissed, wordTrio, type WordPos } from './wordTrio.ts';
 
 export const PROMPT_FIRST = 'Hold Speak and say the first word';
 export const PROMPT_LEFT = 'You left the page, so that one did not count';
@@ -205,12 +205,17 @@ export class PlayController {
 
   private card(pos: WordPos | null): WordCard | null {
     const word = pos && this.setup?.lines[pos.line]?.words[pos.word];
-    return word ? { key: `${pos.line}.${pos.word}`, pos, word, leaned: false } : null;
+    const flags = { leaned: false, thumped: false, missed: false };
+    return word ? { key: `${pos.line}.${pos.word}`, pos, word, ...flags } : null;
   }
 
   /** Grades come in late, often after the word has moved on. */
   private graded(card: WordCard | null): WordCard | null {
-    if (card) card.leaned = this.perf?.impactOf(card.pos.line, card.pos.word) ?? false;
+    if (!card) return card;
+    card.leaned = this.perf?.impactOf(card.pos.line, card.pos.word) ?? false;
+    card.thumped = this.perf?.thumpedOf(card.pos.line, card.pos.word) ?? false;
+    const graded = (this.perf?.gradeOf(card.pos.line, card.pos.word) ?? null) !== null;
+    card.missed = impactMissed(card.word.impact === true, graded, card.leaned);
     return card;
   }
 }

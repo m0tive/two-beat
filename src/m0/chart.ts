@@ -26,6 +26,7 @@ export interface ParsedWord {
   text: string;
   syllables: ParsedSyllable[];
   impact?: true;
+  soft?: true;
 }
 export interface ParsedLine {
   speaker: string;
@@ -54,9 +55,12 @@ export function parseLine(src: LineSource): ParsedLine {
   const words = display.map((text, i): ParsedWord => {
     const marked = groups[i] ?? '';
     const impact = marked.startsWith('*');
-    const group = impact ? marked.slice(1) : marked;
-    if (group.includes('*')) {
-      throw new Error(`Line "${src.text}": * goes at the start of a word's group ("${marked}")`);
+    const soft = marked.startsWith('_');
+    const group = impact || soft ? marked.slice(1) : marked;
+    if (/[*_]/.test(group)) {
+      throw new Error(
+        `Line "${src.text}": one mark, * or _, at the start of a word's group ("${marked}")`,
+      );
     }
     const parts = group.split('-').filter((p) => p.length > 0);
     if (parts.length === 0) {
@@ -67,8 +71,14 @@ export function parseLine(src: LineSource): ParsedLine {
     if (impact && !syllables.some((s) => s.stressed)) {
       throw new Error(`Line "${src.text}": impact word "${text}" has no stressed syllable`);
     }
-    return { text, syllables, ...(impact ? { impact } : {}) };
+    return { text, syllables, ...(impact ? { impact } : {}), ...(soft ? { soft } : {}) };
   });
+  // A soft word is judged against an impact word already said.
+  const first = words.findIndex((w) => w.impact);
+  const early = words.find((w, i) => w.soft && (first < 0 || i < first));
+  if (early) {
+    throw new Error(`Line "${src.text}": soft word "${early.text}" has no impact word before it`);
+  }
   return { speaker: src.speaker, text: src.text, words };
 }
 
@@ -108,6 +118,7 @@ export function buildLine(src: LineSource, timing: TimingOptions): ChartLine {
       end: start,
       phrase,
       ...(pw.impact ? { impact: pw.impact } : {}),
+      ...(pw.soft ? { soft: pw.soft } : {}),
     });
     const kind = restKind(pw.text);
     if (kind) {
@@ -140,22 +151,22 @@ export const HAMLET: Chart = {
     {
       speaker: H,
       text: 'To be, or not to be, that is the question:',
-      syllables: 'to *BE or *NOT to BE that IS the *QUES-tion',
+      syllables: 'to *BE or *NOT _to BE that IS the *QUES-tion',
     },
     {
       speaker: H,
       text: "Whether 'tis nobler in the mind to suffer",
-      syllables: "WHETH-er 'tis *NO-bler IN the *MIND to *SUF-fer",
+      syllables: "WHETH-er 'tis *NO-bler IN _the *MIND _to *SUF-fer",
     },
     {
       speaker: H,
       text: 'The slings and arrows of outrageous fortune,',
-      syllables: 'the *SLINGS and *AR-rows OF *out-RA-geous FOR-tune',
+      syllables: 'the *SLINGS _and *AR-rows OF *out-RA-geous FOR-tune',
     },
     {
       speaker: H,
       text: 'Or to take arms against a sea of troubles',
-      syllables: 'or TO take *ARMS a-GAINST a *SEA of *TROU-bles',
+      syllables: 'or TO take *ARMS a-GAINST _a *SEA _of *TROU-bles',
     },
     {
       speaker: H,

@@ -35,6 +35,16 @@ describe('points', () => {
     expect(p.sum([true, false])).toEqual({ total: 0, max: 24 });
   });
 
+  it('takes 1 for a soft word thumped, once, never below zero, leaving the most as it was', () => {
+    const p = new Points(plain(3));
+    expect(p.thump(0, 0)).toBe(true);
+    expect(p.total).toBe(0);
+    p.word(0, 1, 'perfect');
+    expect(p.thump(0, 1)).toBe(true);
+    expect(p.thump(0, 1)).toBe(false);
+    expect(p.sum([true])).toEqual({ total: 2, max: 9 });
+  });
+
   it('gives 2 for an impact word said big, whatever its timing, once', () => {
     const p = new Points([[true, true, true, false]]);
     expect(p.word(0, 0, 'miss', true)).toEqual({ hit: 0, impact: 2 });
