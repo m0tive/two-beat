@@ -25,7 +25,7 @@ import {
   type Label,
   type WordsReport,
 } from '../words/report.ts';
-import { compare } from '../words/textRule.ts';
+import { compare, lettersAlike } from '../words/textRule.ts';
 import type { StageInfo } from '../words/WordsStage.tsx';
 import '../words/words.css';
 
@@ -240,6 +240,7 @@ export default function Words() {
         line: held.line,
         heard: r.text,
         percent: Math.round(alike * 100),
+        lettersPercent: Math.round(lettersAlike(held.line, r.text) * 100),
         pass,
         label: null,
         audioSeconds: Math.round(audioSeconds * 100) / 100,
@@ -290,7 +291,7 @@ export default function Words() {
     );
 
   const report = (): WordsReport => ({
-    schemaVersion: 1,
+    schemaVersion: 2,
     app: 'two-beat-words',
     buildTime: BUILD.builtAt,
     commit: BUILD.commit,
@@ -425,7 +426,7 @@ export default function Words() {
           {last && step !== 'checking' && (
             <section className="card" aria-live="polite">
               <p className={`words-verdict ${last.pass ? 'pass' : 'fail'}`}>
-                {last.pass ? 'Pass' : 'Fail'}: {last.percent}% of letters alike
+                {last.pass ? 'Pass' : 'Fail'}: {last.percent}% of sounds alike
               </p>
               <p className="words-heard">Heard: {last.heard ? `“${last.heard}”` : 'nothing'}</p>
               <p>

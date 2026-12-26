@@ -17,7 +17,10 @@ export interface Go {
   n: number;
   line: string;
   heard: string;
+  /** How alike the sounds are; decides pass. */
   percent: number;
+  /** How alike the spellings are, for comparison. */
+  lettersPercent: number;
   pass: boolean;
   label: Label | null;
   audioSeconds: number;
@@ -59,7 +62,7 @@ export function tally(goes: readonly Pick<Go, 'label' | 'pass'>[]): Tally {
 }
 
 export interface WordsReport {
-  schemaVersion: 1;
+  schemaVersion: 2;
   app: 'two-beat-words';
   buildTime: string;
   commit: string;

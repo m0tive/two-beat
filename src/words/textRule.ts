@@ -1,7 +1,8 @@
-// "Did they say the words?": compare only the letters of what was heard and what was expected.
-// The level was chosen offline (notes/word-matching.md) to reject very few honest lines.
+// "Did they say the words?": compare the rough sounds of what was heard and what was expected.
+// The level was chosen offline to reject very few honest lines: about 2% of those it was chosen on.
+import { sounds } from './sounds.ts';
 
-export const PASS_LEVEL = 0.294;
+export const PASS_LEVEL = 0.385;
 
 /** Lowercase a-z and apostrophes, no spaces. */
 export function letters(text: string): string {
@@ -30,9 +31,14 @@ export function editDistance(a: string, b: string): number {
   return row[b.length] as number;
 }
 
+/** 1 for the same, 0 for nothing in common. */
+const likeness = (a: string, b: string) => 1 - editDistance(a, b) / Math.max(1, a.length, b.length);
+
+/** The older score, by spelling: still reported, to set beside the sounds. */
+export const lettersAlike = (expected: string, heard: string) =>
+  likeness(letters(expected), letters(heard));
+
 export function compare(expected: string, heard: string): { alike: number; pass: boolean } {
-  const a = letters(expected);
-  const b = letters(heard);
-  const alike = 1 - editDistance(a, b) / Math.max(1, a.length, b.length);
+  const alike = likeness(sounds(expected), sounds(heard));
   return { alike, pass: alike >= PASS_LEVEL };
 }

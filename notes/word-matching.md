@@ -7,6 +7,7 @@ _An investigation of its own, separate from the milestones in DESIGN §17. Nothi
 Today "la la la" in time scores well: the game hears rhythm, loudness, pitch and length, not words. We want a rough check that the player said something like the line. **Approximate matching, not transcription.** The game always knows the expected line.
 
 - Rejecting someone who said the right words (accent, silly voice) is much worse than letting nonsense through. In doubt, the check does nothing.
+- **Lines not in English are not checked.** The model only knows English. A scene marks its Latin or French lines, or phrases like "Et tu, Brute?", and the word check skips them; timing and big syllables still score. A model for several languages would probably be too big.
 - Judge a line, not single words. The result can come at the end of the line or with the review.
 - The voice stays on the phone, so "nothing is recorded or sent" stays true.
 - Smallest model that works. Suggested limit about 7 MB in all, loaded in the background after the stage. The game is 0.45 MB compressed today (measured).
@@ -73,7 +74,22 @@ sanoASR 2M, offline, December 2026. 186 speakers; pass levels chosen on 93 and j
 - All 8 normal goes passed (59 to 100% of letters alike), and so did the silly voice (70%). Nonsense was caught (21%). **A wrong line passed (32%).**
 - It mixes up words that sound alike (witch/which, knight/night, to/two), which costs honest players letters. **Comparing sounds instead of letters** separates the goes better: honest 65 to 100%, wrong line 19%, nonsense 4%.
 - On the offline test's 442 held-out honest lines: sounds with a pass level of 25% rejects 1.4% and catches 97% of wrong lines; letters at 29.4%, as now, 2.0% and 96%; letters at 35%, 3.4% and 99%. The 25% was picked after seeing these results, so it needs fresh voices to confirm. Nearly all rejections are hesitant second-language conversation.
-- That test used a pronunciation dictionary (3.5 MB unpacked), too big to ship. A few spelling-to-sound rules might do; untested.
+- **Ten goes in deliberately bad accents (French, American and others): all passed,** the lowest at 30% of letters alike. So the pass level must stay low: 35% of letters would have failed one of them. By sound (dictionary) they score 31 to 96%, and the right line beat every other line tried in 10 of 10 (by letters, 9 of 10). "Is it closest to the right line?" may be a useful extra test for wrong lines.
+- Memory grows with the longest line said: 125 MB after a 13 s one, which took 1.0 s to check.
+- That test used a pronunciation dictionary (3.5 MB unpacked), too big to ship, so the page uses small spelling-to-sound rules instead, see below.
+
+**Comparing by sound, now on the test page (`src/words/sounds.ts`):** about 130 lines of rules, 1.2 kB compressed, with only two vowel sounds, as recognition and accents blur vowels. Rules and level were chosen on one half of the speakers and judged on the other (442 honest lines):
+
+| Rule                      | Honest rejected | Wrong line | Repeated syllable | "La la la" | Shuffled | Humming |
+| ------------------------- | --------------- | ---------- | ----------------- | ---------- | -------- | ------- |
+| Letters, 29.4%            | 9               | 96%        | 94%               | 100%       | 67%      | 86%     |
+| **Sounds, 38.5% (used)**  | 9               | 99%        | 97%               | 100%       | 74%      | 93%     |
+| Sounds, 42%               | 12              | 100%       | 98%               | 100%       | 81%      | 95%     |
+| Dictionary, 25%           | 6               | 97%        | 94%               | 99%        | 67%      | 85%     |
+
+- So it catches more for the same honest rejections, but rejects slightly more in loud noise (45 against 38 when the noise is 10 dB below the voice).
+- The ten bad-accent goes, which the rules were not built on, score 44 to 100%: all pass. The wrong line that got through before scores 38% and now just fails.
+- **Closest-line check** (tried on the choosing half only, against 20 other lines): asking that the right line also beats every other line rejects 0.7% of honest lines and catches 94% of wrong ones by itself. Adding it to a lower pass level was no clear gain, so it is not built.
 
 **Where the model lives:** in [two-beat-models](https://github.com/m0tive/two-beat-models), served by its own GitHub Pages site and fetched by the player's browser from there. It stays out of this repo's history; the page checks size and SHA-256.
 

@@ -205,6 +205,8 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 | *Hamlet*: "To be or not to be", first ~12 lines | speak, poses, scansion (11-syllable line with an extra unstressed ending); Yorick's skull as a deliberate wrong-scene joke | 1 |
 | *A Midsummer Night's Dream* 5.1: Pyramus and Thisbe's deaths | everything: entrances, stab poses on the beat, Moonshine's exit, role switch | 1–2 (later 3) |
 
+**Latin and French scenes (ideas; check the text against a proper edition):** *Henry V* 3.4, Katherine's English lesson, mostly in French; *The Taming of the Shrew* 3.1, courting by pretending to translate Latin; *The Merry Wives of Windsor* 4.1, the Latin lesson. Short and silly, good for two or a few players. If the word check is ever used, such lines are marked and skipped (`notes/word-matching.md`).
+
 ### Reference readings
 - **LibriVox** (recordings released into the public domain) as the primary free source.
 - **Forced alignment** turns text + audio into timings automatically:

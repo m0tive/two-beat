@@ -71,12 +71,13 @@ Working list of development threads. Milestones and their goals are in [DESIGN.m
 Separate from the milestones, and blocks none of them. Findings, sizes and licences: `notes/word-matching.md`.
 
 - **Done:** offline accuracy test of the smallest speech model (2.6 MB). Promising: about 2% of honest lines rejected, most nonsense caught, no read accent clearly worse.
-- **Phone trial, first goes done** (`#/words`, Firefox for Android): checks take under 0.8 s, with no stutter in one go with the stage on; 10 of 10 honest goes passed, nonsense was caught, one wrong line got through. Still to test: a whole scene with the full-size stage, more silly voices, more cheating, more people.
-- **Next, if the owner agrees:** compare by sound rather than spelling, with small spelling-to-sound rules, not a dictionary. Check offline first, then on the test page.
+- **Phone trial, first goes done** (`#/words`, Firefox for Android): checks take 1 s or less, with no stutter in one go with the stage on; 20 of 20 honest goes passed, 11 of them in silly voices or bad accents, nonsense was caught, one wrong line got through (by spelling). Still to test: a whole scene with the full-size stage, more cheating, more people.
+- **Comparing by sound, not spelling:** built and on the test page, pass level 38.5%. All 20 honest goes so far would pass, and both cheats fail, one only just. Needs fresh goes on a phone.
 - **Then:**
   1. our own small runtime (about 3 MB in all), which only has to transcribe;
   2. a silent trial in the Debug panel, with no effect on scores;
-  3. let a clear failure cost points or earn a heckle.
+  3. a mark in the scene data for lines that are not in English, which the check skips (needed before any such scene);
+  4. let a clear failure cost points or earn a heckle.
 - **If real voices fail it:** try the 6.7 MB model, then NVIDIA's 14 MB one (trained on more varied speech, but over the size limit).
 - The no-model syllable pattern check catches "la la la" but not wrong lines, and rejects more honest ones: not a judge, but still an idea for the puppets' mouths.
 - Could ask the makers of sanoASR to settle the licence of their 0.11 MB runtime.
