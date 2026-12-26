@@ -64,6 +64,8 @@ sanoASR 2M, offline, December 2026. 186 speakers; pass levels chosen on 93 and j
 
 **Phone test page:** `#/words` (`src/words/`), linked from nowhere in the game. It runs the model in a worker with ONNX Runtime Web, and keeps no audio. On 126 clips it made the same pass or fail decisions as the Python test. Download 6.3 MB compressed: 3.4 MB of model and 2.9 MB of runtime.
 
+**First phone load (Firefox 162, Android 16):** it loads, with no errors. First visit 17.4 s: 14.8 s fetching and checking the files, 2.6 s starting the model. The runtime's own memory was 35 MB; the browser's total is not known. No lines spoken yet.
+
 **Where the model lives:** in [two-beat-models](https://github.com/m0tive/two-beat-models), served by its own GitHub Pages site and fetched by the player's browser from there. It stays out of this repo's history; the page checks size and SHA-256.
 
 **Not shown yet:** a real person trying to cheat, real silly voices, any phone. The nonsense was made by machine, most audio was clean, and many variants were tried.
