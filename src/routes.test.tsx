@@ -35,6 +35,13 @@ describe('routes', () => {
     expect(html).toContain('href="/m0"');
   });
 
+  it('lazy-loads the word test at /words and links it from nowhere', () => {
+    const route = matchRoutes(routes, '/words')?.at(-1)?.route;
+    expect(typeof route?.lazy).toBe('function');
+    const router = createMemoryRouter(routes, { initialEntries: ['/'] });
+    expect(renderToString(<RouterProvider router={router} />)).not.toContain('/words');
+  });
+
   it('sends old /m1 links to the game, query and all', () => {
     expect((leafElement('/m1') as { type: unknown }).type).toBe(OldStageLink);
     const location = { pathname: '/m1', search: '?cast=bear&beam=off', hash: '' };

@@ -23,6 +23,11 @@ export const routes: RouteObject[] = [
         path: '/play',
         lazy: async () => ({ Component: (await import('./pages/Play.tsx')).default }),
       },
+      // A test page for the word check, linked from nowhere. Lazy: its runtime is large.
+      {
+        path: '/words',
+        lazy: async () => ({ Component: (await import('./pages/Words.tsx')).default }),
+      },
       // Where the stage lived while it was a prototype.
       { path: '/m1', element: <OldStageLink /> },
       { path: '*', element: <Navigate to="/" replace /> },

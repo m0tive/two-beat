@@ -21,6 +21,7 @@ It's a niche, weird indie game, not a mass-market one. A secondary audience is t
 6. **Curtain call.** The review (the machine score), the applause (player awards), and an optional replay.
 
 ## 3. Players and modes
+- **Where it is played:** mostly somewhere private, where people feel comfortable reading lines aloud to their phone (owner). "Party" describes the mood, not a loud room: do not design around noisy places unless play shows it matters.
 - **1–4 players**; 2 is the sweet spot. Scenes declare a supported range (`@players 1-4`).
 - **Together:** players are in the same room. No voice is relayed between phones.
 - **Apart:** players are remote. Push-to-talk voice between phones.

@@ -1,0 +1,103 @@
+/* The word check's test page (#/words). */
+.words-page {
+  padding-bottom: calc(150px + env(safe-area-inset-bottom));
+}
+
+.words-line {
+  margin: 4px 0 10px;
+  font-family: var(--font-marker);
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+
+.words-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.words-row .btn {
+  flex: 1 1 auto;
+  padding: 8px 10px;
+}
+
+.words-switch {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 6px;
+}
+
+.words-switch input {
+  width: 24px;
+  height: 24px;
+}
+
+.words-stage {
+  position: relative;
+  height: 45dvh;
+  margin: 0 -14px 18px;
+}
+
+.words-stage-wait {
+  position: absolute;
+  top: 40%;
+  width: 100%;
+  text-align: center;
+  color: var(--paper);
+}
+
+.words-page progress {
+  width: 100%;
+  height: 20px;
+}
+
+.words-verdict {
+  margin: 0 0 6px;
+  font-family: var(--font-marker);
+  font-size: 1.6rem;
+}
+
+.words-verdict.pass {
+  color: var(--ok-text);
+}
+
+.words-verdict.fail {
+  color: var(--bad-text);
+}
+
+.words-heard {
+  overflow-wrap: anywhere;
+}
+
+.words-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+
+.words-table th:first-child {
+  text-align: left;
+}
+
+.words-table th,
+.words-table td {
+  padding: 2px 4px;
+  border-bottom: 1px solid rgba(30, 27, 24, 0.2);
+}
+
+.words-error {
+  color: var(--bad-text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* The game's Speak bar, held to the bottom of a scrolling page. */
+.play-speak.words-speak {
+  position: fixed;
+  right: max(18px, calc(50vw - 262px));
+  left: max(14px, calc(50vw - 266px));
+  height: 92px;
+}

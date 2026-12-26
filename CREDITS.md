@@ -11,7 +11,13 @@ Public-domain material needs no credit, but we give it anyway.
 - **Permanent Marker**, Copyright 2010 Font Diner, Inc., [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), via [`@fontsource/permanent-marker`](https://fontsource.org/fonts/permanent-marker).
 - **Kalam**, Copyright 2014 Indian Type Foundry, [SIL Open Font License 1.1](https://openfontlicense.org/), via [`@fontsource/kalam`](https://fontsource.org/fonts/kalam).
 
+## Speech recognition (the word test at `#/words`)
+The model is not in this repository: the page fetches it from [two-beat-models](https://github.com/m0tive/two-beat-models), which holds its licence and the script that converts it.
+- **Model:** [sanoASR 2M](https://huggingface.co/ampixa/sanoasr) by Ampixa Labs, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Changed by us: converted to ONNX with 8-bit integer weights.
+- **Training data:** [LibriSpeech](https://www.openslr.org/12) (V. Panayotov, G. Chen, D. Povey and S. Khudanpur, 2015), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Libraries
+- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT licence), Copyright Microsoft Corporation: runs the speech model.
 - [`uqr`](https://github.com/unjs/uqr) (MIT licence), QR code encoder for the invite link on `#/link`.
 
 ## Texts

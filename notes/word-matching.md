@@ -6,7 +6,7 @@ _An investigation of its own, separate from the milestones in DESIGN §17. Nothi
 
 Today "la la la" in time scores well: the game hears rhythm, loudness, pitch and length, not words. We want a rough check that the player said something like the line. **Approximate matching, not transcription.** The game always knows the expected line.
 
-- Rejecting someone who said the right words (accent, silly voice, noisy room) is much worse than letting nonsense through. In doubt, the check does nothing.
+- Rejecting someone who said the right words (accent, silly voice) is much worse than letting nonsense through. In doubt, the check does nothing.
 - Judge a line, not single words. The result can come at the end of the line or with the review.
 - The voice stays on the phone, so "nothing is recorded or sent" stays true.
 - Smallest model that works. Suggested limit about 7 MB in all, loaded in the background after the stage. The game is 0.45 MB compressed today (measured).
@@ -57,11 +57,15 @@ sanoASR 2M, offline, December 2026. 186 speakers; pass levels chosen on 93 and j
 - **Simplest good rule:** transcribe the whole line without telling the model the text; keep only letters and apostrophes; reject if `1 - edit distance / longer length` is under 0.294 (about 29% alike). It was added after the other results were seen, so confirm it on new voices. A lower level (0.174) rejects 0.5% but catches only about half.
 - So the line score is not needed, and our own runtime would only have to transcribe.
 - **Accents:** no read accent was clearly rejected more, but most groups had only 5 to 32 lines. Second-language speakers in natural, hesitant conversation did worse (11 to 18% rejected at the 3% level); accent and hesitation cannot be told apart there.
-- **Noise is the weak point:** comparing sounds, 3% rejected in light noise, 9% in moderate noise, 33% when the noise nearly matches the voice. Echo 7%; simulated silly voices and speeds 3 to 6%.
+- **Loud noise is the weak point, but not a worry for now:** most play is expected in private (DESIGN §3), so noise is no reason to pick a bigger model. Revisit only if real play shows a problem. Measured, comparing sounds: 3% rejected in light noise, 9% in moderate noise, 33% when the noise nearly matches the voice. Echo 7%; simulated silly voices and speeds 3 to 6%.
 - **Phone recordings from a playtest:** 1 of 22 lines rejected. **Sonnet 18:** 0 of 14.
 - **Whole lines only.** Half lines and three-word chunks catch much less.
 - **Speed, 4 s line, desktop Chromium slowed 6 times (not a phone):** the makers' runtime 1.1 s, 17 MB of its own memory; ONNX Runtime 0.8 s without preparing the audio, but 7.8 s to load, about 250 MB more browser memory (about 115 MB for the makers' runtime) and about 7 MB to download. That favours our own runtime.
 
-**Not shown yet:** a real person trying to cheat, real silly voices, a real party, any phone. The nonsense was made by machine, most audio was clean, and many variants were tried.
+**Phone test page:** `#/words` (`src/words/`), linked from nowhere in the game. It runs the model in a worker with ONNX Runtime Web, and keeps no audio. On 126 clips it made the same pass or fail decisions as the Python test. Download 6.3 MB compressed: 3.4 MB of model and 2.9 MB of runtime.
+
+**Where the model lives:** in [two-beat-models](https://github.com/m0tive/two-beat-models), served by its own GitHub Pages site and fetched by the player's browser from there. It stays out of this repo's history; the page checks size and SHA-256.
+
+**Not shown yet:** a real person trying to cheat, real silly voices, any phone. The nonsense was made by machine, most audio was clean, and many variants were tried.
 
 Voices used, for testing only and not in the repo: VCTK (CC BY), UK and Ireland dialects and EdAcc (CC BY-SA), L2-ARCTIC and Expresso (CC BY-NC), CREMA-D (ODbL).
